@@ -52,10 +52,16 @@ export interface GroundAssetStudy<Appearance extends GroundAssetAppearance = Gro
     drawCompanion?: (context: CanvasRenderingContext2D, appearance: Appearance, seconds: number, wind: GroundAssetWind) => void;
   };
   references?: readonly { readonly title: string; readonly url: string; readonly note: string }[];
+  extraToggles?: readonly {
+    title: string;
+    selected: (appearance: Appearance) => boolean;
+    set: (appearance: Appearance, checked: boolean) => void;
+  }[];
   extraChoices?: readonly {
     title: string;
     names: readonly string[];
     selected: (appearance: Appearance) => number;
+    enabled?: (appearance: Appearance) => boolean;
     set: (appearance: Appearance, index: number) => void;
   }[];
 }
@@ -158,14 +164,14 @@ export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearanc
       return result;
     };
     section(title).append(node('p', study.intro));
-    const choices: { buttons: HTMLButtonElement[]; selected: () => number }[] = [];
-    const options = (title: string, names: readonly string[], selected: () => number, set: (index: number) => void): void => {
+    const choices: { buttons: HTMLButtonElement[]; selected: () => number; enabled: () => boolean }[] = [];
+    const options = (title: string, names: readonly string[], selected: () => number, set: (index: number) => void, enabled = () => true): void => {
       const area = section(title);
       const group = node('div', '', { class: 'pattern-options', role: 'group', 'aria-label': title });
       const buttons = names.map((name, index) => button(name, () => set(index)));
       group.append(...buttons);
       area.append(group);
-      choices.push({ buttons, selected });
+      choices.push({ buttons, selected, enabled });
     };
     let pause: HTMLButtonElement | undefined;
     let motionTime: HTMLOutputElement | undefined;
@@ -278,8 +284,19 @@ export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearanc
     ] as const) {
       options(title, names, () => appearance[key], index => { appearance[key] = index; });
     }
+    const toggles = (study.extraToggles ?? []).map(choice => {
+      const label = node('label', choice.title, { class: 'asset-outline-toggle' });
+      const input = node('input', '', { type: 'checkbox' });
+      input.addEventListener('change', () => {
+        try { choice.set(appearance, input.checked); render(); error.hidden = true; } catch (cause) { showError(cause); }
+      }, { signal });
+      label.prepend(input);
+      section(choice.title).append(label);
+      return { input, choice };
+    });
     for (const choice of study.extraChoices ?? []) {
-      options(choice.title, choice.names, () => choice.selected(appearance), index => choice.set(appearance, index));
+      options(choice.title, choice.names, () => choice.selected(appearance), index => choice.set(appearance, index),
+        () => choice.enabled?.(appearance) ?? true);
     }
     const download = (blob: Blob, filename: string): void => {
       const url = URL.createObjectURL(blob);
@@ -391,7 +408,11 @@ export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearanc
     function render(): void {
       draw();
       schedule();
-      const extra = (study.extraChoices ?? []).map(choice => `${choice.title}: ${choice.names[choice.selected(appearance)]}`);
+      const extra = [
+        ...(study.extraToggles ?? []).map(choice => `${choice.title}: ${choice.selected(appearance) ? 'On' : 'Off'}`),
+        ...(study.extraChoices ?? []).filter(choice => choice.enabled?.(appearance) ?? true)
+          .map(choice => `${choice.title}: ${choice.names[choice.selected(appearance)]}`),
+      ];
       const description = [study.shapes[appearance.shape], study.palettes[appearance.palette].name,
         study.sizes[appearance.size], study.facings[appearance.facing], ...extra].join(' · ');
       caption.value = description;
@@ -405,7 +426,11 @@ export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearanc
         input.value = String(wind[key]);
         output.value = `${wind[key].toFixed(1)}${key === 'strength' ? ' px' : '×'}`;
       }
-      for (const choice of choices) choice.buttons.forEach((b, index) => b.setAttribute('aria-pressed', String(index === choice.selected())));
+      for (const { input, choice } of toggles) input.checked = choice.selected(appearance);
+      for (const choice of choices) choice.buttons.forEach((b, index) => {
+        b.setAttribute('aria-pressed', String(index === choice.selected()));
+        b.disabled = !choice.enabled();
+      });
       if (sunSettings) for (const [key, control] of sunInputs) {
         control.value = String(sunSettings[key]);
         control.disabled = !shadows || (key === 'softness' && sunSettings.shadowMode === 'hard');

@@ -31,7 +31,8 @@ const budgets = [
   // Includes a bounded 26 KB / 12 KB gzip allowance for the lazy bush-patch demo.
   // Wall-path patch anchoring adds at most 1 KB raw / 512 bytes gzip; Home is unchanged.
   // Rounded beach-mask filtering has a separate 2 KB raw / 1 KB gzip allowance.
-  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000],
+  // Optional tree outlines add at most 3 KB raw; Home and gzip budgets are unchanged.
+  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000],
   ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024],
 ];
 for (const [label, actual, limit] of budgets) {
