@@ -2,6 +2,8 @@ import type { LandCamera, LandProjection } from '../core/landform-study';
 import type { IslandSun } from './island-sun';
 import type { SurfaceColor } from './island-surface';
 import { BEACH_WAVE_OFFSHORE, DEFAULT_BEACH_WAVE_END_SOFTNESS, shoreWaveWeight } from './island-beach-wash';
+import { ISLAND_WATER_HEIGHT } from '../core/island-water-level';
+import { reflectClouds, type CloudReflectionField } from './island-cloud-reflections';
 
 const TAU = Math.PI * 2;
 const WAVES = [
@@ -79,18 +81,19 @@ export function waterViewDirection(projection: LandProjection, yaw = 0) {
   return { x: view.x * c + view.y * s, y: -view.x * s + view.y * c, z: view.z };
 }
 
-export function createWaterSurfaceResponse(sun: IslandSun, projection: LandProjection, camera?: LandCamera) {
+export function createWaterSurfaceResponse(sun: IslandSun, projection: LandProjection, camera?: LandCamera, clouds?: CloudReflectionField) {
   const view = waterViewDirection(projection, camera?.yaw);
   const light = sun.direction, settings = sun.settings;
   const half = normalize(light.x + view.x, light.y + view.y, light.z + view.z);
   return (color: SurfaceColor, x: number, y: number, seconds: number, transmission: number, visibility: number,
-    strength = 1, localNormal?: { x: number; y: number; z: number }): SurfaceColor => {
+    strength = 1, localNormal?: { x: number; y: number; z: number }, cloudTransmission = 1,
+    surfaceHeight = ISLAND_WATER_HEIGHT): SurfaceColor => {
     const wave = localNormal ?? waterSurfaceNormal(x, y, seconds);
     const normal = normalize(wave.x * strength, wave.y * strength, 1 + (wave.z - 1) * strength);
     const nv = clamp(normal.x * view.x + normal.y * view.y + normal.z * view.z);
     const nl = Math.max(0, normal.x * light.x + normal.y * light.y + normal.z * light.z);
     const nh = Math.max(0, normal.x * half.x + normal.y * half.y + normal.z * half.z);
-    const direct = settings.intensity * (1 - settings.shadowStrength * (1 - clamp(visibility)));
+    const direct = settings.intensity * (1 - settings.shadowStrength * (1 - clamp(visibility))) * cloudTransmission;
     const time = ((seconds % 2560) + 2560) % 2560;
     const group = smooth(0.1, 0.8, Math.sin(x * 0.023 + y * 0.031 - time * TAU / 160)
       * Math.sin(x * 0.037 - y * 0.019 - time * TAU / 256));
@@ -102,7 +105,9 @@ export function createWaterSurfaceResponse(sun: IslandSun, projection: LandProje
     const warmth = [1 + settings.warmth * 0.12, 1, 1 - settings.warmth * 0.22];
     const component = (channel: number) => Math.round(Math.max(0, Math.min(255,
       (color[channel] + diffuse) * (1 - reflection) + skyColor[channel] * reflection + specular * warmth[channel])));
-    return [component(0), component(1), component(2)];
+    const result: SurfaceColor = [component(0), component(1), component(2)];
+    return clouds?.enabled() ? reflectClouds(result, { x, y, z: surfaceHeight }, normal, view,
+      clouds.seconds(), clouds.seed, settings.skyFill) : result;
   };
 }
 

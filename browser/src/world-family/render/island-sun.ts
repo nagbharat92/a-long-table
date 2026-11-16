@@ -78,7 +78,7 @@ export interface IslandSun {
   /** Raw cast visibility. Normal defaults to +Z; precise opts curved receivers into exact mesh rays. */
   visibility(point: LandVertex, normal?: Normal, precise?: boolean): number;
   /** Textured sRGB bytes in/out; local sky scaling leaves direct light and cast visibility unchanged. */
-  shade(color: readonly number[], normal: Normal, visibility?: number, skyFillScale?: number): readonly [number, number, number];
+  shade(color: readonly number[], normal: Normal, visibility?: number, skyFillScale?: number, cloudTransmission?: number): readonly [number, number, number];
 }
 
 /**
@@ -238,10 +238,13 @@ export function createIslandSun(triangles: readonly LandTriangle[], settings: Su
     const linear = (decode[lo] + (decode[hi] - decode[lo]) * (value - lo)) * light;
     return encode[Math.round(Math.max(0, Math.min(4096, Number.isFinite(linear) ? linear * 4096 : 0)))];
   }
-  function shade(color: readonly number[], normal: Normal, rawVisibility = 1, skyFillScale = 1): readonly [number, number, number] {
+  function shade(color: readonly number[], normal: Normal, rawVisibility = 1, skyFillScale = 1, cloudTransmission = 1): readonly [number, number, number] {
+    if (!Number.isFinite(cloudTransmission) || cloudTransmission < 0 || cloudTransmission > 1) {
+      throw new RangeError('Cloud transmission must be finite and between 0 and 1.');
+    }
     const cosine = Math.max(0, normal.x * direction.x + normal.y * direction.y + normal.z * direction.z);
     const visible = Number.isFinite(rawVisibility) ? Math.max(0, Math.min(1, rawVisibility)) : 1;
-    const direct = valid.intensity * cosine * (1 - valid.shadowStrength * (1 - visible));
+    const direct = valid.intensity * cosine * (1 - valid.shadowStrength * (1 - visible)) * cloudTransmission;
     const sky = valid.skyFill * (0.8 + 0.2 * Math.max(0, normal.z)) * skyFillScale;
     const red = direct * (1 + valid.warmth * 0.12) + sky * 0.92;
     const green = direct * (1 - valid.warmth * 0.04) + sky * 0.98;

@@ -22,6 +22,9 @@ import { createWaterRefraction } from './island-water-refraction';
 import { compositeWaterFoam, WATER_FOAM_COLOR } from './island-water-foam';
 import { BEACH_WASH_MAX_HEIGHT, beachWaveGradient, sampleBeachWash } from './island-beach-wash';
 import { createIslandShoreMesh, shoreMeshSample, shoreMeshTriangles, type IslandShoreMesh, type ShoreMeshTriangle } from './island-shore-mesh';
+import { cloudTransmission } from './island-cloud-shadows';
+import { cloudLitChannel } from './island-cloud-lighting';
+import type { CloudReflectionField } from './island-cloud-reflections';
 
 export { ISLAND_SEA } from './island-shore-water';
 export { createCoastField } from './island-shore-field';
@@ -82,8 +85,10 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
-  mainRoadEnabled = false,
+  options: { mainRoad?: boolean; clouds?: boolean } = {},
 ) {
+  const mainRoadEnabled = options.mainRoad === true;
+  let cloudsEnabled = options.clouds === true, cloudSeconds = 0, cloudReflectionsEnabled = false;
   let waterSettings = initialWaterSettings === DEFAULT_WATER_SETTINGS
     ? DEFAULT_WATER_SETTINGS : freezeWaterSettings(initialWaterSettings);
   const { world } = island;
@@ -94,6 +99,11 @@ export function createIslandEnvironment(
   let shadowVisibility = '1111';
   let shadowLand = island.triangles, shadowSeabed = island.beach.underwaterTriangles;
   let sun = createIslandSun(triangles, settings);
+  const cloudAt = (x: number, y: number, z = ISLAND_WATER_HEIGHT) => cloudsEnabled
+    ? cloudTransmission({ x, y, z }, sun.direction, cloudSeconds, world.seed) : 1;
+  const cloudReflection: CloudReflectionField = {
+    seed: world.seed, seconds: () => cloudSeconds, enabled: () => cloudsEnabled && cloudReflectionsEnabled,
+  };
   const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
   const unlitOcean = createIslandOcean(world.seed);
   let waterDepth: IslandWaterDepth | undefined;
@@ -117,7 +127,7 @@ export function createIslandEnvironment(
     }
     return waterDepth;
   }
-  let ocean = createSunlitOcean(unlitOcean, sun);
+  let ocean = createSunlitOcean(unlitOcean, sun, cloudAt);
   function setLayers(layers: IslandLayersInspection = createDefaultLayersInspection()): void {
     const visibility = {
       base: layers.base.visible, uplands: layers.uplands.visible,
@@ -131,7 +141,7 @@ export function createIslandEnvironment(
       ...activeIslandSeabedTriangles(island, visibility),
     ];
     const nextSun = createIslandSun(nextTriangles, sun.settings);
-    const nextOcean = createSunlitOcean(unlitOcean, nextSun);
+    const nextOcean = createSunlitOcean(unlitOcean, nextSun, cloudAt);
     triangles = nextTriangles;
     sun = nextSun;
     ocean = nextOcean;
@@ -151,10 +161,21 @@ export function createIslandEnvironment(
       waterSettings = freezeWaterSettings(settings);
     },
     get sun() { return sun; },
+    get cloudsEnabled() { return cloudsEnabled; },
+    get cloudSeconds() { return cloudSeconds; },
+    get cloudReflectionsEnabled() { return cloudReflectionsEnabled; },
+    cloudReflection,
+    cloudAt,
+    setClouds(enabled: boolean): void { cloudsEnabled = enabled; },
+    setCloudReflections(enabled: boolean): void { cloudReflectionsEnabled = enabled; },
+    setCloudTime(seconds: number): void {
+      if (!Number.isFinite(seconds)) throw new RangeError('Cloud animation time must be finite.');
+      cloudSeconds = seconds;
+    },
     setLayers,
     setSun(settings: SunSettings): void {
       const next = createIslandSun(triangles, settings);
-      const nextOcean = createSunlitOcean(unlitOcean, next);
+      const nextOcean = createSunlitOcean(unlitOcean, next, cloudAt);
       sun = next;
       ocean = nextOcean;
     },
@@ -197,6 +218,14 @@ export function createIslandEnvironment(
         viewport, diagnostics, camera,
         shade: shadeTriangle, shadePlan: Boolean(diagnostics.regions || diagnostics.groundMask || customLayers || mainRoadEnabled),
       });
+      const cloudActive = cloudsEnabled && projection !== 'plan' && !inspect
+        && !diagnostics.groundMask && !hasActiveMeshInspection(diagnostics.layers);
+      const ambientRaster = cloudActive ? rasterLandform(projection, colors, [], {
+        triangles: [...landTriangles, ...seabedTriangles], viewport, camera,
+        shade: (triangle, point) => customLayers
+          ? surface.shadeLayer(triangle, point, layers[classifyTriangleLayer(triangle)], diagnostics, 1, 0)
+          : surface.shade(triangle, point, 0),
+      }) : undefined;
       const width = viewport.width, height = viewport.height, size = width * height;
       if (projection !== 'plan' && rabbit) {
         for (const placement of island.placements) rasterRabbit(raster, rabbit, placement, projection, true, camera);
@@ -272,14 +301,35 @@ export function createIslandEnvironment(
           }
         }
       }
-      const oceanFrame = ocean.prepare(points.subarray(0, count * 2));
-      const surfaceResponse = createWaterSurfaceResponse(sun, projection, camera);
+      const renderOcean = cloudsEnabled && !cloudActive ? createSunlitOcean(unlitOcean, sun) : ocean;
+      const oceanFrame = renderOcean.prepare(points.subarray(0, count * 2));
+      const surfaceResponse = createWaterSurfaceResponse(sun, projection, camera, cloudActive ? cloudReflection : undefined);
       const waterView = waterViewDirection(projection, camera?.yaw);
       const original = raster.pixels.slice();
+      const sunny = ambientRaster ? original.slice() : undefined;
+      const cloudPoints: { index: number; x: number; y: number; z: number }[] = [];
+      if (ambientRaster) {
+        for (let index = 0; index < size; index++) {
+          if (raster.depth[index] === -Infinity) continue;
+          const sx = index % width + 0.5 - viewport.origin.x;
+          const sy = Math.floor(index / width) + 0.5 - viewport.origin.y;
+          const z = worldHeightFromDepth(sy, raster.depth[index], projection);
+          const point = waterWorldPoint(sx, sy + z - ISLAND_WATER_HEIGHT, projection, camera);
+          cloudPoints.push({ index, ...point, z });
+        }
+      }
       const refract = createWaterRefraction(raster, original, width, height, viewport.origin.y, projection, camera);
       let foamPixels = 0;
       function animate(seconds: number): void {
         if (!Number.isFinite(seconds)) throw new Error('Water animation time must be finite.');
+        if (ambientRaster && sunny) {
+          for (const point of cloudPoints) {
+            const t = cloudAt(point.x, point.y, point.z), offset = point.index * 4;
+            for (let c = 0; c < 3; c++) original[offset + c] = t === 1 ? sunny[offset + c]
+              : cloudLitChannel(sunny[offset + c], ambientRaster.pixels[offset + c], t);
+          }
+          raster.pixels.set(original);
+        }
         oceanFrame.animate(seconds);
         foamPixels = 0;
         shoreWaveMask.fill(0);
@@ -335,7 +385,7 @@ export function createIslandEnvironment(
           ];
           const water = wState.surfaceResponse && wState.lighting
             ? surfaceResponse(composite, points[i * 2], points[i * 2 + 1], seconds, t, oceanFrame.visibility[i] / 255,
-              1, normal)
+              1, normal, cloudActive ? cloudAt(points[i * 2], points[i * 2 + 1]) : 1)
             : composite;
           const result = foam > 0 ? compositeWaterFoam(water, foam,
             wState.lighting ? oceanFrame.shade(i, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;
@@ -386,7 +436,7 @@ export function createIslandEnvironment(
           for (const { point } of fragments.values()) {
             wavePoints[cursor++] = point.x; wavePoints[cursor++] = point.y;
           }
-          const waveOcean = ocean.prepare(wavePoints);
+          const waveOcean = renderOcean.prepare(wavePoints);
           waveOcean.animate(seconds);
           cursor = 0;
           for (const [index, fragment] of fragments) {
@@ -433,7 +483,8 @@ export function createIslandEnvironment(
               lit[2] * (1 - transmission) + bottom[2] * transmission,
             ];
             const water = wState.surfaceResponse && wState.lighting
-              ? surfaceResponse(composite, point.x, point.y, seconds, transmission, waveOcean.visibility[cursor] / 255, 1, normal)
+              ? surfaceResponse(composite, point.x, point.y, seconds, transmission, waveOcean.visibility[cursor] / 255, 1, normal,
+                cloudActive ? cloudAt(point.x, point.y, point.z) : 1, point.z)
               : composite;
             const color = foam > 0 ? compositeWaterFoam(water, foam,
               wState.lighting ? waveOcean.shade(cursor, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;

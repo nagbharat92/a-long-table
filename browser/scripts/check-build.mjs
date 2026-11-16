@@ -37,8 +37,10 @@ const budgets = [
   // Boundary-aware beach mouths and their dry-sand fade add 4 KB / 1.5 KB gzip.
   // Full-footprint entrance fitting and unified junction outlines add 2 KB / 1 KB gzip.
   // Beach continuity and shared pixel-mask distances add at most 2 KB raw / 768 bytes gzip.
-  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000],
-  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768],
+  // Cloud-field CPU/GLSL, lighting and independent controls add 12 KB raw / 3 KB gzip.
+  // Opt-in cloud reflection CPU/GLSL and comparison controls add 6 KB raw / 2 KB gzip.
+  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000 + 12_000 + 6_000],
+  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768 + 3_000 + 2_000],
 ];
 for (const [label, actual, limit] of budgets) {
   console.log(`${label}: ${actual} / ${limit} bytes`);

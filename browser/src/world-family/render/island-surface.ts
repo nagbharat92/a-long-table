@@ -53,7 +53,7 @@ export function createIslandSurface(
   mainRoadEnabled = false,
 ): {
   readonly mainRoad: IslandMainRoad | undefined;
-  shade(triangle: LandTriangle, point: LandVertex): SurfaceColor;
+  shade(triangle: LandTriangle, point: LandVertex, cloudTransmission?: number): SurfaceColor;
   regions(triangle: LandTriangle, point: LandVertex): SurfaceColor;
   shadeLayer(
     triangle: LandTriangle,
@@ -61,6 +61,7 @@ export function createIslandSurface(
     inspection?: IslandMeshLayerInspection,
     diagnostics?: LandDiagnostics,
     scale?: number,
+    cloudTransmission?: number,
   ): SurfaceColor;
   material(x: number, y: number): GroundMaterial;
   ground(x: number, y: number): GroundSample;
@@ -311,7 +312,7 @@ export function createIslandSurface(
       const normal = normalInfo(triangle);
       return MATERIAL_COLORS[surfaceMaterial(triangle, point, normal)];
     },
-    shade(triangle, point) {
+    shade(triangle, point, cloudTransmission = 1) {
       const normal = normalInfo(triangle);
       const material = surfaceMaterial(triangle, point, normal);
       let color = groundPatchColor(triangle, point, material)
@@ -342,9 +343,9 @@ export function createIslandSurface(
         }
         visibility += (precise - visibility) * finish;
       }
-      return sun.shade(color, normal, visibility, normal.skyFillScale);
+      return sun.shade(color, normal, visibility, normal.skyFillScale, cloudTransmission);
     },
-    shadeLayer(triangle, point, inspection, diagnostics, scale = 1) {
+    shadeLayer(triangle, point, inspection, diagnostics, scale = 1, cloudTransmission = 1) {
       const normal = normalInfo(triangle);
       if (diagnostics?.checker || inspection?.uvChecker) {
         const base = checker(triangle, point);
@@ -428,7 +429,7 @@ export function createIslandSurface(
           }
           visibility += (precise - visibility) * finish;
         }
-        litColor = sun.shade(color, normal, visibility, normal.skyFillScale);
+        litColor = sun.shade(color, normal, visibility, normal.skyFillScale, cloudTransmission);
       } else {
         litColor = [
           Math.round(Math.max(0, Math.min(255, color[0]))),
