@@ -1,4 +1,4 @@
-import { LAYER_TREES, TREE_ASSET, TREE_BASELINE, TREE_LAYER_SIZE, TREE_SIZE, type TreeAppearance } from './tree-assets';
+import { LAYER_TREES, TREE_BASELINE, TREE_LAYER_SIZE, TREE_SIZE, treeOutlinePixels, treeTones, type TreeAppearance } from './tree-assets';
 import { prepareTreeMotion, type TreeWind } from './tree-motion';
 import { validateSunSettings, type SunSettings } from '../../world-family/render/island-sun';
 
@@ -70,7 +70,7 @@ export function prepareTreeShadowStudy(
     : [{ ...appearance, x: 0, y: 0 }];
   const prepared = layers.map(layer => ({
     x: layer.x, y: layer.y,
-    tones: TREE_ASSET.palettes[layer.palette].tones,
+    tones: treeTones(layer),
     draw: prepareTreeMotion(layer),
   }));
   const width = layered ? TREE_LAYER_SIZE.width : TREE_SIZE.width;
@@ -138,7 +138,7 @@ export function prepareTreeShadowStudy(
     });
     const receiverMasks = receivers.map(mask => qualityMask(mask, TREE_SIZE.width, TREE_SIZE.height, sun.mapSize));
     frames.forEach((tree, treeIndex) => {
-      tree.pixels.forEach((row, y) => row.forEach((tone, x) => {
+      treeOutlinePixels(tree.pixels, appearance).forEach((row, y) => row.forEach((tone, x) => {
         if (!tone) return;
         const dx = x + tree.x, dy = y + tree.y;
         if (dx < 0 || dx >= width || dy < 0 || dy >= height) return;

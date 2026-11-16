@@ -8,10 +8,51 @@ export const TREE_BASELINE = 169;
 export const TREE_LAYER_SIZE = { width: 232, height: 176 } as const;
 export const TREE_GROWTH = ['Full', 'Patchy', 'Sparse'] as const;
 export const TREE_BRANCHES = ['Irregular', 'Uplifted', 'Drooping', 'Weathered'] as const;
+export const TREE_OUTLINE_COLORS = ['Darker color', 'Black'] as const;
 
 export interface TreeAppearance extends GroundArtAppearance {
   growth: number;
   branches?: number;
+  outline?: boolean;
+  outlineColor?: number;
+}
+
+export function treeOutlinePixels(pixels: number[][], appearance: TreeAppearance): number[][] {
+  if (appearance.outline !== undefined && typeof appearance.outline !== 'boolean') {
+    throw new RangeError('Invalid tree outline parameter.');
+  }
+  const mode = appearance.outlineColor ?? 0;
+  if (!Number.isInteger(mode) || mode < 0 || mode >= TREE_OUTLINE_COLORS.length) {
+    throw new RangeError('Invalid tree outline color.');
+  }
+  if (!appearance.outline) return pixels;
+  // Outline the composed silhouette, not the seams between foliage masses.
+  return pixels.map((row, y) => row.map((tone, x) => {
+    if (tone) return tone;
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+      const neighbor = pixels[y + dy]?.[x + dx];
+      if (neighbor) return neighbor + 4;
+    }
+    return 0;
+  }));
+}
+
+export function treeTones(appearance: TreeAppearance): readonly string[] {
+  const tones = TREE_ASSET.palettes[appearance.palette].tones;
+  return [...tones, ...tones.slice(1).map(hex => appearance.outlineColor === 1 ? '#000000'
+    : `#${[1, 3, 5].map(index => Math.round(parseInt(hex.slice(index, index + 2), 16) * 0.55)
+      .toString(16).padStart(2, '0')).join('')}`)];
+}
+
+export function drawTree(context: CanvasRenderingContext2D, appearance: TreeAppearance): void {
+  const pixels = treeOutlinePixels(groundArtPixels(TREE_ASSET, appearance), appearance);
+  const tones = treeTones(appearance);
+  context.clearRect(0, 0, TREE_SIZE.width, TREE_SIZE.height);
+  pixels.forEach((row, y) => row.forEach((tone, x) => {
+    if (!tone) return;
+    context.fillStyle = tones[tone];
+    context.fillRect(x, y, 1, 1);
+  }));
 }
 
 type Crown = readonly [x: number, y: number, radiusX: number, radiusY: number];
@@ -176,8 +217,8 @@ export function treeLayerPixels(appearance: TreeAppearance): string[][] {
   for (const [index, layer] of layers.entries()) {
     const seed = index === layers.length - 1 ? appearance.seed : (appearance.seed + index * 73) >>> 0;
     const recipe = { ...appearance, ...layer, seed };
-    const sprite = groundArtPixels(TREE_ASSET, recipe);
-    const tones = TREE_ASSET.palettes[layer.palette].tones;
+    const sprite = treeOutlinePixels(groundArtPixels(TREE_ASSET, recipe), recipe);
+    const tones = treeTones(recipe);
     sprite.forEach((row, y) => row.forEach((tone, x) => {
       const dx = x + layer.x;
       const dy = y + layer.y;

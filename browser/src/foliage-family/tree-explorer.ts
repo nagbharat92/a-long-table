@@ -1,5 +1,5 @@
-import { drawGroundArt, GROUND_ART_FACINGS, GROUND_ART_SIZES, groundArtSeed } from './core/ground-pixel-art';
-import { drawTreeLayers, generateTree, LAYER_TREES, TREE_ASSET, TREE_BASELINE, TREE_BRANCHES, TREE_GROWTH, TREE_LAYER_SIZE, TREE_SIZE, type TreeAppearance } from './core/tree-assets';
+import { GROUND_ART_FACINGS, GROUND_ART_SIZES, groundArtSeed } from './core/ground-pixel-art';
+import { drawTree, drawTreeLayers, generateTree, LAYER_TREES, TREE_ASSET, TREE_BASELINE, TREE_BRANCHES, TREE_GROWTH, TREE_LAYER_SIZE, TREE_OUTLINE_COLORS, TREE_SIZE, treeOutlinePixels, treeTones, type TreeAppearance } from './core/tree-assets';
 import { DEFAULT_TREE_WIND, prepareTreeMotion, TREE_MOTION_MODES, TREE_WIND_PRESETS, type TreeWind } from './core/tree-motion';
 import { prepareTreeShadowStudy, TREE_SHADOW_HEIGHT } from './core/tree-shadow-study';
 import { mountGroundAssetExplorer } from './ground-asset-explorer';
@@ -16,8 +16,8 @@ export function mountTreeExplorer(root: HTMLElement, parameters: URLSearchParams
       if (cache.size >= 24) cache.delete(cache.keys().next().value!);
       cache.set(key, frame);
     }
-    const pixels = frame(seconds, wind);
-    const tones = TREE_ASSET.palettes[appearance.palette].tones;
+    const pixels = treeOutlinePixels(frame(seconds, wind), appearance);
+    const tones = treeTones(appearance);
     pixels.forEach((row, y) => row.forEach((tone, x) => {
       if (!tone) return;
       context.fillStyle = tones[tone];
@@ -33,7 +33,7 @@ export function mountTreeExplorer(root: HTMLElement, parameters: URLSearchParams
     defaultSeed: 9,
     seed: value => groundArtSeed(value, 'Tree'),
     generate: generateTree,
-    draw: (context, appearance) => drawGroundArt(context, TREE_ASSET, appearance),
+    draw: drawTree,
     companion: { label: 'Layered color study', dimensions: TREE_LAYER_SIZE, draw: drawTreeLayers },
     shadowStudy: {
       height: TREE_SHADOW_HEIGHT,
@@ -72,7 +72,17 @@ export function mountTreeExplorer(root: HTMLElement, parameters: URLSearchParams
         drawMotion(context, appearance, seconds, wind, 76, 5);
       },
     },
+    extraToggles: [{
+      title: 'Outline',
+      selected: appearance => appearance.outline ?? false,
+      set: (appearance, checked) => { appearance.outline = checked; },
+    }],
     extraChoices: [{
+      title: 'Outline color', names: TREE_OUTLINE_COLORS,
+      selected: appearance => appearance.outlineColor ?? 0,
+      enabled: appearance => appearance.outline ?? false,
+      set: (appearance, index) => { appearance.outlineColor = index; },
+    }, {
       title: 'Growth', names: TREE_GROWTH,
       selected: appearance => appearance.growth,
       set: (appearance, index) => { appearance.growth = index; },
