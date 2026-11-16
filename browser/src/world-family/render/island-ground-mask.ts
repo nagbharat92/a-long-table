@@ -2,6 +2,7 @@ import FastNoiseLite from 'fastnoise-lite';
 import type { LandTriangle, LandVertex } from '../core/landform-study';
 import { openMeshEdges } from '../core/mesh-boundaries';
 import { surfaceNormal } from './surface-projection';
+import { pixelMaskDistances } from './pixel-mask';
 
 const BUCKET_SIZE = 16;
 const MAX_WIDTH = 16;
@@ -14,24 +15,7 @@ export function createGroundBeachClearance(width: number, height: number, sand: 
     || width * height > 2048 * 2048 || sand.length !== width * height || sand.some(value => value > 1)) {
     throw new RangeError('Ground beach clearance requires a bounded binary pixel grid.');
   }
-  const distances = Float32Array.from(sand, value => value ? 0 : MAX_WIDTH + SHOULDER_WIDTH);
-  const diagonal = Math.SQRT2;
-  for (const direction of [1, -1]) {
-    for (let y = direction > 0 ? 0 : height - 1; y >= 0 && y < height; y += direction) {
-      for (let x = direction > 0 ? 0 : width - 1; x >= 0 && x < width; x += direction) {
-        const index = y * width + x;
-        const nx = x - direction, ny = y - direction;
-        if (nx >= 0 && nx < width) distances[index] = Math.min(distances[index], distances[y * width + nx] + 1);
-        if (ny < 0 || ny >= height) continue;
-        distances[index] = Math.min(distances[index], distances[ny * width + x] + 1);
-        for (const dx of [-1, 1]) {
-          if (x + dx >= 0 && x + dx < width) {
-            distances[index] = Math.min(distances[index], distances[ny * width + x + dx] + diagonal);
-          }
-        }
-      }
-    }
-  }
+  const distances = pixelMaskDistances(width, height, sand, MAX_WIDTH + SHOULDER_WIDTH);
   return (point: LandVertex): number => {
     if (![point.x, point.y, point.z].every(Number.isFinite)) {
       throw new RangeError('Ground beach clearance coordinates must be finite.');
