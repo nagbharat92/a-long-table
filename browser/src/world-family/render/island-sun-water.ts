@@ -14,7 +14,7 @@ export interface SunlitOcean extends IslandOcean {
   prepare(points: Float32Array | Float64Array): SunlitOceanFrame;
 }
 
-export function createSunlitOcean(ocean: IslandOcean, sun: IslandSun): SunlitOcean {
+export function createSunlitOcean(ocean: IslandOcean, sun: IslandSun, cloudAt?: (x: number, y: number) => number): SunlitOcean {
   // Sunlight is static between edits. Animation only looks up already-lit colors.
   const table = new Uint8Array(256 * 256 * 3);
   for (let visibility = 0; visibility < 256; visibility++) {
@@ -39,6 +39,8 @@ export function createSunlitOcean(ocean: IslandOcean, sun: IslandSun): SunlitOce
     bake: ocean.bake,
     sample(x, y, seconds) {
       const color = ocean.sample(x, y, seconds);
+      const cloud = cloudAt?.(x, y) ?? 1;
+      if (cloud !== 1) return sun.shade(color, UP, visibilityAt(x, y) / 255, 1, cloud);
       return shade(visibilityAt(x, y), color);
     },
     prepare(points) {
@@ -54,12 +56,21 @@ export function createSunlitOcean(ocean: IslandOcean, sun: IslandSun): SunlitOce
         unlitPixels: raw.pixels,
         visibility,
         shade(index, color) {
+          const cloud = cloudAt?.(points[index * 2], points[index * 2 + 1]) ?? 1;
+          if (cloud !== 1) return sun.shade(color, UP, visibility[index] / 255, 1, cloud);
           return shade(visibility[index], color);
         },
         animate(seconds) {
           raw.animate(seconds);
           for (let i = 0; i < count; i++) {
             const offset = i * 4, light = visibility[i] * 256 * 3;
+            const cloud = cloudAt?.(points[i * 2], points[i * 2 + 1]) ?? 1;
+            if (cloud !== 1) {
+              pixels.set(sun.shade([raw.pixels[offset], raw.pixels[offset + 1], raw.pixels[offset + 2]],
+                UP, visibility[i] / 255, 1, cloud), offset);
+              pixels[offset + 3] = 255;
+              continue;
+            }
             pixels[offset] = table[light + raw.pixels[offset] * 3];
             pixels[offset + 1] = table[light + raw.pixels[offset + 1] * 3 + 1];
             pixels[offset + 2] = table[light + raw.pixels[offset + 2] * 3 + 2];

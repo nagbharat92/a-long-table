@@ -2,6 +2,43 @@
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
+## Cloud-reflection variation
+
+The isolated reflection review runs from `a-long-table-cloud-reflections/browser`
+with `npm run dev -- --port 5191`. Open
+<http://127.0.0.1:5191/#/island?seed=902479&clouds=1&cloudReflections=1&cloudMotion=animated&water=animated>.
+The existing main, cloud-shadow, road and water-optics previews are not changed.
+Updates are held per tab; applying an update or reloading resets animation clocks
+and retains URL settings.
+
+**Cloud reflections** is opt-in and requires cloud shadows plus lit water's
+**Surface ripples and sheen**. Unchecking it restores the prior water response.
+The same seeded height-120 cloud field is sampled along the reflected viewing
+ray, not along sunlight. Shape, density, per-cloud variation and drift remain
+shared with shadows. A filtered version of the existing water normal preserves
+broad silhouettes instead of fragmenting the reflected clouds into small shards.
+Three neighboring samples lightly filter the pixel-stepped edge. Pale
+blue-green cloud radiance replaces the clear-sky contribution in linear light,
+using the existing angle-dependent reflection weight and sky fill. There is no
+extra surface opacity, foam, geometry, texture, sampler or render pass.
+The lazy JavaScript budget adds a bounded 6 KB raw / 2 KB gzip allowance for
+the shared CPU/GLSL treatment and comparison controls; Home limits are unchanged.
+
+GPU, software island water, displaced beach water and the software ocean
+backdrop share the treatment. Cloud movement follows the independent cloud
+clock; ripple distortion follows the water clock. Pause both for an exact still.
+Unlit diagnostics, mesh inspection and elevation plans suppress reflections.
+Land shading, sun shadows, water depth colors, optical transmission, wave timing
+and all geometry remain unchanged.
+
+References inspected before implementation:
+[Nimue's water design breakdown, including its RiME comparison](https://80.lv/articles/how-to-build-stylized-water-shader-design-implementation-for-nimue)
+for restrained stylization and separation of foam, reflection and transmission;
+[GPU Gems, chapter 1, sections 1.4.1-1.4.2](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models)
+for reflected eye vectors, wave normals and view-angle-dependent blending.
+The reduced reflection-normal slope is an artistic filter, not a claim of
+physically exact rough-surface transport.
+
 ## Run
 
 Requires Node.js 22.12 or newer.
@@ -33,6 +70,14 @@ V2's Whole island preview selects seeded height compositions from **0, 8, 16, 24
 `world.elevations` contains logical terrace indices; `world.elevationHeights` supplies their actual world-space heights. Mesh generation, surface queries, stair rise/count, shadows, scale placements and elevation-plan colors all use this mapping. V1 and legacy fixtures without this metadata retain `[0, 20, 48]`; malformed V2 height metadata fails explicitly. The **Terrace heights** readout lists the current composition, and seed URLs reproduce it through reloads and projection changes.
 
 Whole island now defaults to **Environment**: V1's habitat field drives world-space turf, meadow, moss and worn earth, with wet/dry sand and calm, terrain-led coastal water. Terrain receives directional light from its actual triangle normals and a geometry-based sun-view depth map. The same sun lights beaches, cliffs, stair treads and risers, submerged shelves and the full-scene ocean, including island shadows cast beyond the shoreline. Sky fill remains separate from shadowed direct sunlight. Supported 3D Environment views use the same GPU presentation at rest and during turns; the software rasterizer remains the art reference, elevation-plan renderer and explicit unsupported-graphics fallback. Normal water has gentle surface motion, updating at most eight times per second at rest without re-shading land or resampling shadow visibility. Earlier streaks and shore ripples remain available only through layer inspection; normal sandy shores use the beach wash described below. Hidden tabs stop animating, paused water schedules no idle frames, and navigation disposes the animation.
+
+**Cloud-shadow prototype (November 15, 2026):** `#/island?seed=902479&clouds=1` enables drifting cloud shadows without cloud geometry. The **Cloud shadows** controls enable the effect and pause its motion independently of water; `cloudMotion=still|animated` persists the motion choice, with reduced motion starting paused. Clouds remain opt-in for review. Following the user's visual correction, rounded, scalloped silhouettes replace the rejected two-octave noise and nested transmission bands. Each cloud unions seven overlapping lobes into one flat mask with 0.63 sunlight transmission; overlaps never accumulate darkness or show internal lobe boundaries. Seeded size, orientation and placement vary the shapes. The single field drifts at (3, 1.5) world units per second, roughly eleven times the previous primary wind, without a second moving layer or shape evolution. It tiles every 3072 world units and loops seamlessly every 2048 seconds. Projection along the sun onto a height-120 cloud plane and the one-unit sampling grid are retained. Sunlight dims while sky fill is preserved. Terrain uses a cached ambient-only companion atlas and linear-light interpolation; water and foam attenuate direct light and sun highlights with the same field. GPU animation changes uniforms only, with no new draws, animation-time texture uploads, surface bakes or shadow-map samples. When enabled, each terrain atlas gains one RGBA companion texture and the terrain shader uses two samplers; water retains its existing eight. The software fallback caches sunny/ambient terrain and uses the matching field. Unlit diagnostics, mesh inspection, blockout and elevation plans suppress the treatment. Terrain, beaches, material palettes and water geometry are unchanged.
+
+**Cloud scale revision (November 15, 2026):** The field now uses a 2x world-space scale for both silhouettes and gaps, reducing cloud count per unit area to one quarter of the preceding version. Cloud centres are spaced on 384-unit cells instead of 192-unit cells. The repeating tile is now 6144 world units and the seamless loop is 4096 seconds, superseding the dimensions above. Drift remains (3, 1.5) world units per second; single-tone shading and the one-unit projected sampling grid are unchanged.
+
+**Cloud variation revision (November 15, 2026):** Each cloud now retains seeded variation in size (75-130% of the nominal silhouette), proportions (0.85-1.15 width factor with reciprocal height), outline fullness (0.85-1.10 lobe-offset factor), and direct-sun transmission (0.55-0.75). Placement jitter increases to +/-88 world units per axis around the existing 384-unit cell centres, producing wider and narrower clear gaps without increasing cloud count. Traits depend only on cloud identity and world seed, never time or terrain height. Every cloud still has a single flat tone across its unioned lobes; separate clouds that touch use the darker transmission once, never additive shading. Speed, direction, crisp one-unit stepping, ambient fill, spatial tiling and the seamless time loop remain unchanged. CPU and GPU use the same traits and overlap rule.
+
+The isolated review preview runs with `npm run dev -- --port 5189` from the cloud-shadow worktree's `browser` directory. It retains the existing held-per-tab update behavior; applying updates or reloading resets runtime clocks while preserving URL settings. Main's port 5185 and the road prototype's port 5188 are not changed. Cloud integration adds a bounded 12 KB raw / 3 KB gzip aggregate JavaScript allowance; initial-load limits are unchanged.
 
 **Base-water redesign, pass one (November 13, 2026):** V2 uses restrained blue-green offshore water, depth-tinted shallow formations and a small dark contact at rocky edges. Seeded offshore variation spans at most four byte levels per channel; it no longer invents turquoise depth channels. Earlier surface streaks, shore ripple shading and foam default off, without a new comparison mode. `water=still` and older animated links remain loadable.
 

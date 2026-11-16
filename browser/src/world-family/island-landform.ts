@@ -19,6 +19,7 @@ import { createIslandEnvironment, ISLAND_SEA, type EnvironmentFrame } from './re
 import {
   createDefaultLayersInspection,
   diagnosticSetting,
+  hasActiveMeshInspection,
   isDefaultLayersInspection,
   layersFromParameters,
   serializeLayersParameter,
@@ -83,6 +84,24 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const requestedWater = parameters.get('water');
   if (requestedWater !== null && requestedWater !== 'still' && requestedWater !== 'animated') throw new Error('Unknown water motion setting.');
   let animated = requestedWater === null ? !matchMedia('(prefers-reduced-motion: reduce)').matches : requestedWater === 'animated';
+  const requestedClouds = parameters.get('clouds'), requestedCloudMotion = parameters.get('cloudMotion');
+  if (parameters.getAll('clouds').length > 1 || (requestedClouds !== null && !['0', '1'].includes(requestedClouds))) {
+    throw new Error('Cloud shadows must be 0 or 1.');
+  }
+  if (parameters.getAll('cloudMotion').length > 1 || (requestedCloudMotion !== null && !['still', 'animated'].includes(requestedCloudMotion))) {
+    throw new Error('Unknown cloud motion setting.');
+  }
+  let cloudsEnabled = requestedClouds === '1';
+  const requestedReflections = parameters.get('cloudReflections');
+  if (parameters.getAll('cloudReflections').length > 1 || (requestedReflections !== null && !['0', '1'].includes(requestedReflections))) {
+    throw new Error('Cloud reflections must be 0 or 1.');
+  }
+  let cloudReflectionsEnabled = requestedReflections === '1';
+  let cloudsAnimated = requestedCloudMotion === null ? !reducedMotion.matches : requestedCloudMotion === 'animated';
+  let cloudSeconds = 0;
+  const cloudsVisible = () => cloudsEnabled && appearance === 'environment' && projection !== 'plan'
+    && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask
+    && !diagnostics.wireframe && !hasActiveMeshInspection(diagnostics.layers);
   const waterHasMotion = () => {
     const water = diagnostics.layers.water;
     return (water.surfaceResponse && (water.lighting || (water.seabedVisibility && diagnostics.layers.seabed.visible)))
@@ -476,6 +495,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     el('p', 'landform-help', 'Adjust water colors, depth blending, drifting color noise and wave tips without changing terrain or wave timing. Checker, material regions and elevation plans keep these controls inactive.'));
   waterControls.append(waterStack);
   function paintEnvironment(): void {
+    environment?.setCloudTime(cloudSeconds);
     if (orbit && !orbitCanvas.hidden) { paintGPU(); return; }
     if (!environmentFrame || !imageData) return;
     environmentFrame.animate(seconds);
@@ -488,17 +508,22 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       }
     }
     context!.putImageData(imageData, 0, 0);
-    if (useBackdropMask) backdrop.paint(seconds);
+    if (useBackdropMask) backdrop.paint(seconds, cloudSeconds);
     else backdrop.hide();
     canvas.dataset.waterTime = seconds.toFixed(3);
+    canvas.dataset.cloudTime = cloudSeconds.toFixed(3);
     canvas.dataset.foamPixels = String(environmentFrame.foamPixels);
   }
   function paintGPU(): void {
+    environment!.setCloudTime(cloudSeconds);
     orbit!.draw(camera(),seconds);
     canvas.dataset.waterTime = orbitCanvas.dataset.waterTime = seconds.toFixed(3);
+    canvas.dataset.cloudTime = cloudSeconds.toFixed(3);
   }
   function advanceWater(now: number): void {
-    if (animated && waterHasMotion() && !document.hidden && lastFrame) seconds += Math.max(0, Math.min(0.25,(now-lastFrame)/1000));
+    const elapsed = !document.hidden && lastFrame ? Math.max(0, Math.min(0.25,(now-lastFrame)/1000)) : 0;
+    if (animated && waterHasMotion() && diagnostics.layers.water.visible) seconds += elapsed;
+    if (cloudsAnimated && cloudsVisible()) cloudSeconds += elapsed;
     lastFrame = now;
   }
   function updateOceanBackdrop(): void {
@@ -517,12 +542,15 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       patches: environment.oceanBake.patches,
       colorPatches: wLayer.colorPatches,
       lighting: wLayer.lighting,
-    }, seconds);
+      cloudAt: cloudsVisible() ? environment.cloudAt : undefined,
+      cloudReflection: cloudsVisible() ? environment.cloudReflection : undefined,
+    }, seconds, cloudSeconds);
   }
   function scheduleWater(): void {
     clearTimeout(animation);
     animation = 0;
-    if (signal.aborted || document.hidden || turning || !animated || !waterHasMotion() || !diagnostics.layers!.water.visible || appearance !== 'environment' || projection === 'plan') return;
+    const waterMoving = animated && waterHasMotion() && diagnostics.layers.water.visible;
+    if (signal.aborted || document.hidden || turning || (!waterMoving && !(cloudsAnimated && cloudsVisible())) || appearance !== 'environment' || projection === 'plan') return;
     lastFrame = performance.now();
     const tick = () => {
       if (signal.aborted || document.hidden) return;
@@ -628,11 +656,14 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.removeAttribute('aria-hidden');
     canvas.dataset.presentation = 'cpu';
     if (appearance === 'environment') {
-      if (!environment) environment = createIslandEnvironment(island, sunSettings, waterSettings);
+      if (!environment) environment = createIslandEnvironment(island, sunSettings, waterSettings, cloudsEnabled);
       else {
         if (sunChanged) environment.setSun(sunSettings);
         if (waterChanged) environment.setWaterSettings(waterSettings);
       }
+      environment.setClouds(cloudsVisible());
+      environment.setCloudReflections(cloudReflectionsEnabled);
+      environment.setCloudTime(cloudSeconds);
       sunChanged = false;
       waterChanged = false;
       waterSettings = environment.waterSettings;
@@ -758,6 +789,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.dataset.scaleReferences = '0';
     updateSunControls();
     updateWaterControls();
+    cloudToggle.checked = cloudsEnabled;
+    cloudToggle.disabled = appearance !== 'environment' || projection === 'plan';
+    reflectionToggle.checked = cloudReflectionsEnabled;
+    reflectionToggle.disabled = !cloudsVisible() || !layers.water.visible || !layers.water.surfaceResponse || !layers.water.lighting;
+    cloudMotion.textContent = cloudsAnimated ? 'Pause cloud shadows' : 'Animate cloud shadows';
+    cloudMotion.disabled = !cloudsVisible();
+    canvas.dataset.cloudShadows = cloudsVisible() ? 'world-space-banded' : 'off';
     diagnosticInputs.get('regions')!.disabled = diagnostics.checker || appearance !== 'environment';
     diagnosticInputs.get('groundMask')!.disabled = diagnostics.checker || appearance !== 'environment';
     shell.stage.style.backgroundColor = appearance === 'environment' && layers.water.visible ? `rgb(${ISLAND_SEA.join(',')})` : `rgb(${palette.water.join(',')})`;
@@ -818,7 +856,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     const layersParam = serializeLayersParameter(diagnostics.layers);
     const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
     study.href = `#/island?version=v2&study=landform&source=reference&seed=${seed}&${diagnosticParams}&${waterParameters(waterSettings)}`;
-    history.replaceState(null, '', `#/island?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
+    history.replaceState(null, '', `#/island?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&clouds=${Number(cloudsEnabled)}&cloudMotion=${cloudsAnimated ? 'animated' : 'still'}&cloudReflections=${Number(cloudReflectionsEnabled)}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
     layout();
     if (focusedAscent !== undefined) {
       const ascent = island.ascents.find(ascent => ascent.id === focusedAscent);
@@ -841,6 +879,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     orbitCenter = islandOrbitCenter(island.triangles);
     environment = undefined;
     seconds = 0;
+    cloudSeconds = 0;
     seed = next;
     focusedAscent = undefined;
     delete canvas.dataset.focusAscent;
@@ -908,6 +947,37 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const appearanceStack = el('div', 'p-world-stack');
   appearanceStack.append(appearanceChoices, waterMotion);
   appearanceControls.append(appearanceStack);
+  const cloudControls = section('Cloud shadows');
+  const cloudStack = el('div', 'p-world-stack');
+  const cloudLabel = el('label', 'landform-checkbox');
+  const cloudToggle = el('input');
+  cloudToggle.type = 'checkbox';
+  cloudToggle.checked = cloudsEnabled;
+  cloudToggle.addEventListener('change', () => {
+    try { cloudsEnabled = cloudToggle.checked; render(); } catch (cause) { shell.showError(cause); }
+  }, { signal });
+  cloudLabel.append(cloudToggle, document.createTextNode('Cloud shadows'));
+  const reflectionLabel = el('label', 'landform-checkbox');
+  const reflectionToggle = el('input');
+  reflectionToggle.type = 'checkbox';
+  reflectionToggle.checked = cloudReflectionsEnabled;
+  reflectionToggle.addEventListener('change', () => {
+    try { cloudReflectionsEnabled = reflectionToggle.checked; render(); } catch (cause) { shell.showError(cause); }
+  }, { signal });
+  reflectionLabel.append(reflectionToggle, document.createTextNode('Cloud reflections'));
+  const cloudMotion = button(cloudsAnimated ? 'Pause cloud shadows' : 'Animate cloud shadows', () => {
+    advanceWater(performance.now());
+    cloudsAnimated = !cloudsAnimated;
+    paintEnvironment();
+    cloudMotion.textContent = cloudsAnimated ? 'Pause cloud shadows' : 'Animate cloud shadows';
+    const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+    params.set('cloudMotion', cloudsAnimated ? 'animated' : 'still');
+    history.replaceState(null, '', `#/island?${params}`);
+    scheduleWater();
+  });
+  cloudStack.append(cloudLabel, reflectionLabel, cloudMotion, el('p', 'landform-help',
+    'Cloud reflections mirror the same drifting field through gentle water ripples. Toggle to compare. Cloud motion and water motion pause independently.'));
+  cloudControls.append(cloudStack);
   const diagnosticControls = section('Surface diagnostics');
   const diagnosticStack = el('div', 'p-world-stack');
   for (const [key, label] of [['checker', 'Projection checker'], ['wireframe', 'Triangle wireframe'], ['regions', 'Material regions'], ['groundMask', 'Ground patch mask']] as const) {
@@ -1073,7 +1143,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   layerStack.append(resetLayers, el('p', 'landform-help', 'Disconnected mesh layers can be hidden, soloed or inspected independently across seeds without regenerating geometry.'));
   layerControls.append(layerStack);
-  shell.toolsContent.append(generation, layerControls, appearanceControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
+  shell.toolsContent.append(generation, layerControls, appearanceControls, cloudControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
   const toolbar = el('div', 'toolbar');
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', 'Island zoom');
@@ -1140,7 +1210,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       shell.stage.style.removeProperty('background-color');
     },
     snapshot: () => ({
-      seed, projection, view, appearance, animated, sun: { ...sunSettings }, waterSettings: validateWaterSettings(waterSettings),
+      seed, projection, view, appearance, animated, cloudsEnabled, cloudsAnimated, cloudSeconds, cloudReflectionsEnabled,
+      sun: { ...sunSettings }, waterSettings: validateWaterSettings(waterSettings),
       ...diagnostics, triangles: island.triangles.length, sourceTriangles: island.sourceTriangleCount,
       heightComposition: [...islandLevelHeights(island.world)],
       conditionEdges, conditionedCorners: island.edges.patches.length, coast: island.coast ? 'procedural' : 'original',
