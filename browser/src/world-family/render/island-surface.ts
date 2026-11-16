@@ -208,8 +208,8 @@ export function createIslandSurface(
       if (ascents.some(({ bounds }) => px >= bounds.x - world.tileSize && px <= bounds.x + bounds.width + world.tileSize
         && py >= bounds.y - world.tileSize && py <= bounds.y + bounds.height + world.tileSize)
         || (islandBeachHeightAt(world, beach, cell, { x: px, y: py }) ?? 0) !== 0) continue;
-      if (shore.distance(px, py) > -8) {
-        if (shore.sample(px, py).beachWeight > 0.5) topMaterials[index] = TOP_SAND_START;
+      if (shore.distance(px, py) > -8 && shore.sample(px, py).beachWeight > 0.5) {
+        topMaterials[index] = TOP_SAND_START;
         continue;
       }
       topMaterials[index] = GROUND_MATERIALS.indexOf(curvedGround(x, y, 1) ? 'turf' : 'dry-sand');
