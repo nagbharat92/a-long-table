@@ -51,7 +51,7 @@ export function waterBodyColor(
 
 export function waterBedTransmission(depth: number, bed: boolean): number {
   if (!Number.isFinite(depth) || depth < 0) throw new RangeError('Water depth must be finite and nonnegative.');
-  if (bed) return Math.exp(-depth * 0.18) * 0.74 * (1 - smooth(1.5, 5.5, depth));
+  if (bed) return Math.exp(-depth * 0.17) * 0.78 * (1 - smooth(1.5, 5.5, depth));
   return Math.exp(-depth * 0.22 - Math.max(0, depth - 0.75) * 0.1)
     * 0.55 * (1 - smooth(0.75, 3.5, depth));
 }
@@ -64,11 +64,11 @@ export function waterRampTintMix(depth: number): number {
 export function waterTintedBed(bottom: SurfaceColor, water: SurfaceColor, depth = 0): SurfaceColor {
   if (!Number.isFinite(depth) || depth < 0) throw new RangeError('Bottom tint depth must be finite and nonnegative.');
   const [r, g, b] = bottom, luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
-  const gain = Math.max(0.58, Math.min(1.38, 1 + (luminance - 142) / 88)), warm = Math.max(0, r - b);
+  const gain = Math.max(0.58, Math.min(1.26, 1 + (luminance - 122) / 96)), warm = Math.max(0, r - b);
   return [
-    Math.max(0, Math.min(255, water[0] * gain + ((r - luminance) * 0.55 + warm * 1.15) * Math.exp(-depth * 0.72))),
-    Math.max(0, Math.min(255, water[1] * gain + ((g - luminance) * 0.3 + warm * 0.08) * Math.exp(-depth * 0.45))),
-    Math.max(0, Math.min(255, water[2] * gain + (b - luminance) * 0.55 * Math.exp(-depth * 0.68))),
+    Math.max(0, Math.min(255, water[0] * gain + ((r - luminance) * 0.55 + warm * 1.25) * Math.exp(-depth * 0.65))),
+    Math.max(0, Math.min(255, water[1] * gain + ((g - luminance) * 0.35 + warm * 0.32) * Math.exp(-depth * 0.45))),
+    Math.max(0, Math.min(255, water[2] * gain + ((b - luminance) * 0.45 + warm * 0.06) * Math.exp(-depth * 0.62))),
   ];
 }
 
@@ -95,7 +95,7 @@ vec3 waterBodyColor(vec3 ocean, float depth) {
     vec3(${DEFAULT_WATER_SETTINGS.transitionDepth},${DEFAULT_WATER_SETTINGS.deepDepth.toFixed(1)},${DEFAULT_WATER_SETTINGS.blendSoftness}),vec2(0.0));
 }
 float waterBedTransmission(float depth, bool bed) {
-  if (bed) return exp(-max(0.0,depth)*0.18)*0.74*(1.0-smoothstep(1.5,5.5,depth));
+  if (bed) return exp(-max(0.0,depth)*0.17)*0.78*(1.0-smoothstep(1.5,5.5,depth));
   return exp(-max(0.0,depth)*0.22-max(0.0,depth-0.75)*0.1)
     *0.55*(1.0-smoothstep(0.75,3.5,depth));
 }
@@ -105,10 +105,10 @@ float waterRampTintMix(float depth) {
 vec3 waterTintedBed(vec3 bottom, vec3 water, float depth) {
   float d=max(0.0,depth);
   float luminance=dot(bottom,vec3(0.2126,0.7152,0.0722));
-  float gain=clamp(1.0+(luminance-142.0)/88.0,0.58,1.38);
+  float gain=clamp(1.0+(luminance-122.0)/96.0,0.58,1.26);
   float warm=max(0.0,bottom.r-bottom.b);
-  vec3 chroma=vec3((bottom.r-luminance)*0.55+warm*1.15,(bottom.g-luminance)*0.3+warm*0.08,(bottom.b-luminance)*0.55);
-  vec3 retention=exp(-d*vec3(0.72,0.45,0.68));
+  vec3 chroma=vec3((bottom.r-luminance)*0.55+warm*1.25,(bottom.g-luminance)*0.35+warm*0.32,(bottom.b-luminance)*0.45+warm*0.06);
+  vec3 retention=exp(-d*vec3(0.65,0.45,0.62));
   return clamp(water*gain+chroma*retention,0.0,255.0);
 }
 `;

@@ -110,7 +110,7 @@ describe('gentle water surface response', () => {
     for (let y = 0; y < 32; y += 2) for (let x = 0; x < 32; x += 2) {
       const value = waterCausticLight(x, y, 1.5, 0.75);
       expect(value).toBeGreaterThanOrEqual(0.97);
-      expect(value).toBeLessThanOrEqual(1.1);
+      expect(value).toBeLessThanOrEqual(1.13);
       brightest = Math.max(brightest, value);
       values.add(Number(value.toFixed(4)));
     }

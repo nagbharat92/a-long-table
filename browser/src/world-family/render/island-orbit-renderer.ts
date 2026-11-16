@@ -428,10 +428,9 @@ void main() {
   vec3 normal=coastalWaterNormalFromGradient(p,u_seconds,distance,beach,u_waterLayerD.x,vec2(0.0),u_waveEndSoftness);
 #endif
   vec3 bottom=land.rgb;
-  if (transmission > 0.0 && !dryWash)
+  if (transmission > 0.0 && !dryWash) {
     bottom=refractedBed(v_uv,land,z,surfaceHeight,distance,
       waterRefractionNormal(normal,p,u_seconds,distance,beach,u_waterLayerD.x,u_waveEndSoftness));
-  if (land.a > 0.0 && !dryWash) {
     bool bed=land.a < 0.65;
     float opticalDepth=bed ? waterBedOpticalDepth(surfaceHeight,z,u_waterView.z) : max(0.0,surfaceHeight-z);
     float sunVis=mix(1.0,visibility/255.0,u_waterLayerD.y);
