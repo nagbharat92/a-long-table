@@ -169,12 +169,16 @@ describe('beach-aware shoreline presentation', () => {
     const wash = environment.render('oblique', viewport);
     const depths = wash.raster.depth.slice();
     let changedSand = 0, restoredSand = 0, offshore = 0, strongSand = 0, higherSand = 0, runupReach = 0;
+    let unexpectedPixels = 0;
     for (const cycle of [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75]) {
       const seconds = cycle * BEACH_WASH_PERIOD;
       dry.animate(seconds);
       wash.animate(seconds);
       for (let i = 0; i < wash.waterMask.length; i++) {
-        const same = [0, 1, 2].every(c => dry.raster.pixels[i * 4 + c] === wash.raster.pixels[i * 4 + c]);
+        const offset = i * 4;
+        const same = dry.raster.pixels[offset] === wash.raster.pixels[offset]
+          && dry.raster.pixels[offset + 1] === wash.raster.pixels[offset + 1]
+          && dry.raster.pixels[offset + 2] === wash.raster.pixels[offset + 2];
         if (wash.beachWashMask[i]) {
           if (same) restoredSand++;
           else {
@@ -191,11 +195,12 @@ describe('beach-aware shoreline presentation', () => {
             }
           }
         } else if (!wash.waterMask[i] || wash.oceanOnlyMask[i]) {
-          expect(same).toBe(true);
+          if (!same) unexpectedPixels++;
           if (wash.oceanOnlyMask[i]) offshore++;
         }
       }
     }
+    expect(unexpectedPixels).toBe(0);
     expect(changedSand).toBeGreaterThan(20);
     expect(strongSand).toBeGreaterThan(300);
     expect(higherSand).toBeGreaterThan(100);

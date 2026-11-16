@@ -2,12 +2,43 @@
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
+## Integrated island review
+
+The November 15, 2026 integration brings the parallel island work into the main project:
+gullies-only V2 terrain, the shared beach-road network and circular village commons,
+concave sand-covered entrances and junction cleanup, continuous beach boundaries
+with the inland-beak fix, varied drifting cloud shadows, optional cloud reflections,
+and revised water absorption, lagoon shelves, optical ripples and caustics.
+Existing tree-outline controls are retained. The original feature checkouts remain
+available for comparison; they are no longer required to see these features together.
+
+Run the main project on port 5185 and open
+<http://127.0.0.1:5185/#/island?seed=902479&mainRoad=1&clouds=1&cloudReflections=1&cloudMotion=animated&water=animated>.
+Roads, clouds and reflections retain their explicit on/off comparison controls and
+URL persistence; this link enables all three without changing their defaults.
+Use `cloudMotion=still&water=still` to pause both independent animation clocks.
+Reload an already open tab to apply the integrated build.
+
+The current water pass uses 0.78 near-surface bed transmission, a 1.5-to-5.5-unit
+depth fade and warm seafoam/aqua bottom tint, with submerged vertical risers hidden.
+These current values supersede older water-pass descriptions below. Water and
+cloud CPU/GLSL paths are integrated together. Environment creation uses named
+`mainRoad` and `clouds` options so the two formerly separate fourth-argument
+booleans cannot accidentally enable one another.
+
+Beach-road identity follows the final, unified sand mask. For example, seeds
+902479 and 902486 now each have two eligible connected beaches rather than the
+former three and four; adjoining sandy regions no longer create redundant
+entrances. Newly enlarged or separated eligible regions can still report an
+unsupported grassy connection rather than crossing protected terrain.
+
 ## Cloud-reflection variation
 
 The isolated reflection review runs from `a-long-table-cloud-reflections/browser`
 with `npm run dev -- --port 5191`. Open
 <http://127.0.0.1:5191/#/island?seed=902479&clouds=1&cloudReflections=1&cloudMotion=animated&water=animated>.
-The existing main, cloud-shadow, road and water-optics previews are not changed.
+This original isolated review is preserved; reflections are also available in the
+integrated main preview above.
 Updates are held per tab; applying an update or reloading resets animation clocks
 and retains URL settings.
 

@@ -38,15 +38,15 @@ describe('village commons road prototype', () => {
       expect(road.message).toContain('without a gully approach');
     }
     if (seed === 902486) {
-      expect(road.beaches).toBe(4);
+      expect(road.beaches).toBe(2);
       expect(road.skippedBeaches).toBe(3);
-      expect(road.routes).toHaveLength(4);
+      expect(road.routes).toHaveLength(2);
       expect(road.commons).toBeDefined();
       expect(road.message).toContain('3 small shores left without roads');
     }
     if (seed === 902479) {
-      expect(road.beaches).toBe(3);
-      expect(road.routes).toHaveLength(3);
+      expect(road.beaches).toBe(2);
+      expect(road.routes).toHaveLength(2);
       expect(road.status, road.message).toBe('ready');
       expect(new Set(road.routes.map(route => JSON.stringify(route.commonsEntrance))).size).toBe(1);
       const first = road.routes[0];
@@ -236,11 +236,11 @@ describe('village commons road prototype', () => {
     const surface = createIslandSurface(island.world, shore, island.ascents, island.edges, island.beach,
       undefined, island.coast, island.triangles, true, true);
     const road = surface.mainRoad!;
-    if (seed === 2) {
+    if (seed === 1 || seed === 2) {
       expect(road.status).toBe('partial');
-      expect(road.beaches).toBe(3);
-      expect(road.routes).toHaveLength(2);
-      expect(road.unconnected.map(issue => issue.beachId)).toEqual([2]);
+      expect(road.beaches).toBe(4);
+      expect(road.routes).toHaveLength(3);
+      expect(road.unconnected.map(issue => issue.beachId)).toEqual(seed === 1 ? [2] : [0]);
     } else {
       expect(road.status, road.message).toBe('ready');
       expect(road.routes).toHaveLength(road.beaches);
@@ -326,21 +326,21 @@ describe('village commons road prototype', () => {
     const drySand = (x: number, y: number) => surface.material(x, y) === 'dry-sand';
     const missingSlope = createIslandMainRoad(island.world, island.triangles, [], shore, grass, beach, drySand);
     expect(missingSlope.status, missingSlope.message).toBe('ready');
-    expect(missingSlope.routes).toHaveLength(3);
+    expect(missingSlope.routes).toHaveLength(2);
     expect(missingSlope.commons).toBeDefined();
     expect(missingSlope.uplandRoutes).toEqual([]);
     expect(missingSlope.unconnected).toEqual([]);
     expect(missingSlope.message).toContain('without a gully approach');
     const blockedExits = createIslandMainRoad(island.world, island.triangles, island.ascents, shore, () => false, beach, drySand);
-    expect(blockedExits.beaches).toBe(3);
+    expect(blockedExits.beaches).toBe(2);
     expect(blockedExits.routes).toEqual([]);
-    expect(blockedExits.unconnected).toHaveLength(3);
+    expect(blockedExits.unconnected).toHaveLength(2);
     expect(blockedExits.message).toContain('No full-width grassy exit');
     const partial = createIslandMainRoad(island.world, island.triangles, island.ascents, shore,
       (x, y) => x < 260 && grass(x, y), beach, drySand);
     expect(partial.status, partial.message).toBe('partial');
     expect(partial.routes.length).toBeGreaterThan(0);
-    expect(partial.routes.length + partial.unconnected.length).toBe(3);
+    expect(partial.routes.length + partial.unconnected.length).toBe(2);
   });
 
   it('does not squeeze a commons into grass with insufficient settlement frontage', () => {
@@ -351,7 +351,7 @@ describe('village commons road prototype', () => {
       (x, y) => x % 24 < 12 && surface.material(x, y) === 'turf',
       (x, y) => ['dry-sand', 'wet-sand'].includes(surface.material(x, y)),
       (x, y) => surface.material(x, y) === 'dry-sand');
-    expect(road.beaches).toBe(3);
+    expect(road.beaches).toBe(2);
     expect(road.status).toBe('unsupported');
     expect(road.commons).toBeUndefined();
     expect(road.routes).toEqual([]);

@@ -306,6 +306,15 @@ export function createIslandMainRoad(
       const score = arrivals.reduce((sum, arrival) => sum + distance(center, arrival), 0) / arrivals.length
         + approach * 1.5;
       if (!site || arrivals.length > site.beaches || arrivals.length === site.beaches && score < site.score) {
+        const radius = COMMONS_RADIUS + COMMONS_FRONTAGE + RADIUS;
+        let fits = true;
+        for (let y = Math.floor(center.y - radius); y <= Math.ceil(center.y + radius) && fits; y++) {
+          for (let x = Math.floor(center.x - radius); x <= Math.ceil(center.x + radius); x++) {
+            if (Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) > radius) continue;
+            if (x < 0 || y < 0 || x >= width || y >= height || blocked[y * width + x]) { fits = false; break; }
+          }
+        }
+        if (!fits) continue;
         site = { center, component, beaches: arrivals.length, score };
       }
     }

@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+
+test('combined island controls retain roads, clouds, reflections and gullies independently', async ({ page }) => {
+  await page.goto('/#/island?seed=902479&mainRoad=1&clouds=1&cloudReflections=1&cloudMotion=still&water=still');
+  const canvas = page.locator('[data-island-surface="true"]');
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  const snapshot = () => page.evaluate(() => (window.__pilot!.snapshot() as {
+    mainRoad?: { status: string; beaches: number; routes: unknown[]; commons: { radius: number } };
+    cloudsEnabled: boolean; cloudReflectionsEnabled: boolean;
+    ascents: { kind: string }[];
+  }));
+  const initial = await snapshot();
+  expect(initial.cloudsEnabled).toBe(true);
+  expect(initial.cloudReflectionsEnabled).toBe(true);
+  expect(initial.mainRoad!.routes).toHaveLength(initial.mainRoad!.beaches);
+  expect(initial.mainRoad!.commons.radius).toBe(12);
+  expect(initial.ascents.every(ascent => ascent.kind === 'gully')).toBe(true);
+  const geometry = await canvas.getAttribute('data-triangles');
+  const clouds = page.getByRole('checkbox', { name: 'Cloud shadows', exact: true });
+  const roads = page.getByRole('checkbox', { name: 'Main road prototype', exact: true });
+  await clouds.uncheck();
+  expect((await snapshot()).mainRoad).toEqual(initial.mainRoad);
+  await clouds.check();
+  await roads.uncheck();
+  await expect(canvas).toHaveAttribute('data-main-road', 'off');
+  const withoutRoads = await snapshot();
+  expect(withoutRoads.cloudsEnabled).toBe(true);
+  expect(withoutRoads.cloudReflectionsEnabled).toBe(true);
+  expect(withoutRoads.mainRoad).toBeUndefined();
+  await roads.check();
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  expect((await snapshot()).mainRoad).toEqual(initial.mainRoad);
+  await expect(canvas).toHaveAttribute('data-triangles', geometry!);
+  await page.getByRole('button', { name: 'Elevation plan', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-presentation', 'cpu');
+  expect((await snapshot()).mainRoad).toEqual(initial.mainRoad);
+  await page.reload();
+  await expect(roads).toBeChecked();
+  await expect(clouds).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Cloud reflections', exact: true })).toBeChecked();
+});

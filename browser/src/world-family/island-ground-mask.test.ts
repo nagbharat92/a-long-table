@@ -9,6 +9,7 @@ import { createIslandSurface, GROUND_PATCH_COLORS } from './render/island-surfac
 import { createDefaultLayersInspection } from './render/landform-diagnostics';
 import { createIslandSun, DEFAULT_SUN } from './render/island-sun';
 import { surfaceNormal } from './render/surface-projection';
+import { MATERIAL_COLORS } from './render/island-textures';
 
 function rectangle(x: number, y: number, width: number, height: number, z: number) {
   return [{ x, y, z }, { x: x + width, y, z }, { x: x + width, y: y + height, z }, { x, y: y + height, z }];
@@ -281,7 +282,10 @@ describe('terrain-junction ground patch mask', () => {
       const point = center(triangle);
       const baseline = surface.shadeLayer(triangle, point);
       const preview = surface.shadeLayer(triangle, point, undefined, { groundMask: true });
-      if (triangle.plane !== 'top' || triangle.submerged || surface.material(point.x, point.y).includes('sand')) {
+      const region = surface.regions(triangle, point);
+      const sand = [MATERIAL_COLORS['dry-sand'], MATERIAL_COLORS['wet-sand']]
+        .some(color => color.every((value, i) => value === region[i]));
+      if (triangle.plane !== 'top' || triangle.submerged || sand) {
         expect(preview).toEqual(baseline);
       } else {
         expect([[255, 255, 255], [245, 245, 245], [120, 120, 120]]).toContainEqual(preview);

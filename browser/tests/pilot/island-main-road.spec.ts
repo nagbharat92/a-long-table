@@ -35,15 +35,15 @@ test('tiny shores do not generate roads on seed 902486', async ({ page }) => {
   await page.goto('/#/island?version=v2&seed=902486&view=2&water=still&mainRoad=1');
   const canvas = page.locator('[data-island-surface="true"]');
   await expect(canvas).toHaveAttribute('data-main-road', 'ready');
-  await expect(page.getByLabel('Main road status')).toContainText('4 of 4 eligible beaches');
+  await expect(page.getByLabel('Main road status')).toContainText('2 of 2 eligible beaches');
   await expect(page.getByLabel('Main road status')).toContainText('3 small shores left without roads');
   const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
     mainRoad: { beaches: number; skippedBeaches: number; routes: unknown[]; uplandRoutes: unknown[];
       commons: { radius: number } };
   }).mainRoad);
-  expect(network.beaches).toBe(4);
+  expect(network.beaches).toBe(2);
   expect(network.skippedBeaches).toBe(3);
-  expect(network.routes).toHaveLength(4);
+  expect(network.routes).toHaveLength(2);
   expect(network.uplandRoutes).toHaveLength(1);
   expect(network.commons.radius).toBe(12);
 });
@@ -63,14 +63,14 @@ test('main road is opt-in, visible, reversible and reproducible without changing
   const road = await presentationImage(canvas);
   expect(road).not.toBe(baseline);
   await expect(page.getByLabel('Main road status')).toContainText('4-unit width');
-  await expect(page.getByLabel('Main road status')).toContainText('3 of 3 eligible beaches connected to the village commons');
+  await expect(page.getByLabel('Main road status')).toContainText('2 of 2 eligible beaches connected to the village commons');
   const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
     mainRoad: { beaches: number; routes: { beachId: number }[]; unconnected: unknown[];
       commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[] };
   }).mainRoad);
-  expect(network.beaches).toBe(3);
-  expect(network.routes).toHaveLength(3);
-  expect(new Set(network.routes.map(route => route.beachId)).size).toBe(3);
+  expect(network.beaches).toBe(2);
+  expect(network.routes).toHaveLength(2);
+  expect(new Set(network.routes.map(route => route.beachId)).size).toBe(2);
   expect(network.unconnected).toEqual([]);
   expect(network.commons.radius).toBe(12);
   expect(network.commons.entrances.length).toBeGreaterThanOrEqual(2);
