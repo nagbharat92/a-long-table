@@ -37,7 +37,7 @@ export function createIslandCoastalSlope(
       const variation = broad.GetNoise(px % 1048576, py % 1048576);
       const index = row * width + column;
       reaches[index] = 100 + sample.beachWeight * 8 + influence * 4 + variation * 8;
-      shelves[index] = sample.beachWeight * (0.42 + influence * 0.08);
+      shelves[index] = sample.beachWeight * (0.58 + influence * 0.1);
     }
   }
   function interpolate(field: Float32Array, x: number, y: number): number {

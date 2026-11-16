@@ -326,7 +326,7 @@ export function createIslandEnvironment(
               points[i * 2], points[i * 2 + 1], seconds, distances[i], coast?.beachWeight ?? 0,
               washVisible, waterSettings.waveEndSoftness), { refraction: wState.surfaceResponse })
             : [original[offset], original[offset + 1], original[offset + 2]];
-          if (raster.depth[index] !== -Infinity && !dry) {
+          if (t > 0 && !dry) {
             bottom = tintBottom(bottom, [r, g, b], points[i * 2], points[i * 2 + 1], seconds,
               Math.max(0, ISLAND_WATER_HEIGHT - groundHeights[i]), oceanFrame.visibility[i],
               raster.submerged?.[index] === 1, wState);
@@ -429,7 +429,7 @@ export function createIslandEnvironment(
                 point.x, point.y, seconds, coast.distance, coast.beachWeight, true, waterSettings.waveEndSoftness),
               { refraction: wState.surfaceResponse, opticalDepth })
               : [original[pixel], original[pixel + 1], original[pixel + 2]];
-            if (solid && !beachWashMask[index]) {
+            if (transmission > 0 && !beachWashMask[index]) {
               bottom = tintBottom(bottom, lit, point.x, point.y, seconds, opticalDepth,
                 waveOcean.visibility[cursor], bed, wState);
             }

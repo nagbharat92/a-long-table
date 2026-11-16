@@ -94,7 +94,7 @@ export function waterCausticLight(x: number, y: number, seconds: number, depth: 
   const web = Math.max(a * 0.82, (a + b) * 0.56);
   const band = smooth(0.54, 0.7, web) * 0.55 + smooth(0.8, 0.92, web) * 0.45;
   const fade = (1 - smooth(1.4, 4.8, depth)) * clamp(sunVisibility);
-  return 1 + (band * 0.13 - 0.03) * fade;
+  return 1 + (band * 0.16 - 0.03) * fade;
 }
 
 export function waterViewDirection(projection: LandProjection, yaw = 0) {
@@ -172,7 +172,7 @@ float waterCausticLight(vec2 p, float seconds, float depth, float sunVisibility)
   float web=max(a*0.82,(a+b)*0.56);
   float band=smoothstep(0.54,0.7,web)*0.55+smoothstep(0.8,0.92,web)*0.45;
   float fade=(1.0-smoothstep(1.4,4.8,depth))*clamp(sunVisibility,0.0,1.0);
-  return 1.0+(band*0.13-0.03)*fade;
+  return 1.0+(band*0.16-0.03)*fade;
 }
 vec3 waterSurfaceResponseNormal(vec3 color, vec2 p, float seconds, vec3 view, vec3 light,
   vec4 settings, float transmission, float visibility, vec3 normal) {

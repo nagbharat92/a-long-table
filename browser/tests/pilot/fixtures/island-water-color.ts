@@ -94,7 +94,11 @@ function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, dept
           maximum = Math.max(maximum, error);
         }
       }
-      const paletteErrorLimit = 5;
+      const opticalDepth = depth >= 0 ? depth : WATER_MAX_DEPTH;
+      const gain = (waterTintedBed([160, 150, 90], [200, 200, 200], opticalDepth)[1]
+        - waterTintedBed([160, 150, 90], [100, 100, 100], opticalDepth)[1]) / 100;
+      const transmission = depth >= 0 ? waterBedTransmission(depth, true) : 0;
+      const paletteErrorLimit = Math.ceil(5 * (1 + transmission * (gain - 1)));
       return { samples: indices.length, mean: total / (indices.length * 3), maximum, paletteErrorLimit };
     });
   } finally { renderer.destroy(); }

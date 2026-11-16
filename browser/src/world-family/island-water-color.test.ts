@@ -23,7 +23,7 @@ describe('terrain-led base water', () => {
   });
 
   it('retains shallow bottom detail and gradually obscures deeper shelves without changing dry wash', () => {
-    expect(waterBedTransmission(0, true)).toBe(0.74);
+    expect(waterBedTransmission(0, true)).toBe(0.78);
     expect(waterBedTransmission(0.75, true)).toBeGreaterThan(0.6);
     expect(waterBedTransmission(0.75, true)).toBeLessThan(0.7);
     expect(waterBedTransmission(2, true)).toBeGreaterThan(0.45);
@@ -176,13 +176,13 @@ describe('terrain-led base water', () => {
     expect(WATER_BODY_GLSL).not.toMatch(/floor|pow|dFdx|dFdy|fwidth|extension/);
     expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.22-max(0.0,depth-0.75)*0.1)');
     expect(WATER_BODY_GLSL).toContain('*0.55*(1.0-smoothstep(0.75,3.5,depth))');
-    expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.18)*0.74*(1.0-smoothstep(1.5,5.5,depth))');
+    expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.17)*0.78*(1.0-smoothstep(1.5,5.5,depth))');
     expect(WATER_BODY_GLSL).toContain('vec3 waterTintedBed');
-    expect(WATER_BODY_GLSL).toContain('vec3(0.72,0.45,0.68)');
+    expect(WATER_BODY_GLSL).toContain('vec3(0.65,0.45,0.62)');
     for (let depth = 0; depth <= 16; depth += 0.125) for (const bed of [true, false]) {
       const start = bed ? 1.5 : 0.75, end = bed ? 5.5 : 3.5;
       const t = Math.max(0, Math.min(1, (depth - start) / (end - start)));
-      const expected = (bed ? Math.exp(-depth * 0.18) * 0.74
+      const expected = (bed ? Math.exp(-depth * 0.17) * 0.78
         : Math.exp(-depth * 0.22 - Math.max(0, depth - 0.75) * 0.1) * 0.55)
         * (1 - t * t * (3 - 2 * t));
       expect(waterBedTransmission(depth, bed)).toBe(expected);
