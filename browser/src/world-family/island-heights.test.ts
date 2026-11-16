@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { World } from './core/contracts';
 import { ISLAND_HEIGHT_PALETTE, islandHeightAtLevel, islandLevelHeights, validateIslandHeights } from './core/island-heights';
 import { buildIslandLandform, islandSurfaceHeight } from './core/island-landform';
-import { createIslandAscents, ISLAND_STAIR_MAX_RISER, ISLAND_STAIR_MIN_TREAD } from './core/island-ascents';
+import { createIslandAscentSources } from './core/island-ascents';
 import { createIslandEnvironment } from './render/island-environment';
 import { islandLevelPalette } from './render/island-level-palette';
 
@@ -44,13 +44,13 @@ describe('physical terrace heights', () => {
     expect(Array.from(frame.raster.pixels.slice(highIndex, highIndex + 3))).toEqual(colors.at(-1));
   });
 
-  it('adapts stair rise and riser count to selected heights, including logical levels above two', () => {
+  it('uses selected source heights, including logical levels above two, without height-dependent stair fitting', () => {
     for (const [upperLevel, lowerLevel, heights] of [
       [1, 0, [0, 8]], [3, 2, [0, 8, 24, 32]],
     ] as const) {
       const width = 40, height = 40;
       const world: World = {
-        seed: 12, width, height, tileSize: 4, seaLevel: 0, generatorVersion: 'stair-height-fixture', provenance: 'test-fixture',
+        seed: 12, width, height, tileSize: 4, seaLevel: 0, generatorVersion: 'source-height-fixture', provenance: 'test-fixture',
         cells: new Uint8Array(width * height).fill(1), heights: new Float32Array(width * height).fill(0.5),
         elevationHeights: heights,
         elevations: Uint8Array.from({ length: width * height }, (_, i) => i % width <= 21 ? upperLevel : lowerLevel),
@@ -60,15 +60,15 @@ describe('physical terrace heights', () => {
           upperLevel, lowerLevel, rect: { x: 20, y: 19, width: 4, height: 3 },
         }],
       };
-      const [ascent] = createIslandAscents(world);
+      const [ascent] = createIslandAscentSources(world);
       expect(ascent.upperHeight).toBe(heights[upperLevel]);
       expect(ascent.lowerHeight).toBe(heights[lowerLevel]);
-      expect(ascent.sections.every(section => section.fromHeight === section.toHeight)).toBe(true);
-      const minimumSteps = Math.ceil((ascent.upperHeight - ascent.lowerHeight) / ISLAND_STAIR_MAX_RISER);
-      expect(ascent.stepCount).toBeGreaterThanOrEqual(minimumSteps);
-      expect(ascent.stepCount).toBeLessThanOrEqual(minimumSteps + 3);
-      expect(ascent.sections.filter(section => section.role === 'tread').every(section =>
-        section.to - section.from >= ISLAND_STAIR_MIN_TREAD - 1e-8)).toBe(true);
+      expect(ascent.origin).toEqual({ x: 82, y: 82 });
+      expect(ascent.length).toBe(12);
+      expect(ascent.sections.map(section => section.role)).toEqual(['pocket', 'slope', 'pocket']);
+      expect(ascent.sections[1]).toMatchObject({ from: 0, to: 12,
+        fromHeight: heights[upperLevel], toHeight: heights[lowerLevel] });
+      expect(ascent).not.toHaveProperty('stepCount');
     }
   });
 

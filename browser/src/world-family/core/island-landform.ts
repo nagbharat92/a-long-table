@@ -4,7 +4,7 @@ import type { LandTriangle, LandVertex } from './landform-study';
 import { optimizeLandformMesh } from './landform-mesh';
 import { islandHeightAtLevel, islandLevelHeights, validateIslandHeights } from './island-heights';
 import { generateTerracedIslandWorld } from './island-terraces';
-import { ascentHeightAt, ascentSectionHeightAt, ascentSectionPolygon, ascentSurfaceSections, createIslandAscents, type IslandAscent } from './island-ascents';
+import { ascentHeightAt, ascentSectionHeightAt, ascentSectionPolygon, ascentSurfaceSections, createIslandAscentSources, type IslandAscent } from './island-ascents';
 import { intersectIslandPolygon, subtractIslandPolygon, islandColumnTriangles, type IslandSurfacePolygon } from './island-columns';
 import { createIslandTerraceEdges, islandEdgeLevelAt, type IslandTerraceEdges } from './island-terrace-edges';
 import { createIslandBeachShelf, islandBeachHeightAt, type IslandBeachShelf } from './island-beach-shelf';
@@ -59,7 +59,7 @@ export function islandAscentAt(ascents: readonly IslandAscent[], point: Point): 
 
 export function islandTerrainAt(world: World, cell: Point, point: Point, ascents: readonly IslandAscent[]): TerrainKind {
   const ascent = islandAscentAt(ascents, point);
-  if (ascent) return ascent.kind === 'gully' ? 'grass' : 'sand';
+  if (ascent) return 'grass';
   const relative = world.heights[cell.y * world.width + cell.x] - world.seaLevel;
   return relative > BEACH_LEVEL ? 'grass' : relative > 0 ? 'sand' : relative > SHALLOW_LEVEL ? 'shallow' : 'deep';
 }
@@ -87,15 +87,15 @@ export function buildIslandLandform(world: World, options: IslandLandformOptions
   }
   validateIslandHeights(world);
   for (const level of new Set(world.elevations)) islandHeightAtLevel(world, level);
-  let ascents = createIslandAscents(world);
-  const edges = createIslandTerraceEdges(world, ascents, options.conditionEdges === true);
-  const beach = createIslandBeachShelf(world, ascents, options.coast ?? options.cove, options.coastBudget);
+  const sources = createIslandAscentSources(world);
+  const edges = createIslandTerraceEdges(world, sources, options.conditionEdges === true);
+  const beach = createIslandBeachShelf(world, sources, options.coast ?? options.cove, options.coastBudget);
   const shoulders: IslandUplandShoulders = options.uplandShoulders === false
-    ? { patches: [], byCell: new Map() } : createIslandUplandShoulders(world, ascents, beach, edges);
-  const natural = options.naturalAscent && !edges.enabled ? createIslandNaturalAscent(world, ascents, beach, shoulders) : undefined;
+    ? { patches: [], byCell: new Map() } : createIslandUplandShoulders(world, sources, beach, edges);
+  const natural = options.naturalAscent && !edges.enabled ? createIslandNaturalAscent(world, sources, beach, shoulders) : undefined;
   const naturalAscent: IslandLandform['naturalAscent'] = options.naturalAscent
     ? { status: natural ? 'placed' : 'unsupported', ascentId: natural?.id } : undefined;
-  if (natural) ascents = ascents.map(ascent => ascent.id === natural.id ? natural : ascent);
+  const ascents = natural ? [natural] : [];
   const patches = ascents.flatMap(ascent => ascentSurfaceSections(ascent).map(section => {
     const polygon = ascentSectionPolygon(ascent, section);
     return {
@@ -137,7 +137,7 @@ export function buildIslandLandform(world: World, options: IslandLandformOptions
           || patch.maxY <= y * size || patch.minY >= (y + 1) * size) continue;
         const clipped = intersectIslandPolygon(cell, patch.polygon);
         if (!clipped.length) continue;
-        if (beachSurfaces) throw new Error('Beach grading overlaps a protected stair footprint.');
+        if (beachSurfaces) throw new Error('Beach grading overlaps a protected gully footprint.');
         const { ascent, section } = patch;
         surfaces.push({
           level, ascentId: ascent.id,
@@ -183,12 +183,12 @@ export function generateIslandLandform(
   const landformOptions = { ...options, naturalAscent: options.naturalAscent !== false };
   if (!options.pilotCove) {
     if (options.coastalGeneration === false) return buildIslandLandform(original, landformOptions);
-    const { world, coast, stats } = generateIslandCoasts(original, createIslandAscents(original));
+    const { world, coast, stats } = generateIslandCoasts(original, createIslandAscentSources(original));
     return buildIslandLandform(world, { ...landformOptions, coast, coastStats: stats });
   }
-  const { world, cove } = createIslandCove(original, createIslandAscents(original));
+  const { world, cove } = createIslandCove(original, createIslandAscentSources(original));
   if (options.coordinateCoasts) {
-    const coordinated = coordinateIslandCoasts(original, world, cove, createIslandAscents(world));
+    const coordinated = coordinateIslandCoasts(original, world, cove, createIslandAscentSources(world));
     return buildIslandLandform(coordinated.world, { ...landformOptions, cove: coordinated.cove, coastBudget: coordinated.budget });
   }
   return buildIslandLandform(world, { ...landformOptions, cove });

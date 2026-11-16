@@ -9,6 +9,7 @@ import { ISLAND_WATER_HEIGHT } from './core/island-water-level';
 import { createIslandSurface } from './render/island-surface';
 import { waterBodyColor, WATER_MAX_DEPTH } from './render/island-water-color';
 import { createDefaultLayersInspection } from './render/landform-diagnostics';
+import { ascentSectionPosition } from './core/island-ascents';
 
 const sample = (distance: number, beach = true): IslandShoreSample => ({
   distance, beachDistance: beach ? distance : 40, cliffDistance: beach ? 40 : distance,
@@ -84,7 +85,7 @@ describe('beach-aware shoreline presentation', () => {
     expect(() => rockContactFoam(0.4, 0, 0, Infinity)).toThrow('finite');
   });
 
-  it('wets only the narrow coastal sand strip and leaves low inland sand and ramp surfaces dry', () => {
+  it('wets only the narrow coastal sand strip, leaves inland sand dry and keeps gullies grassy', () => {
     const world = sandWorld(), before = structuredClone(world);
     const field = createIslandShoreField(world), surface = createIslandSurface(world, field);
     expect(surface.material(16.5, 32.5)).toBe('wet-sand');
@@ -100,12 +101,11 @@ describe('beach-aware shoreline presentation', () => {
     const raised = structuredClone(world);
     raised.elevations![8 * world.width + 4] = 1;
     expect(createIslandSurface(raised).material(16.5, 32.5)).toBe('dry-sand');
-    const island = generateIslandLandform(91), ascent = island.ascents.find(ascent => ascent.kind !== 'gully')!;
-    const center = {
-      x: ascent.origin.x + ascent.direction.x * ascent.length / 2,
-      y: ascent.origin.y + ascent.direction.y * ascent.length / 2,
-    };
-    expect(createIslandSurface(island.world, undefined, island.ascents).material(center.x, center.y)).toBe('dry-sand');
+    const island = generateIslandLandform(91);
+    expect(island.ascents.map(ascent => ascent.kind)).toEqual(['gully']);
+    const [ascent] = island.ascents, section = ascent.sections.find(section => section.role === 'slope')!;
+    const center = ascentSectionPosition(ascent, section, (section.from + section.to) / 2);
+    expect(createIslandSurface(island.world, undefined, island.ascents).material(center.x, center.y)).toBe('turf');
   });
 
   it.each([12, 41, 71, 902479])('keeps foam on eligible coastal water and preserves the complete island for seed %i', seed => {

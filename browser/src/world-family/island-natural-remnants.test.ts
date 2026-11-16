@@ -24,7 +24,7 @@ function fixture(rectangles: { x: number; y: number; width: number; height: numb
   const ascent: IslandAscent = {
     id: 0, kind: 'gully', origin: { x, y }, direction: { x: 0, y: 1 },
     upperLevel: 1, lowerLevel: 0, upperHeight: 16, lowerHeight: 0,
-    length: 0, topWidth: 8, bottomWidth: 8, stepCount: 0, sections: [], banks,
+    length: 0, topWidth: 8, bottomWidth: 8, sections: [], banks,
     bounds: {
       x, y, width: Math.max(...rectangles.map(rect => rect.x + rect.width)) - x,
       height: Math.max(...rectangles.map(rect => rect.y + rect.height)) - y,

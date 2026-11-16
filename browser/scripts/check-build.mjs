@@ -32,8 +32,12 @@ const budgets = [
   // Wall-path patch anchoring adds at most 1 KB raw / 512 bytes gzip; Home is unchanged.
   // Rounded beach-mask filtering has a separate 2 KB raw / 1 KB gzip allowance.
   // Optional tree outlines add at most 3 KB raw; Home and gzip budgets are unchanged.
-  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000],
-  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024],
+  // The opt-in beach-road network and controls add at most 11 KB raw / 3 KB gzip,
+  // including 2 KB / 1 KB for shared junctions and bounded broad curves.
+  // Boundary-aware beach mouths and their dry-sand fade add 4 KB / 1.5 KB gzip.
+  // Full-footprint entrance fitting and unified junction outlines add 2 KB / 1 KB gzip.
+  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000],
+  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024],
 ];
 for (const [label, actual, limit] of budgets) {
   console.log(`${label}: ${actual} / ${limit} bytes`);

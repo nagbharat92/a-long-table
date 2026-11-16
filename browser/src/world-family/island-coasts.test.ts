@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateTerracedIslandWorld } from './core/island-terraces';
-import { createIslandAscents } from './core/island-ascents';
+import { createIslandAscentSources } from './core/island-ascents';
 import { generateIslandCoasts } from './core/island-coasts';
 import { buildIslandLandform, generateIslandLandform, islandSurfaceHeight } from './core/island-landform';
 import { islandCoastInfluence } from './core/island-coast-profile';
@@ -17,13 +17,13 @@ describe('default procedural island coasts', () => {
     for (const seed of seeds) {
       const original = generateTerracedIslandWorld(seed);
       const before = structuredClone(original);
-      const ascents = createIslandAscents(original);
+      const ascents = createIslandAscentSources(original);
       const { world, coast, stats } = generateIslandCoasts(original, ascents);
       expect(original).toEqual(before);
       expect(world.elevations).toEqual(original.elevations);
       expect(world.elevationHeights).toEqual(original.elevationHeights);
       expect(world.rampIds).toEqual(original.rampIds);
-      expect(createIslandAscents(world)).toEqual(ascents);
+      expect(createIslandAscentSources(world)).toEqual(ascents);
       let removed = 0, sand = 0;
       for (let i = 0; i < world.cells.length; i++) {
         if (original.cells[i] && !world.cells[i]) removed++;
@@ -79,7 +79,7 @@ describe('default procedural island coasts', () => {
 
   it('rounds the offshore footprint and smoothly loses shallow influence before its outer edge', () => {
     const original = generateTerracedIslandWorld(77);
-    const { coast } = generateIslandCoasts(original, createIslandAscents(original));
+    const { coast } = generateIslandCoasts(original, createIslandAscentSources(original));
     expect(coast.regions.length).toBeGreaterThan(0);
     for (const region of coast.regions) {
       const sample = (offshore: number, along = 0) => islandCoastInfluence(coast,
@@ -129,7 +129,7 @@ describe('default procedural island coasts', () => {
   });
 
   it('is deterministic, cloneable and the normal generation path, with an explicit regression baseline', () => {
-    const original = generateTerracedIslandWorld(153025), ascents = createIslandAscents(original);
+    const original = generateTerracedIslandWorld(153025), ascents = createIslandAscentSources(original);
     const first = generateIslandCoasts(original, ascents);
     expect(generateIslandCoasts(original, ascents)).toEqual(first);
     expect(structuredClone(first)).toEqual(first);

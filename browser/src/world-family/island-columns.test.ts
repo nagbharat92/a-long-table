@@ -37,7 +37,7 @@ describe('clipped solid terrain columns', () => {
     expect(triangles.filter(triangle => triangle.plane === 'top').reduce((sum, triangle) => sum + triangleArea(triangle), 0)).toBe(64);
   });
 
-  it('builds genuine vertical risers, tagged with the higher tread, across split edges', () => {
+  it('builds genuine vertical retaining walls, tagged with the higher surface, across split edges', () => {
     const triangles = islandColumnTriangles([
       quad(0, 0, 4, 8, () => 4, 2), quad(4, 0, 4, 4, () => 2, 2), quad(4, 4, 4, 4, () => 2, 2),
     ]);
@@ -53,7 +53,7 @@ describe('clipped solid terrain columns', () => {
     expect(walls.some(triangle => triangle.vertices.some(v => Math.abs(v.y - 4) < 1e-8 && Math.abs(v.z - 4) < 1e-8))).toBe(true);
   });
 
-  it.each([12, 41, 71, 902479])('matches every ascent top and actual riser to the height model for seed %i', seed => {
+  it.each([12, 41, 71, 902479])('matches every gully top to the height model without section discontinuities for seed %i', seed => {
     const island = generateIslandLandform(seed);
     for (const triangle of island.triangles.filter(triangle => triangle.plane === 'top' && triangle.ascentId !== undefined)) {
       const point = {
@@ -65,33 +65,13 @@ describe('clipped solid terrain columns', () => {
       expect(islandSurfaceHeight(island.world, cell, point, island.ascents, island.edges, island.beach, island.shoulders)).toBeCloseTo(expected, 7);
     }
     for (const ascent of island.ascents) {
-      let risers = 0;
+      expect(ascent.kind).toBe('gully');
       for (let i = 1; i < ascent.sections.length; i++) {
         const before = ascent.sections[i - 1], after = ascent.sections[i];
-        const rise = before.toHeight - after.fromHeight;
-        if (rise < 1e-7) continue;
-        risers++;
-        const faces = island.triangles.filter(triangle => triangle.plane !== 'top' && triangle.ascentId === ascent.id
-          && triangle.vertices.every(point => Math.abs(
-            (point.x - ascent.origin.x) * ascent.direction.x + (point.y - ascent.origin.y) * ascent.direction.y - after.from,
-          ) < 1e-6));
-        const sharedWidth = Math.min(before.toWidth, after.fromWidth);
-        const riserBounds = [
-          { x: -sharedWidth / 2, y: after.fromHeight }, { x: sharedWidth / 2, y: after.fromHeight },
-          { x: sharedWidth / 2, y: before.toHeight }, { x: -sharedWidth / 2, y: before.toHeight },
-        ];
-        const covered = faces.reduce((sum, triangle) => {
-          const face = triangle.vertices.map(point => ({
-            x: -(point.x - ascent.origin.x) * ascent.direction.y + (point.y - ascent.origin.y) * ascent.direction.x,
-            y: point.z,
-          }));
-          // Project in either winding; the clipping rectangle is counterclockwise.
-          const clipped = intersectIslandPolygon(face, riserBounds);
-          return sum + polygonArea(clipped);
-        }, 0);
-        expect(covered).toBeCloseTo(rise * sharedWidth, 5);
+        expect(before.toHeight).toBeCloseTo(after.fromHeight, 7);
       }
-      expect(risers).toBe(ascent.stepCount);
     }
+    expect(island.triangles.every(triangle => triangle.ascentId === undefined
+      || island.ascents.some(ascent => ascent.id === triangle.ascentId && ascent.kind === 'gully'))).toBe(true);
   });
 });

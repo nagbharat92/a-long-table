@@ -3,6 +3,7 @@ import { buildIslandLandform, generateIslandLandform, islandSurfaceHeight, ISLAN
 import { generateIslandWorld, generateWorld } from './core/world';
 import { projectLandVertex, type LandTriangle, type LandVertex } from './core/landform-study';
 import { rasterLandform, type LandPalette } from './render/landform-study';
+import { ascentSectionPosition } from './core/island-ascents';
 
 const palette: LandPalette = {
   water: [0, 0, 0], top: [100, 200, 100], light: [200, 200, 150],
@@ -55,10 +56,8 @@ describe('full island geometry from existing rules', () => {
     }
     for (const ascent of island.ascents) {
       for (const [along, level] of [[0, ascent.upperLevel], [ascent.length, ascent.lowerLevel]] as const) {
-        const point = {
-          x: ascent.origin.x + ascent.direction.x * along,
-          y: ascent.origin.y + ascent.direction.y * along,
-        };
+        const section = along === 0 ? ascent.sections[0] : ascent.sections.at(-1)!;
+        const point = ascentSectionPosition(ascent, section, along === 0 ? section.from : section.to);
         const cell = { x: Math.floor(point.x / source.tileSize), y: Math.floor(point.y / source.tileSize) };
         expect(islandSurfaceHeight(source, cell, point, island.ascents, island.edges, island.beach, island.shoulders)).toBe(ISLAND_LEVEL_HEIGHTS[level]);
       }
@@ -70,7 +69,10 @@ describe('full island geometry from existing rules', () => {
     expect(first.triangles).toEqual(second.triangles);
     const xs = first.triangles.flatMap(t => t.vertices.map(v => v.x));
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(200);
-    expect(first.ascents.length).toBe(first.world.ramps!.length);
+    expect(first.naturalAscent?.status).toBe('placed');
+    expect(first.ascents.map(ascent => ascent.kind)).toEqual(['gully']);
+    expect(first.triangles.every(triangle => triangle.ascentId === undefined
+      || first.ascents.some(ascent => ascent.id === triangle.ascentId))).toBe(true);
   });
 
   it('covers every source land cell in the full-size plan raster without clipping', () => {

@@ -188,7 +188,7 @@ export function createIslandSun(triangles: readonly LandTriangle[], settings: Su
     const d = point.x * direction.x + point.y * direction.y + point.z * direction.z;
     const nd = normal.x * direction.x + normal.y * direction.y + normal.z * direction.z;
     // Receiver-plane depth correction handles slopes AND PCF offsets without a
-    // large slope bias that would detach the foot of cliffs/stairs.
+    // large slope bias that would detach the foot of terrain walls.
     const inverse = Math.abs(nd) > 1e-5 ? 1 / nd : 0;
     const slopeU = -(normal.x * ux + normal.y * uy) * inverse * texel;
     const slopeV = -(normal.x * vx + normal.y * vy + normal.z * vz) * inverse * texel;

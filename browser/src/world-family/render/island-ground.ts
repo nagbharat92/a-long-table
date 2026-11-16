@@ -24,7 +24,7 @@ export function drawIslandGround(context: Surface, world: World, influences: Gro
       materials[i] = kind === 'grass' ? 1 : kind === 'sand' ? 2 : 0;
     }
   }
-  // Grass patches leave a full cell clear around edges, elevation changes, cliffs and stairs.
+  // Grass patches leave a full cell clear around edges, elevation changes, cliffs and reserved connections.
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const i = y * width + x;

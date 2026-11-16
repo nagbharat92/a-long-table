@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-for (const seed of [153025, 12, 77, 71]) {
+for (const seed of [153025, 12, 77, 71, 152941]) {
   test(`default open-flank ascent retains focus, layers and projections on seed ${seed}`, async ({ page }, testInfo) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -11,15 +11,18 @@ for (const seed of [153025, 12, 77, 71]) {
     await expect(canvas).toHaveAttribute('data-natural-ascent-profile', 'open-flank');
     await expect(canvas).toHaveAttribute('data-presentation', 'webgl');
     const kinds = (await canvas.getAttribute('data-ascent-kinds'))!.split(',');
-    const steps = (await canvas.getAttribute('data-ascent-steps'))!.split(',').map(Number);
-    const id = kinds.indexOf('gully');
-    expect(kinds.filter(kind => kind === 'gully')).toHaveLength(1);
-    expect(steps[id]).toBe(0);
-    expect(steps.every((count, index) => index === id || count >= 4)).toBe(true);
+    expect(kinds).toEqual(['gully']);
+    await expect(canvas).toHaveAttribute('data-ascents', '1');
+    await expect(canvas).not.toHaveAttribute('data-ascent-steps');
     const grades = (await canvas.getAttribute('data-ascent-grades'))!.split(',').map(Number);
-    expect(grades[id]).toBeLessThanOrEqual(1 / 3 + 0.000001);
+    expect(grades).toHaveLength(1);
+    expect(grades[0]).toBeGreaterThan(0);
+    expect(grades[0]).toBeLessThanOrEqual(1 / 3 + 0.000001);
     await expect(page.getByText(/^Open-flank ascent:/)).toBeVisible();
-    await page.getByRole('button', { name: `Focus ascent ${id + 1}`, exact: true }).click();
+    const focus = page.getByRole('button', { name: /^Focus ascent \d+$/ });
+    const id = Number((await focus.innerText()).match(/\d+$/)![0]) - 1;
+    if (seed === 152941) expect(id).toBe(1);
+    await focus.click();
     await expect(canvas).toHaveAttribute('data-focus-ascent', String(id));
     await page.getByRole('button', { name: 'Solo Uplands', exact: true }).click();
     await expect(canvas).toHaveAttribute('data-visible-layers', 'uplands');
@@ -48,6 +51,10 @@ for (const legacy of ['', '&relief=original&ascent=stairs', '&relief=lower&ascen
     await expect(canvas).toHaveAttribute('data-elevation-heights', '0,16,24,32');
     await expect(canvas).toHaveAttribute('data-maximum-height', '32');
     await expect(canvas).toHaveAttribute('data-natural-ascent', 'placed');
+    await expect(canvas).toHaveAttribute('data-ascents', '1');
+    await expect(canvas).toHaveAttribute('data-ascent-kinds', 'gully');
+    await expect(canvas).not.toHaveAttribute('data-ascent-steps');
+    await expect(page.getByText(/Continuous stairs|Terraced stairs|\d+ risers/)).toHaveCount(0);
     await expect(canvas).not.toHaveAttribute('data-relief');
     await expect(page.getByRole('combobox', { name: 'Upland heights', exact: true })).toHaveCount(0);
     await expect(page).not.toHaveURL(/[?&](relief|ascent)=/);
@@ -78,13 +85,19 @@ test('unknown ascent settings fail explicitly', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Unknown island ascent setting.');
 });
 
-test('default generation keeps the original stairs and explains an unsupported raised site', async ({ page }) => {
-  await page.goto('/#/island?seed=7&water=still&shadowQuality=512');
+test('unsupported raised sites render no ascents and explain that no route is forced', async ({ page }) => {
+  await page.goto('/#/island?seed=26&water=still&shadowQuality=512');
   const canvas = page.locator('[data-island-surface="true"]');
   await expect(canvas).toHaveAttribute('data-natural-ascent', 'unsupported');
   await expect(canvas).toHaveAttribute('data-natural-ascent-profile', 'none');
-  await expect(page.getByText('No supported open-flank ascent on this seed. Existing stairs are retained.', { exact: true })).toBeVisible();
-  await expect(canvas).not.toHaveAttribute('data-ascent-kinds', /gully/);
+  await expect(page.getByText('No supported gully on this seed. No route is forced.', { exact: true })).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-ascents', '0');
+  await expect(canvas).toHaveAttribute('data-ascent-kinds', '');
+  await expect(canvas).toHaveAttribute('data-ascent-footprints', 'none');
+  expect(Number(await canvas.getAttribute('data-ramps'))).toBeGreaterThan(0);
+  await expect(canvas).not.toHaveAttribute('data-ascent-steps');
+  await expect(page.getByRole('button', { name: /^Focus ascent/ })).toHaveCount(0);
+  await expect(page.getByText('This island is flat; no ascent is needed.', { exact: true })).toHaveCount(0);
 });
 
 test('open-flank focus remains keyboard accessible on a narrow screen', async ({ page }) => {
@@ -92,10 +105,11 @@ test('open-flank focus remains keyboard accessible on a narrow screen', async ({
   await page.goto('/#/island?seed=153025&water=still&shadowQuality=512');
   const canvas = page.locator('[data-island-surface="true"]');
   await expect(canvas).toHaveAttribute('data-natural-ascent-profile', 'open-flank');
-  const focus = page.getByRole('button', { name: 'Focus ascent 1', exact: true });
+  const focus = page.getByRole('button', { name: /^Focus ascent \d+$/ });
+  const id = Number((await focus.innerText()).match(/\d+$/)![0]) - 1;
   await focus.focus();
   await page.keyboard.press('Enter');
-  await expect(canvas).toHaveAttribute('data-focus-ascent', '0');
+  await expect(canvas).toHaveAttribute('data-focus-ascent', String(id));
   await expect(page.locator('.landform-canvas-frame')).toBeFocused();
   await expect(page.locator('.p-primary-controls').getByRole('button', { name: 'Generate', exact: true })).toBeInViewport();
   expect(await page.evaluate(() => ({

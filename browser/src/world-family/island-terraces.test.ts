@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateTerracedIslandWorld, V2_TERRACE_GENERATOR } from './core/island-terraces';
 import { generateWorld } from './core/world';
 import { ISLAND_HEIGHT_PALETTE, ISLAND_MAX_CLIFF_RISE, validateIslandHeights } from './core/island-heights';
-import { createIslandAscents } from './core/island-ascents';
+import { createIslandAscentSources } from './core/island-ascents';
 import type { World } from './core/contracts';
 
 function reachableLand(world: World): number {
@@ -162,15 +162,17 @@ describe('V2 seeded terrace composition', () => {
     expect(generateTerracedIslandWorld(seed).elevationHeights).toEqual(heights);
   });
 
-  it('can realize every generated connection as stairs', () => {
+  it('reserves every generated candidate connection without claiming a renderable ascent', () => {
     for (const seed of sweep) {
       const world = generateTerracedIslandWorld(seed);
-      const ascents = createIslandAscents(world);
-      expect(ascents, `stairs for ${seed}`).toHaveLength(world.ramps!.length);
+      const ascents = createIslandAscentSources(world);
+      expect(ascents, `sources for ${seed}`).toHaveLength(world.ramps!.length);
       for (const ascent of ascents) {
         expect(ascent.upperHeight).toBe(world.elevationHeights![ascent.upperLevel]);
         expect(ascent.lowerHeight).toBe(world.elevationHeights![ascent.lowerLevel]);
-        expect(ascent.sections.every(section => section.fromHeight === section.toHeight)).toBe(true);
+        expect(ascent.sections.map(section => section.role)).toEqual(['pocket', 'slope', 'pocket']);
+        expect(ascent.sections[1].fromHeight).toBeGreaterThan(ascent.sections[1].toHeight);
+        expect(ascent).not.toHaveProperty('stepCount');
       }
     }
   }, 120000);
