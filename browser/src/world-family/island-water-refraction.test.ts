@@ -118,10 +118,10 @@ describe('guarded bottom refraction', () => {
     const index = 3 * width + 4, optics = sample();
     expect(waterBedBlurRadius(0.75)).toBe(0);
     expect(waterBedBlurRadius(5.5)).toBe(0.65);
-    expect(waterBedBlurRadius(2)).toBeLessThan(0.15);
+    expect(waterBedBlurRadius(2)).toBeGreaterThan(0.08);
     expect(optics(index, -3.75, 12, normal, { refraction: false })).toEqual([200, 200, 200]);
     const soft = optics(index, -2.5, 12, normal, { refraction: false });
-    expect(soft[0]).toBeGreaterThan(80);
+    expect(soft[0]).toBeGreaterThan(140);
     expect(soft[0]).toBeLessThan(200);
     expect(soft[1]).toBe(soft[0]);
     expect(optics(index, -2.5, 12, normal, { refraction: false, blur: false })).toEqual([200, 200, 200]);

@@ -9,6 +9,10 @@ const WAVES = [
   { x: 0.78, y: 0.63, length: 21, slope: 0.075, period: 10, phase: 1.7 },
   { x: 0.98, y: -0.2, length: 49, slope: 0.055, period: 32, phase: 3.1 },
 ] as const;
+const OPTICAL_WAVES = [
+  { x: 0.86, y: -0.51, length: 15, slope: 0.045, period: 8, phase: 0.8 },
+  { x: 0.34, y: 0.94, length: 22, slope: 0.035, period: 10, phase: 2.1 },
+] as const;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const smooth = (a: number, b: number, value: number) => {
   const t = clamp((value - a) / (b - a));
@@ -67,8 +71,30 @@ export function waterRefractionNormal(
   const support = shoreWaveWeight(distance, beach, endSoftness);
   const retained = wash ? support * 0.75 : 0;
   const wave = waterSurfaceNormal(x, y, seconds);
-  return normalize(normal.x / normal.z + wave.x / wave.z * retained,
-    normal.y / normal.z + wave.y / wave.z * retained, 1);
+  const time = ((seconds % 2560) + 2560) % 2560;
+  let opticalX = 0, opticalY = 0;
+  for (const ripple of OPTICAL_WAVES) {
+    const slope = ripple.slope * Math.cos((x * ripple.x + y * ripple.y) * TAU / ripple.length
+      - time * TAU / ripple.period + ripple.phase);
+    opticalX -= ripple.x * slope;
+    opticalY -= ripple.y * slope;
+  }
+  return normalize(normal.x / normal.z + wave.x / wave.z * retained + opticalX,
+    normal.y / normal.z + wave.y / wave.z * retained + opticalY, 1);
+}
+
+export function waterCausticLight(x: number, y: number, seconds: number, depth: number, sunVisibility = 1): number {
+  if (![x, y, seconds, depth, sunVisibility].every(Number.isFinite) || depth < 0) {
+    throw new RangeError('Water caustics require finite coordinates, time, visibility and nonnegative depth.');
+  }
+  const time = ((seconds % 2560) + 2560) % 2560;
+  const warp = 0.65 * Math.sin(x * 0.19 - y * 0.23 + time * TAU / 16);
+  const a = 1 - Math.abs(Math.sin(x * 0.42 + y * 0.21 + warp - time * TAU / 10));
+  const b = 1 - Math.abs(Math.sin(x * -0.24 + y * 0.45 - warp * 0.8 - time * TAU / 16 + 1.1));
+  const web = Math.max(a * 0.82, (a + b) * 0.56);
+  const band = smooth(0.54, 0.7, web) * 0.55 + smooth(0.8, 0.92, web) * 0.45;
+  const fade = (1 - smooth(1.4, 4.8, depth)) * clamp(sunVisibility);
+  return 1 + (band * 0.13 - 0.03) * fade;
 }
 
 export function waterViewDirection(projection: LandProjection, yaw = 0) {
@@ -95,8 +121,9 @@ export function createWaterSurfaceResponse(sun: IslandSun, projection: LandProje
     const group = smooth(0.1, 0.8, Math.sin(x * 0.023 + y * 0.031 - time * TAU / 160)
       * Math.sin(x * 0.037 - y * 0.019 - time * TAU / 256));
     const diffuse = (nl - light.z) * direct * 12 * (1 - transmission);
-    const specular = smooth(0.5, 0.95, nh ** 48) * direct * 9 * group;
-    const reflection = (0.035 + 0.16 * (1 - nv) ** 4) * Math.min(1, settings.skyFill / 0.3);
+    const specular = smooth(0.38, 0.92, nh ** 24) * direct * 11 * group;
+    const reflection = (0.035 + 0.16 * (1 - nv) ** 4) * Math.min(1, settings.skyFill / 0.3)
+      * (1 - clamp(transmission) * 0.75);
     const sky = smooth(-0.2, 0.9, 2 * nv * normal.z - view.z);
     const skyColor = [97 + sky * 61, 139 + sky * 45, 145 + sky * 34];
     const warmth = [1 + settings.warmth * 0.12, 1, 1 - settings.warmth * 0.22];
@@ -132,7 +159,20 @@ vec3 waterRefractionNormal(vec3 normal, vec2 p, float seconds, float distance, f
   float retained=wash*0.75*beach*smoothstep(0.6,0.6+endSoftness,beach)
     *(1.0-smoothstep(4.0,${BEACH_WAVE_OFFSHORE.toFixed(1)},distance));
   vec3 wave=waterSurfaceNormal(p,seconds);
-  return normalize(vec3(normal.xy/normal.z+wave.xy/wave.z*retained,1.0));
+  vec2 optical=vec2(0.0);
+  ${OPTICAL_WAVES.map(ripple => `optical-=vec2(${glsl(ripple.x)},${glsl(ripple.y)})*${glsl(ripple.slope)}
+    *cos(dot(p,vec2(${glsl(ripple.x)},${glsl(ripple.y)}))*${glsl(TAU / ripple.length)}
+      -seconds*${glsl(TAU / ripple.period)}+${glsl(ripple.phase)});`).join('\n  ')}
+  return normalize(vec3(normal.xy/normal.z+wave.xy/wave.z*retained+optical,1.0));
+}
+float waterCausticLight(vec2 p, float seconds, float depth, float sunVisibility) {
+  float warp=0.65*sin(dot(p,vec2(0.19,-0.23))+seconds*${glsl(TAU / 16)});
+  float a=1.0-abs(sin(dot(p,vec2(0.42,0.21))+warp-seconds*${glsl(TAU / 10)}));
+  float b=1.0-abs(sin(dot(p,vec2(-0.24,0.45))-warp*0.8-seconds*${glsl(TAU / 16)}+1.1));
+  float web=max(a*0.82,(a+b)*0.56);
+  float band=smoothstep(0.54,0.7,web)*0.55+smoothstep(0.8,0.92,web)*0.45;
+  float fade=(1.0-smoothstep(1.4,4.8,depth))*clamp(sunVisibility,0.0,1.0);
+  return 1.0+(band*0.13-0.03)*fade;
 }
 vec3 waterSurfaceResponseNormal(vec3 color, vec2 p, float seconds, vec3 view, vec3 light,
   vec4 settings, float transmission, float visibility, vec3 normal) {
@@ -143,8 +183,9 @@ vec3 waterSurfaceResponseNormal(vec3 color, vec2 p, float seconds, vec3 view, ve
   float group=smoothstep(0.1,0.8,sin(dot(p,vec2(0.023,0.031))-seconds*${glsl(TAU / 160)})
     *sin(dot(p,vec2(0.037,-0.019))-seconds*${glsl(TAU / 256)}));
   float diffuse=(nl-light.z)*direct*12.0*(1.0-transmission);
-  float specular=smoothstep(0.5,0.95,pow(nh,48.0))*direct*9.0*group;
-  float reflection=(0.035+0.16*pow(1.0-nv,4.0))*min(1.0,settings.y/0.3);
+  float specular=smoothstep(0.38,0.92,pow(nh,24.0))*direct*11.0*group;
+  float reflection=(0.035+0.16*pow(1.0-nv,4.0))*min(1.0,settings.y/0.3)
+    *(1.0-clamp(transmission,0.0,1.0)*0.75);
   float sky=smoothstep(-0.2,0.9,2.0*nv*normal.z-view.z);
   vec3 skyColor=mix(vec3(97.0,139.0,145.0),vec3(158.0,184.0,179.0),sky);
   vec3 warmth=vec3(1.0+settings.z*0.12,1.0,1.0-settings.z*0.22);

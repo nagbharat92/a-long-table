@@ -51,17 +51,25 @@ export function waterBodyColor(
 
 export function waterBedTransmission(depth: number, bed: boolean): number {
   if (!Number.isFinite(depth) || depth < 0) throw new RangeError('Water depth must be finite and nonnegative.');
-  if (bed) return Math.exp(-depth * 0.12) * 0.85 * (1 - smooth(0.75, 5.5, depth));
+  if (bed) return Math.exp(-depth * 0.18) * 0.74 * (1 - smooth(1.5, 5.5, depth));
   return Math.exp(-depth * 0.22 - Math.max(0, depth - 0.75) * 0.1)
     * 0.55 * (1 - smooth(0.75, 3.5, depth));
 }
 
-/** Preserve the real bottom's lit texture and relief, without transmitting its brown hue. */
-export function waterTintedBed(bottom: SurfaceColor, water: SurfaceColor): SurfaceColor {
-  const luminance = bottom[0] * 0.2126 + bottom[1] * 0.7152 + bottom[2] * 0.0722;
-  const gain = Math.min(255 / Math.max(1, ...water),
-    Math.max(0.55, Math.min(1.5, 1 + (luminance - 140) / 64)));
-  return [water[0] * gain, water[1] * gain, water[2] * gain];
+export function waterRampTintMix(depth: number): number {
+  return smooth(0.05, 0.55, depth);
+}
+
+/** Shift submerged sand toward warm seafoam-aqua in shallows, then cool into water with depth. */
+export function waterTintedBed(bottom: SurfaceColor, water: SurfaceColor, depth = 0): SurfaceColor {
+  if (!Number.isFinite(depth) || depth < 0) throw new RangeError('Bottom tint depth must be finite and nonnegative.');
+  const [r, g, b] = bottom, luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
+  const gain = Math.max(0.58, Math.min(1.38, 1 + (luminance - 142) / 88)), warm = Math.max(0, r - b);
+  return [
+    Math.max(0, Math.min(255, water[0] * gain + ((r - luminance) * 0.55 + warm * 1.15) * Math.exp(-depth * 0.72))),
+    Math.max(0, Math.min(255, water[1] * gain + ((g - luminance) * 0.3 + warm * 0.08) * Math.exp(-depth * 0.45))),
+    Math.max(0, Math.min(255, water[2] * gain + (b - luminance) * 0.55 * Math.exp(-depth * 0.68))),
+  ];
 }
 
 // Keep the GPU equation in this module with its software reference.
@@ -87,15 +95,21 @@ vec3 waterBodyColor(vec3 ocean, float depth) {
     vec3(${DEFAULT_WATER_SETTINGS.transitionDepth},${DEFAULT_WATER_SETTINGS.deepDepth.toFixed(1)},${DEFAULT_WATER_SETTINGS.blendSoftness}),vec2(0.0));
 }
 float waterBedTransmission(float depth, bool bed) {
-  if (bed) return exp(-max(0.0,depth)*0.12)*0.85*(1.0-smoothstep(0.75,5.5,depth));
+  if (bed) return exp(-max(0.0,depth)*0.18)*0.74*(1.0-smoothstep(1.5,5.5,depth));
   return exp(-max(0.0,depth)*0.22-max(0.0,depth-0.75)*0.1)
     *0.55*(1.0-smoothstep(0.75,3.5,depth));
 }
-vec3 waterTintedBed(vec3 bottom, vec3 water) {
+float waterRampTintMix(float depth) {
+  return smoothstep(0.05,0.55,max(0.0,depth));
+}
+vec3 waterTintedBed(vec3 bottom, vec3 water, float depth) {
+  float d=max(0.0,depth);
   float luminance=dot(bottom,vec3(0.2126,0.7152,0.0722));
-  float gain=min(255.0/max(1.0,max(water.r,max(water.g,water.b))),
-    clamp(1.0+(luminance-140.0)/64.0,0.55,1.5));
-  return water*gain;
+  float gain=clamp(1.0+(luminance-142.0)/88.0,0.58,1.38);
+  float warm=max(0.0,bottom.r-bottom.b);
+  vec3 chroma=vec3((bottom.r-luminance)*0.55+warm*1.15,(bottom.g-luminance)*0.3+warm*0.08,(bottom.b-luminance)*0.55);
+  vec3 retention=exp(-d*vec3(0.72,0.45,0.68));
+  return clamp(water*gain+chroma*retention,0.0,255.0);
 }
 `;
 
