@@ -15,7 +15,7 @@ test('square terrace edges persist through old chamfer links, diagnostics, gener
   const original = await presentationImage(canvas);
   const heights = await canvas.getAttribute('data-elevation-heights');
   const kinds = await canvas.getAttribute('data-ascent-kinds');
-  const steps = await canvas.getAttribute('data-ascent-steps');
+  const ascents = await canvas.getAttribute('data-ascents');
   for (const label of ['Projection checker', 'Triangle wireframe']) {
     const control = page.getByRole('checkbox', { name: label, exact: true });
     await control.check();
@@ -25,7 +25,8 @@ test('square terrace edges persist through old chamfer links, diagnostics, gener
   expect(await presentationImage(canvas)).toBe(original);
   await expect(canvas).toHaveAttribute('data-elevation-heights', heights!);
   await expect(canvas).toHaveAttribute('data-ascent-kinds', kinds!);
-  await expect(canvas).toHaveAttribute('data-ascent-steps', steps!);
+  await expect(canvas).toHaveAttribute('data-ascents', ascents!);
+  await expect(canvas).not.toHaveAttribute('data-ascent-steps');
   await page.reload();
   await expect(canvas).toHaveAttribute('data-terrace-edges', 'grid');
   expect(await presentationImage(canvas)).toBe(original);
@@ -38,7 +39,7 @@ test('square terrace edges persist through old chamfer links, diagnostics, gener
   await expect(canvas).toHaveAttribute('data-seed', '78');
   await expect(canvas).toHaveAttribute('data-terrace-edges', 'grid');
   const natural = await canvas.getAttribute('data-natural-ascent');
-  await expect(canvas).toHaveAttribute('data-ascent-footprints', natural === 'placed' ? 'orthogonal' : 'rectangular');
+  await expect(canvas).toHaveAttribute('data-ascent-footprints', natural === 'placed' ? 'orthogonal' : 'none');
   expect(errors).toEqual([]);
 });
 

@@ -13,7 +13,7 @@ for (const seed of [77, 153025]) {
     expect(Number(await canvas.getAttribute('data-seabed-fragments'))).toBeGreaterThan(0);
     const baseline = await presentationImage(canvas);
     const land = await canvas.getAttribute('data-source-triangles');
-    const steps = await canvas.getAttribute('data-ascent-steps');
+    const kinds = await canvas.getAttribute('data-ascent-kinds');
     const seabed = await canvas.getAttribute('data-seabed-triangles');
     expect(Number(seabed)).toBeLessThan(Number(await canvas.getAttribute('data-seabed-source-triangles')) * 0.5);
     await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath('normal-water.png') });
@@ -26,7 +26,8 @@ for (const seed of [77, 153025]) {
       await expect(canvas).toHaveAttribute('data-turning', 'false');
       await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath(`solo-${view}.png`) });
       await expect(canvas).toHaveAttribute('data-source-triangles', land!);
-      await expect(canvas).toHaveAttribute('data-ascent-steps', steps!);
+      await expect(canvas).toHaveAttribute('data-ascent-kinds', kinds!);
+      await expect(canvas).not.toHaveAttribute('data-ascent-steps');
       await expect(canvas).toHaveAttribute('data-seabed-triangles', seabed!);
       await page.getByRole('button', { name: 'Rotate island right', exact: true }).click();
     }

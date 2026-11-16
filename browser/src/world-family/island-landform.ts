@@ -45,6 +45,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const initialSeed = parameters.get('seed') ?? '902479';
   if (!/^\d{1,6}$/.test(initialSeed)) throw new Error('Island seed must be a whole number from 0 to 999999.');
   let seed = Number(initialSeed);
+  const requestedRoad = parameters.get('mainRoad');
+  if (requestedRoad !== null && requestedRoad !== '0' && requestedRoad !== '1') throw new Error('Unknown main-road prototype setting.');
+  let mainRoadEnabled = requestedRoad === '1';
   const requestedProjection = parameters.get('projection') ?? 'oblique';
   if (requestedProjection !== 'oblique' && requestedProjection !== 'current' && requestedProjection !== 'plan') {
     throw new Error('Unknown full-island projection.');
@@ -596,10 +599,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   function centerAscent(ascent: IslandAscent): void {
     const middle = ascent.sections[Math.floor(ascent.sections.length / 2)];
-    const point = ascent.kind === 'gully' ? ascentSectionPosition(ascent, middle, (middle.from + middle.to) / 2) : {
-      x: ascent.origin.x + ascent.direction.x * ascent.length / 2,
-      y: ascent.origin.y + ascent.direction.y * ascent.length / 2,
-    };
+    const point = ascentSectionPosition(ascent, middle, (middle.from + middle.to) / 2);
     const projected = projectLandVertex({ ...point, z: ascentHeightAt(ascent, point)! }, projection, camera());
     const factor = Number(canvas.dataset.magnification);
     const canvasBounds = canvas.getBoundingClientRect(), frameBounds = frame.getBoundingClientRect();
@@ -628,7 +628,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.removeAttribute('aria-hidden');
     canvas.dataset.presentation = 'cpu';
     if (appearance === 'environment') {
-      if (!environment) environment = createIslandEnvironment(island, sunSettings, waterSettings);
+      if (!environment) environment = createIslandEnvironment(island, sunSettings, waterSettings, mainRoadEnabled);
       else {
         if (sunChanged) environment.setSun(sunSettings);
         if (waterChanged) environment.setWaterSettings(waterSettings);
@@ -698,6 +698,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     const activeSeabed = projection === 'plan'
       ? []
       : activeIslandSeabedTriangles(island, { seabed: layers.seabed.visible });
+    const road = environment?.surface.mainRoad;
+    canvas.dataset.mainRoad = mainRoadEnabled ? road?.status ?? 'hidden' : 'off';
+    roadToggle.checked = mainRoadEnabled;
+    roadReadout.textContent = !mainRoadEnabled ? 'Prototype off. Original ground is unchanged.'
+      : appearance !== 'environment' ? 'Switch to Environment to view the main-road prototype.'
+        : road ? `${road.width}-unit width · ${road.length.toFixed(0)}-unit total. ${road.message}`
+          : 'Main-road planning is unavailable.';
     canvas.dataset.visibleLayers = ISLAND_LAYER_IDS.filter(id => layers[id].visible).join(',');
     canvas.dataset.activeTriangles = String(activeLand.length + activeSeabed.length);
     canvas.dataset.baseTriangles = String(meshLayers.base.triangles.length);
@@ -767,10 +774,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.dataset.ramps = String(world.ramps!.length);
     canvas.dataset.ascents = String(island.ascents.length);
     canvas.dataset.ascentKinds = island.ascents.map(ascent => ascent.kind).join(',');
-    canvas.dataset.ascentSteps = island.ascents.map(ascent => ascent.stepCount).join(',');
     canvas.dataset.ascentGrades = island.ascents.map(ascent => maximumGrade(ascent).toFixed(6)).join(',');
     canvas.dataset.ascentSwitchbacks = island.ascents.map(ascent => switchbacks(ascent)).join(',');
-    canvas.dataset.ascentFootprints = island.naturalAscent?.status === 'placed' ? 'orthogonal' : 'rectangular';
+    canvas.dataset.ascentFootprints = island.ascents.length ? 'orthogonal' : 'none';
     canvas.dataset.naturalAscent = island.naturalAscent?.status ?? 'off';
     canvas.dataset.naturalAscentProfile = island.naturalAscent?.status === 'placed' ? 'open-flank' : 'none';
     canvas.dataset.uplandShoulders = String(island.shoulders.patches.length);
@@ -803,20 +809,20 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     caption.textContent = `Seed ${seed} · ${world.width * world.tileSize} × ${world.height * world.tileSize} world units`;
     const land = world.cells.reduce((sum, value) => sum + value, 0);
     const raised = world.elevations!.reduce((sum, value) => sum + Number(value > 0), 0);
-    statistics.textContent = `${land.toLocaleString()} land cells · ${Math.round(raised / land * 100)}% highlands · ${world.ramps!.length} elevation connections · ${coves} coves · ${beaches} beaches.`;
+    statistics.textContent = `${land.toLocaleString()} land cells · ${Math.round(raised / land * 100)}% highlands · ${island.ascents.length} ${island.ascents.length === 1 ? 'gully' : 'gullies'} · ${world.ramps!.length} candidate elevation ${world.ramps!.length === 1 ? 'site' : 'sites'} · ${coves} coves · ${beaches} beaches.`;
     meshStatistics.textContent = `${triangles.length.toLocaleString()} triangles (${island.sourceTriangleCount.toLocaleString()} before merging; ${Math.round((1 - triangles.length / island.sourceTriangleCount) * 100)}% fewer). ${island.beach.underwaterTriangles.length.toLocaleString()} submerged shelf triangles.`;
-    edgeStatistics.textContent = `Square terrace corners, ${island.naturalAscent?.status === 'placed' ? 'one open-sided flank ascent with a short upper gully' : 'rectangular stair flights and landings'}. ${island.shoulders.patches.length} partial upland shoulders.`;
-    report.textContent = `${world.generatorVersion}\nCoastline: seeded coves, broad lowland beaches, shallow sand terraces and stepped submerged shelves; narrow connections, highlands and stair footprints protected.\nCoastal decisions: ${JSON.stringify(island.coastStats)}\nHighlands: selected heights ${heights.join(' / ')} in eight-unit increments. Maximum summit 32, maximum individual rise 16, no added tiers.\nConnections: supported stair flights constrain individual risers and tread depth. Terraced stairs have a wider middle landing.\nEdges: square grid corners, with coastal cells and stair reservations protected.\nMesh: true treads, risers and sidewalls; matching surface-height queries. Coplanar surfaces are merged and boundary-triangulated.`;
+    edgeStatistics.textContent = `Square terrace corners, ${island.ascents.length ? 'one open-sided flank ascent with a short upper gully' : 'no generated gully'}. ${island.shoulders.patches.length} partial upland shoulders.`;
+    report.textContent = `${world.generatorVersion}\nCoastline: seeded coves, broad lowland beaches, shallow sand terraces and stepped submerged shelves; narrow connections, highlands and candidate gully sites protected.\nCoastal decisions: ${JSON.stringify(island.coastStats)}\nHighlands: selected heights ${heights.join(' / ')} in eight-unit increments. Maximum summit 32, maximum individual rise 16, no added tiers.\nConnections: gullies only. Source connections reserve planning sites, not rendered routes. No generated stairs or fallback staircase.\nEdges: square grid corners, with coastal cells and gully sites protected.\nMesh: continuous gully slopes, level turn pockets and terrain sidewalls; matching surface-height queries. Coplanar surfaces are merged and boundary-triangulated.`;
     report.textContent += `\nNatural ascent: ${island.naturalAscent?.status === 'placed'
-      ? 'one stair connection replaced by a grade-limited flank route. Longer climbs add return traverses and level turn pockets. Sloping legs target 25% grade and never exceed 33.3%; flat turns do not count as climbing run. Cut-created narrow or detached remnants are cleaned locally or the site is rejected. No added terrain tiers.'
-      : 'no supported open-flank ascent on this seed; the existing stairs are retained.'}`;
+      ? 'one supported grade-limited flank route. Longer climbs add return traverses and level turn pockets. Sloping legs target 25% grade and never exceed 33.3%; flat turns do not count as climbing run. Cut-created narrow or detached remnants are cleaned locally or the site is rejected. No added terrain tiers.'
+      : world.ramps!.length ? 'no supported gully on this seed; no route is forced.' : 'flat island; no ascent is needed.'}`;
     original.href = `#/island?version=v1&seed=${seed}&paused=1`;
     for (const [value, control] of projectionButtons) control.setAttribute('aria-pressed', String(value === projection));
     for (const [value, control] of appearanceButtons) control.setAttribute('aria-pressed', String(value === appearance));
     waterMotion.textContent = !waterHasMotion() ? 'Water motion off' : animated ? 'Pause water' : 'Animate water';
     waterMotion.disabled = !waterHasMotion() || !layers.water.visible || appearance === 'blockout' || projection === 'plan';
     const layersParam = serializeLayersParameter(diagnostics.layers);
-    const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
+    const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${mainRoadEnabled ? '&mainRoad=1' : ''}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
     study.href = `#/island?version=v2&study=landform&source=reference&seed=${seed}&${diagnosticParams}&${waterParameters(waterSettings)}`;
     history.replaceState(null, '', `#/island?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
     layout();
@@ -827,8 +833,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     scheduleWater();
   }
   function maximumGrade(ascent: IslandAscent): number {
-    return ascent.kind === 'gully' ? Math.max(0, ...ascent.sections.map(section =>
-      (section.fromHeight - section.toHeight) / (section.to - section.from))) : 0;
+    return Math.max(0, ...ascent.sections.map(section =>
+      (section.fromHeight - section.toHeight) / (section.to - section.from)));
   }
   function switchbacks(ascent: IslandAscent): number {
     return Math.max(0, ascent.sections.filter(section => section.role === 'slope' && section.axis
@@ -847,11 +853,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     seedInput.value = String(seed);
     ascentList.replaceChildren();
     for (const ascent of island.ascents) {
-      const label = ascent.kind === 'gully' ? 'Open-flank ascent' : ascent.kind === 'stairs' ? 'Continuous stairs' : 'Terraced stairs';
-      const proportions = ascent.kind === 'gully'
-        ? `${(maximumGrade(ascent) * 100).toFixed(1)}% maximum slope, ${switchbacks(ascent)} return traverses`
-        : `${ascent.stepCount} risers`;
-      const readout = el('p', 'p-muted', `${label}: ${ascent.upperHeight - ascent.lowerHeight} rise, ${ascent.length.toFixed(1)} run, ${ascent.topWidth.toFixed(1)} top / ${ascent.bottomWidth.toFixed(1)} bottom width, ${proportions}.`);
+      const proportions = `${(maximumGrade(ascent) * 100).toFixed(1)}% maximum slope, ${switchbacks(ascent)} return traverses`;
+      const readout = el('p', 'p-muted', `Open-flank ascent: ${ascent.upperHeight - ascent.lowerHeight} rise, ${ascent.length.toFixed(1)} run, ${ascent.topWidth.toFixed(1)} top / ${ascent.bottomWidth.toFixed(1)} bottom width, ${proportions}.`);
       const focus = button(`Focus ascent ${ascent.id + 1}`, () => {
         focusedAscent = ascent.id;
         zoom = Math.max(3, Number(canvas.dataset.magnification));
@@ -861,9 +864,10 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       });
       ascentList.append(readout, focus);
     }
-    if (!island.ascents.length) ascentList.append(el('p', 'p-muted', 'This island is flat; no ascent is needed.'));
-    else if (island.naturalAscent?.status === 'unsupported') {
-      ascentList.prepend(el('p', 'p-muted', 'No supported open-flank ascent on this seed. Existing stairs are retained.'));
+    if (!island.ascents.length) {
+      ascentList.append(el('p', 'p-muted', island.world.ramps!.length
+        ? 'No supported gully on this seed. No route is forced.'
+        : 'This island is flat; no ascent is needed.'));
     }
     render();
   }
@@ -908,6 +912,23 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const appearanceStack = el('div', 'p-world-stack');
   appearanceStack.append(appearanceChoices, waterMotion);
   appearanceControls.append(appearanceStack);
+  const roadControls = section('Main road');
+  const roadLabel = el('label', 'landform-checkbox');
+  const roadToggle = el('input');
+  roadToggle.type = 'checkbox';
+  roadToggle.checked = mainRoadEnabled;
+  roadToggle.addEventListener('change', () => {
+    try {
+      mainRoadEnabled = roadToggle.checked;
+      environment = undefined;
+      render();
+    } catch (cause) { shell.showError(cause); }
+  }, { signal });
+  roadLabel.append(roadToggle, document.createTextNode('Main road prototype'));
+  const roadReadout = el('output', 'landform-status');
+  roadReadout.setAttribute('aria-label', 'Main road status');
+  roadReadout.setAttribute('aria-live', 'polite');
+  roadControls.append(roadLabel, roadReadout);
   const diagnosticControls = section('Surface diagnostics');
   const diagnosticStack = el('div', 'p-world-stack');
   for (const [key, label] of [['checker', 'Projection checker'], ['wireframe', 'Triangle wireframe'], ['regions', 'Material regions'], ['groundMask', 'Ground patch mask']] as const) {
@@ -1073,7 +1094,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   layerStack.append(resetLayers, el('p', 'landform-help', 'Disconnected mesh layers can be hidden, soloed or inspected independently across seeds without regenerating geometry.'));
   layerControls.append(layerStack);
-  shell.toolsContent.append(generation, layerControls, appearanceControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
+  shell.toolsContent.append(generation, roadControls, layerControls, appearanceControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
   const toolbar = el('div', 'toolbar');
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', 'Island zoom');
@@ -1141,6 +1162,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     },
     snapshot: () => ({
       seed, projection, view, appearance, animated, sun: { ...sunSettings }, waterSettings: validateWaterSettings(waterSettings),
+      mainRoad: mainRoadEnabled && environment?.surface.mainRoad ? {
+        status: environment.surface.mainRoad.status, width: environment.surface.mainRoad.width,
+        length: environment.surface.mainRoad.length, routes: environment.surface.mainRoad.routes,
+        commons: environment.surface.mainRoad.commons, uplandRoutes: environment.surface.mainRoad.uplandRoutes,
+        beaches: environment.surface.mainRoad.beaches, unconnected: environment.surface.mainRoad.unconnected,
+        skippedBeaches: environment.surface.mainRoad.skippedBeaches,
+      } : undefined,
       ...diagnostics, triangles: island.triangles.length, sourceTriangles: island.sourceTriangleCount,
       heightComposition: [...islandLevelHeights(island.world)],
       conditionEdges, conditionedCorners: island.edges.patches.length, coast: island.coast ? 'procedural' : 'original',
@@ -1149,8 +1177,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       coastBudget: island.coastBudget ? { dryWidth: 16, sections: island.coastBudget.sections.length,
         dryCells: island.coastBudget.dryCells.reduce((sum, value) => sum + value, 0),
         restoredCells: island.coastBudget.restoredCells, rejectedProfiles: island.coastBudget.rejectedProfiles } : undefined,
-      ascents: island.ascents.map(({ id, kind, stepCount, length, topWidth, bottomWidth, upperHeight, lowerHeight }) =>
-        ({ id, kind, stepCount, length, topWidth, bottomWidth, upperHeight, lowerHeight })),
+      ascents: island.ascents.map(({ id, kind, length, topWidth, bottomWidth, upperHeight, lowerHeight }) =>
+        ({ id, kind, length, topWidth, bottomWidth, upperHeight, lowerHeight })),
       presentation: canvas.dataset.presentation,
       grass: Number(canvas.dataset.grassCount ?? 0), waterPixels: environmentFrame?.waterPixels,
     }),

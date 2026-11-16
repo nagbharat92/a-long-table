@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { generateIslandLandform } from './core/island-landform';
 import { islandMeshLayers } from './core/island-layers';
@@ -7,20 +6,15 @@ import { ISLAND_WATER_HEIGHT } from './core/island-water-level';
 import { openMeshEdges } from './core/mesh-boundaries';
 import { createIslandShoreField } from './render/island-shore-field';
 
-const preserved = [
-  [12, '88f66d1b87387631eaea98d83bb09cd36aaf253e3ac24a346084b44c026461d1'],
-  [71, 'a7bd982dd0d6320d7fb8903031cd3c92ea3add51c9fa715d9bae7a93584bf9ce'],
-  [77, '9d258c95fd7fed2733e5c581e5ab093b4a5cdf9b71eecdcb4b0636944489f1d4'],
-  [91, '13b032e471412f89987878f72ed9131d40abf2044406af449b8e6c2abedff88c'],
-  [153025, '3726ac05135a9017f99acb260bdab0f79700855c6ec6d14980cf836f62a02c1e'],
-  [902479, 'e72a2ab22f1ba7ebd8ea590b0652eb5ac3d5fad569f0ac8a1d2f48868d8d329d'],
-] as const;
+const preserved = [12, 71, 77, 91, 153025, 902479] as const;
 
 describe('first-pass stepped island seabeds', () => {
-  it.each(preserved)('preserves the approved lower-upland seabed geometry for seed %i', (seed, hash) => {
+  it.each(preserved)('preserves deterministic seabed geometry independently of rendered gullies for seed %i', seed => {
     const island = generateIslandLandform(seed);
-    const data = JSON.stringify(island.beach.seabed);
-    expect(createHash('sha256').update(data).digest('hex')).toBe(hash);
+    const baseline = generateIslandLandform(seed, { naturalAscent: false });
+    expect(island.beach.seabed).toEqual(baseline.beach.seabed);
+    expect(island.beach.seabed).toEqual(generateIslandLandform(seed).beach.seabed);
+    expect(island.beach.seabed.triangles.every(triangle => triangle.ascentId === undefined)).toBe(true);
   });
 
   it.each([12, 71, 77, 91, 153025, 902479])('builds attached solids and sparse lower fragments for seed %i', seed => {

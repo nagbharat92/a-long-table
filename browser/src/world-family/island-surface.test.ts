@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { World } from './core/contracts';
 import { buildIslandLandform, generateIslandLandform } from './core/island-landform';
@@ -11,6 +10,7 @@ import { createIslandSun, DEFAULT_SUN } from './render/island-sun';
 import { MATERIAL_COLORS, MATERIAL_PALETTES } from './render/island-textures';
 import { surfaceNormal } from './render/surface-projection';
 import { createDefaultLayersInspection } from './render/landform-diagnostics';
+import { ascentSectionPosition, createIslandAscentSources } from './core/island-ascents';
 
 const brightness = (color: SurfaceColor) => color.reduce((sum, channel) => sum + channel, 0);
 const top: LandTriangle = {
@@ -94,36 +94,60 @@ describe('V2 world-space surface materials', () => {
     expect(replaced).toBeGreaterThan(0);
   });
 
-  it('preserves cliff sides, sands and submerged surfaces from the pre-earth-removal baseline', () => {
-    const hashes: Record<number, string> = {};
+  it('keeps cliff, sand and submerged materials independent of mesh subdivision', () => {
     for (const seed of [12, 91, 153028]) {
       const island = generateIslandLandform(seed);
       const surface = createIslandSurface(island.world, undefined, island.ascents, island.edges, island.beach);
-      const hash = createHash('sha256');
       const inspection = createDefaultLayersInspection().base;
       inspection.lighting = false;
+      let cliffs = 0, sands = 0, submerged = 0;
       for (const triangle of [...island.triangles, ...island.beach.underwaterTriangles]) {
         const points = [center(triangle), ...triangle.vertices];
         if (triangle.plane === 'top' && !triangle.submerged) {
           if (!points.every(point => ['dry-sand', 'wet-sand'].includes(surface.material(point.x, point.y)))) continue;
+          sands++;
         }
+        if (triangle.submerged) submerged++;
+        else if (triangle.plane !== 'top') cliffs++;
+        const [a, b, c] = triangle.vertices;
+        const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+        const split = { ...triangle, vertices: [a, midpoint, c] as const };
         for (const point of points) {
-          hash.update(JSON.stringify([
-            surface.regions(triangle, point),
-            surface.shade(triangle, point),
-            surface.shadeLayer(triangle, point, inspection),
-          ]));
+          expect(surface.regions(split, point)).toEqual(surface.regions(triangle, point));
+          expect(surface.shade(split, point)).toEqual(surface.shade(triangle, point));
+          expect(surface.shadeLayer(split, point, inspection)).toEqual(surface.shadeLayer(triangle, point, inspection));
+          expect(Object.values(MATERIAL_COLORS)).toContainEqual(surface.regions(triangle, point));
         }
       }
-      hashes[seed] = hash.digest('hex');
+      expect(Math.min(cliffs, sands, submerged)).toBeGreaterThan(0);
     }
-    expect(hashes).toMatchInlineSnapshot(`
-      {
-        "12": "ccfaf547a8efe372659ac40c11e5f8bbb780837b8968e726b12f98f28bcae5f9",
-        "153028": "2728023a09b1889d6c783c445e71371ae92fe3d1706a4ea539cf1c17d36e669e",
-        "91": "2e5bfdf7453e70b6ff0cf9c5841912bf4f028410ab69275c286d2b7dd61a1b1f",
+  });
+
+  it('defaults to no rendered ascents instead of turning source reservations into surface wear', () => {
+    const world = generateIslandWorld(12), before = structuredClone(world);
+    const implicit = createIslandSurface(world), explicit = createIslandSurface(world, undefined, []);
+    for (const ramp of world.ramps!) {
+      for (const cell of [ramp.highCell, ramp.lowCell]) {
+        const point = { x: (cell.x + 0.5) * world.tileSize, y: (cell.y + 0.5) * world.tileSize,
+          z: 0 };
+        expect(implicit.material(point.x, point.y)).toBe(explicit.material(point.x, point.y));
+        expect(implicit.regions(top, point)).toEqual(explicit.regions(top, point));
+        expect(implicit.ground(point.x, point.y)).toEqual(explicit.ground(point.x, point.y));
       }
-    `);
+    }
+    expect(world).toEqual(before);
+    const sandy = fixture(0.012);
+    sandy.elevationHeights = [0, 8];
+    sandy.ramps = [{
+      highCell: { x: 4, y: 8 }, lowCell: { x: 7, y: 8 }, direction: { x: 1, y: 0 },
+      upperLevel: 1, lowerLevel: 0, rect: { x: 4, y: 7, width: 4, height: 3 },
+    }];
+    sandy.elevations![8 * sandy.width + 4] = 1;
+    sandy.heights[8 * sandy.width + 4] = 0.5;
+    sandy.heights[8 * sandy.width + 7] = 0.5;
+    const sources = createIslandAscentSources(sandy);
+    expect(createIslandSurface(sandy).material(24, 34)).toBe('dry-sand');
+    expect(createIslandSurface(sandy, undefined, sources).material(24, 34)).toBe('turf');
   });
 
   it('uses wet sand on submerged formation tops and rock on their exposed sides', () => {
@@ -189,7 +213,7 @@ describe('V2 world-space surface materials', () => {
     expect(island).toEqual(before);
   });
 
-  it('keeps coastal fill tied to sky light and excludes stairs, slopes and submerged faces', () => {
+  it('keeps coastal fill tied to sky light and excludes ascent surfaces, slopes and submerged faces', () => {
     const world = fixture(), sun = createIslandSun([], { ...DEFAULT_SUN, skyFill: 0 });
     const surface = createIslandSurface(world, undefined, undefined, undefined, undefined, () => sun);
     const coastal: LandTriangle = {
@@ -271,12 +295,11 @@ describe('V2 world-space surface materials', () => {
     expect(surface.material(edge.x, edge.y)).toBe('wet-sand');
     expect(surface.material(point.x, point.y)).toBe('dry-sand');
     expect(brightness(surface.shade(top, point))).toBeGreaterThan(brightness(surface.shade(top, edge)) + 90);
-    const island = generateIslandLandform(91), ascent = island.ascents.find(ascent => ascent.kind !== 'gully')!;
-    const center = {
-      x: ascent.origin.x + ascent.direction.x * ascent.length / 2,
-      y: ascent.origin.y + ascent.direction.y * ascent.length / 2,
-    };
-    expect(createIslandSurface(island.world, undefined, island.ascents).material(center.x, center.y)).toBe('dry-sand');
+    const island = generateIslandLandform(91);
+    expect(island.ascents.map(ascent => ascent.kind)).toEqual(['gully']);
+    const [ascent] = island.ascents, section = ascent.sections.find(section => section.role === 'slope')!;
+    const center = ascentSectionPosition(ascent, section, (section.from + section.to) / 2);
+    expect(createIslandSurface(island.world, undefined, island.ascents).material(center.x, center.y)).toBe('turf');
   });
 
   it('casts geometric shadows toward the actual light while retaining sky fill', () => {

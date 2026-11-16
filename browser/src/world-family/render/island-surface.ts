@@ -1,9 +1,10 @@
 import FastNoiseLite from 'fastnoise-lite';
 import type { World } from '../core/contracts';
 import { buildIslandLandform, islandAscentAt, islandTerrainAt } from '../core/island-landform';
-import { ascentSectionCoordinates, createIslandAscents, type IslandAscent } from '../core/island-ascents';
+import { ascentSectionCoordinates, createIslandAscentSources, type IslandAscent } from '../core/island-ascents';
 import type { LandTriangle, LandVertex } from '../core/landform-study';
 import { createIslandGroundField, type GroundSample } from './island-ground-field';
+import { createIslandMainRoad, MAIN_ROAD_COLOR, type IslandMainRoad } from './island-main-road';
 import { createGroundBeachClearance, createIslandGroundMask } from './island-ground-mask';
 import { createIslandTextures, MATERIAL_COLORS, type IslandMaterial, type TextureColor } from './island-textures';
 import { closestSurfacePoint, projectionWeights, sampleProjectedTexture, surfaceNormal, type ProjectionWeights, type SurfaceNormal } from './surface-projection';
@@ -42,14 +43,16 @@ const mix = (a: SurfaceColor, b: SurfaceColor, weight: number): SurfaceColor => 
 
 export function createIslandSurface(
   world: World, shore: IslandShoreField = createIslandShoreField(world),
-  ascents: readonly IslandAscent[] = createIslandAscents(world),
+  ascents: readonly IslandAscent[] = [],
   edges: IslandTerraceEdges = createIslandTerraceEdges(world, ascents, false),
-  beach: IslandBeachShelf = createIslandBeachShelf(world, ascents),
+  beach: IslandBeachShelf = createIslandBeachShelf(world, createIslandAscentSources(world)),
   sunlight?: () => IslandSun,
   cove?: IslandCoastProfile,
   terrain?: readonly LandTriangle[],
   roundBeachSeams = true,
+  mainRoadEnabled = false,
 ): {
+  readonly mainRoad: IslandMainRoad | undefined;
   shade(triangle: LandTriangle, point: LandVertex): SurfaceColor;
   regions(triangle: LandTriangle, point: LandVertex): SurfaceColor;
   shadeLayer(
@@ -61,8 +64,9 @@ export function createIslandSurface(
   ): SurfaceColor;
   material(x: number, y: number): GroundMaterial;
   ground(x: number, y: number): GroundSample;
+  roadColor(x: number, y: number): SurfaceColor;
 } {
-  const field = createIslandGroundField(world);
+  const field = createIslandGroundField(world, { sourceConnectionWear: false });
   const textures = createIslandTextures(world.seed);
   const checker = createProjectionChecker();
   let groundMask: ReturnType<typeof createIslandGroundMask> | undefined;
@@ -134,7 +138,7 @@ export function createIslandSurface(
       } else {
         material = lipGroundMaterial(px, py);
         const ascent = islandAscentAt(ascents, { x: px, y: py });
-        if (ascent?.kind === 'gully' && ascent.sections.some(section => {
+        if (ascent && ascent.sections.some(section => {
           const { x, y } = ascentSectionCoordinates(ascent, section, { x: px, y: py });
           return x >= section.from && x <= section.to
             && Math.abs(y) < section.fromWidth * 0.22 + noise.GetNoise(px / 9, py / 9) * 1.5;
@@ -222,6 +226,10 @@ export function createIslandSurface(
   function material(x: number, y: number): GroundMaterial {
     return GROUND_MATERIALS[topMaterials[materialIndex(x, y)]];
   }
+  const mainRoad = mainRoadEnabled ? createIslandMainRoad(world, terrain ?? buildIslandLandform(world).triangles,
+    ascents, shore, (x, y) => material(x, y) === 'turf',
+    (x, y) => material(x, y) === 'dry-sand' || material(x, y) === 'wet-sand',
+    (x, y) => material(x, y) === 'dry-sand') : undefined;
   function getGroundMask() {
     if (!groundMask) {
       const sand = Uint8Array.from(topMaterials, value => Number(value >= TOP_SAND_START));
@@ -274,13 +282,29 @@ export function createIslandSurface(
     if (belowLip < lip - 1e-8) return lipSurfaceMaterial(point.x - normal.x * 0.25, point.y - normal.y * 0.25, hideBeachSand);
     return belowLip < soilBottom - 1e-8 ? 'soil' : 'rock';
   }
+  function roadCoverage(triangle: LandTriangle, point: LandVertex): number {
+    return triangle.plane === 'top' && !triangle.submerged && triangle.level === 0
+      && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
+      ? mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
+  }
   function groundPatchColor(triangle: LandTriangle, point: LandVertex, material: IslandMaterial): SurfaceColor | undefined {
     if (triangle.plane !== 'top' || triangle.submerged
       || !GREEN_MATERIALS.some(green => green === material)) return undefined;
     const shade = getGroundMask().shade(point, triangle.ascentId === undefined ? triangle.level : triangle.ascentId + 64);
-    return GROUND_PATCH_COLORS[shade];
+    const base = GROUND_PATCH_COLORS[shade];
+    const road = roadCoverage(triangle, point);
+    return road ? mix(base, roadColor(point.x, point.y), road) : base;
+  }
+  function roadColor(x: number, y: number): SurfaceColor {
+    const sand = mainRoad?.sandCoverage(x, y) ?? 0;
+    if (!sand) return MAIN_ROAD_COLOR;
+    const texture = textures.sample('dry-sand', x, y);
+    const finish = cove ? islandCoastInfluence(cove, x, y) * 0.4 : 0;
+    return mix(MAIN_ROAD_COLOR, mix(texture, MATERIAL_COLORS['dry-sand'], finish), sand);
   }
   return {
+    mainRoad,
+    roadColor,
     ground: (x, y) => field.sample(x, y),
     material,
     regions(triangle, point) {

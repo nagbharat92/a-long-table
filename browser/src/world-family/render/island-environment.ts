@@ -82,6 +82,7 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
+  mainRoadEnabled = false,
 ) {
   let waterSettings = initialWaterSettings === DEFAULT_WATER_SETTINGS
     ? DEFAULT_WATER_SETTINGS : freezeWaterSettings(initialWaterSettings);
@@ -93,7 +94,7 @@ export function createIslandEnvironment(
   let shadowVisibility = '1111';
   let shadowLand = island.triangles, shadowSeabed = island.beach.underwaterTriangles;
   let sun = createIslandSun(triangles, settings);
-  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles);
+  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
   const unlitOcean = createIslandOcean(world.seed);
   let waterDepth: IslandWaterDepth | undefined;
   let depthLand = island.triangles, depthBed = island.beach.underwaterTriangles;
@@ -175,14 +176,26 @@ export function createIslandEnvironment(
       const seabedTriangles = projection === 'plan'
         ? []
         : activeIslandSeabedTriangles(island, { seabed: layers.seabed.visible });
-      const shadeTriangle = customLayers || diagnostics.groundMask
+      const roadPlan = projection === 'plan' && mainRoadEnabled && !customLayers && !diagnostics.groundMask
+        && !inspect;
+      const shadeTriangle = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
+        const base = colors.levels[triangle.level];
+        const weight = triangle.level === 0 && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
+          ? surface.mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
+        const road = surface.roadColor(point.x, point.y);
+        return [
+          base[0] + (road[0] - base[0]) * weight,
+          base[1] + (road[1] - base[1]) * weight,
+          base[2] + (road[2] - base[2]) * weight,
+        ];
+      } : customLayers || diagnostics.groundMask
         ? (triangle: LandTriangle, point: { x: number; y: number; z: number }) =>
           surface.shadeLayer(triangle, point, layers[classifyTriangleLayer(triangle)], diagnostics)
         : diagnostics.regions ? surface.regions : surface.shade;
       const raster = rasterLandform(projection, colors, [], {
         triangles: projection === 'plan' ? landTriangles : [...landTriangles, ...seabedTriangles],
         viewport, diagnostics, camera,
-        shade: shadeTriangle, shadePlan: Boolean(diagnostics.regions || diagnostics.groundMask || customLayers),
+        shade: shadeTriangle, shadePlan: Boolean(diagnostics.regions || diagnostics.groundMask || customLayers || mainRoadEnabled),
       });
       const width = viewport.width, height = viewport.height, size = width * height;
       if (projection !== 'plan' && rabbit) {

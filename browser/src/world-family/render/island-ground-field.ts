@@ -5,6 +5,7 @@ export interface GroundInfluences {
   /** Per-cell values in [0, 1], supplied by actual canopy or disturbance systems. */
   canopy?: Float32Array;
   disturbance?: Float32Array;
+  sourceConnectionWear?: boolean;
 }
 
 export interface GroundSample {
@@ -70,7 +71,8 @@ export function createIslandGroundField(world: World, influences: GroundInfluenc
     (scale >= 40 ? broadNoise : noise).GetNoise(
       (x * 0.8 - y * 0.6) / scale + offset, (x * 0.6 + y * 0.8) / scale - offset * 0.73);
   const shore = distances(world, i => world.heights[i] <= world.seaLevel, false);
-  const wear = distances(world, i => (world.rampIds?.[i] ?? -1) >= 0, true);
+  const wear = influences.sourceConnectionWear === false
+    ? undefined : distances(world, i => (world.rampIds?.[i] ?? -1) >= 0, true);
   const shelter = new Float32Array(world.heights.length);
   for (let y = 0; y < world.height; y++) {
     for (let x = 0; x < world.width; x++) {
@@ -116,7 +118,7 @@ export function createIslandGroundField(world: World, influences: GroundInfluenc
       const grain = n(u, v, 4.5, 257);
       const shade = interpolate(shelter, x, y);
       const coast = 1 - smooth(2, 13, interpolate(shore, x, y));
-      const disturbance = Math.max(1 - smooth(0, 5, interpolate(wear, x, y)),
+      const disturbance = Math.max(wear ? 1 - smooth(0, 5, interpolate(wear, x, y)) : 0,
         influences.disturbance ? interpolate(influences.disturbance, x, y) : 0);
       // This is an art-directed moisture proxy, not a hydrology simulation.
       const moisture = clamp(0.47 + broad * 0.32 + n(u, v, 67, 211) * 0.18 + shade * 0.3 - coast * 0.25);

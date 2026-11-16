@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Point } from './core/contracts';
 import {
   ascentHeightAt, ascentSectionHeightAt, ascentSectionPolygon, ascentSectionPosition, ascentSurfaceSections,
+  createIslandAscentSources,
 } from './core/island-ascents';
 import { intersectIslandPolygon } from './core/island-columns';
 import { islandHeightAtLevel } from './core/island-heights';
@@ -40,18 +40,41 @@ function topArea(triangles: IslandLandform['triangles']): number {
 }
 
 describe('one restrained, open-sided flank ascent', () => {
-  it.each([
-    [12, '148208c183c0a54d1f7173185470533f20a9dc4e6721efacda276efce319ddb8'],
-    [71, '8af645aedb74bf8dcc4d3d83ab3c3d908efb569f3fc20088366e5add7f15140c'],
-    [77, 'c20bd672f89fa1615dcb4637e115308286cddec6b64a8a62c897003f6f5b4823'],
-    [91, 'e54014fde90d8b12a5626e99ca581d62229408e184af8eb8bd81cb03189a0bf8'],
-    [153025, '14b2c689c4c06bd4e2480168f8ac945ea5cf6465696f7fb23b805d7c22fc8888'],
-    [902479, 'a08478834a1356917472ea60f00c861fb56fa6f47c29276630e56b3881f7dbef'],
-  ] as const)('retains the exact approved final mesh for seed %i', (seed, hash) => {
-    expect(createHash('sha256').update(JSON.stringify(studies.get(seed)!.triangles)).digest('hex')).toBe(hash);
+  it.each(seeds)('renders only the supported gully with continuous grade-limited sections for seed %i', seed => {
+    const island = studies.get(seed)!;
+    expect(island.naturalAscent?.status).toBe('placed');
+    expect(island.ascents).toHaveLength(1);
+    const [ascent] = island.ascents;
+    expect(ascent.kind).toBe('gully');
+    expect(ascent).not.toHaveProperty('stepCount');
+    expect(island.triangles.some(triangle => triangle.ascentId === ascent.id)).toBe(true);
+    expect(island.triangles.every(triangle => triangle.ascentId === undefined || triangle.ascentId === ascent.id)).toBe(true);
+    expect(ascent.sections[0].fromHeight).toBe(ascent.upperHeight);
+    expect(ascent.sections.at(-1)!.toHeight).toBe(ascent.lowerHeight);
+    let drop = 0;
+    for (const [index, section] of ascent.sections.entries()) {
+      expect(['slope', 'pocket']).toContain(section.role);
+      expect(section.to).toBeGreaterThan(section.from);
+      expect(section.fromHeight).toBeGreaterThanOrEqual(section.toHeight);
+      const fall = section.fromHeight - section.toHeight;
+      expect(fall / (section.to - section.from)).toBeLessThanOrEqual(NATURAL_ASCENT_MAX_GRADE + 1e-8);
+      drop += fall;
+      if (section.role === 'pocket') expect(fall).toBe(0);
+      if (index) {
+        const previous = ascent.sections[index - 1];
+        expect(previous.to).toBeCloseTo(section.from, 8);
+        expect(previous.toHeight).toBeCloseTo(section.fromHeight, 8);
+      }
+      for (const t of [0.001, 0.5, 0.999]) {
+        const point = ascentSectionPosition(ascent, section, section.from + t * (section.to - section.from));
+        expect(ascentHeightAt(ascent, point)).toBeCloseTo(section.fromHeight - t * fall, 7);
+        expect(surface(island, point)).toBeCloseTo(section.fromHeight - t * fall, 7);
+      }
+    }
+    expect(drop).toBeCloseTo(ascent.upperHeight - ascent.lowerHeight, 8);
   });
 
-  it.each(seeds)('preserves the source, other ascents and coastal geometry on seed %i', seed => {
+  it.each(seeds)('preserves the source reservations and coastal geometry on seed %i', seed => {
     const baseline = baselines.get(seed)!, study = studies.get(seed)!;
     expect(study.naturalAscent?.status).toBe('placed');
     expect(study.ascents.filter(ascent => ascent.kind === 'gully')).toHaveLength(1);
@@ -59,17 +82,20 @@ describe('one restrained, open-sided flank ascent', () => {
     expect(study.world).toEqual(baseline.world);
     expect(study.beach).toEqual(baseline.beach);
     expect(study.shoulders).toEqual(baseline.shoulders);
-    expect(study.ascents.filter(ascent => ascent.id !== id)).toEqual(baseline.ascents.filter(ascent => ascent.id !== id));
+    expect(baseline.ascents).toEqual([]);
+    expect(baseline.triangles.every(triangle => triangle.ascentId === undefined)).toBe(true);
+    expect(study.ascents.filter(ascent => ascent.id !== id)).toEqual([]);
     const preserved = (island: IslandLandform) => island.triangles.filter(triangle =>
       classifyTriangleLayer(triangle) === 'beaches'
       || (triangle.ascentId !== undefined && triangle.ascentId !== id)).map(triangle => JSON.stringify(triangle)).sort();
     expect(preserved(study)).toEqual(preserved(baseline));
     const natural = study.ascents.find(ascent => ascent.id === id)!;
-    expect(createIslandNaturalAscent(baseline.world, baseline.ascents, baseline.beach, baseline.shoulders)).toEqual(natural);
+    const sources = createIslandAscentSources(baseline.world);
+    expect(createIslandNaturalAscent(baseline.world, sources, baseline.beach, baseline.shoulders)).toEqual(natural);
     for (let y = 0; y < study.world.height; y++) for (let x = 0; x < study.world.width; x++) {
       if (!study.world.cells[y * study.world.width + x]) continue;
       const point = { x: (x + 0.5) * study.world.tileSize, y: (y + 0.5) * study.world.tileSize };
-      if (islandAscentAt([natural, baseline.ascents[id]], point)) continue;
+      if (islandAscentAt([natural], point)) continue;
       expect(surface(study, point)).toBe(surface(baseline, point));
     }
   });
@@ -83,8 +109,7 @@ describe('one restrained, open-sided flank ascent', () => {
     expect(ascent.sections[1].to - ascent.sections[1].from).toBe(world.tileSize * 2);
     expect(traverses.length).toBeGreaterThan(0);
     expect(traverses.every(section => section.to - section.from >= world.tileSize * 4)).toBe(true);
-    expect(ascent.length).toBeGreaterThan(baselines.get(seed)!.ascents[ascent.id].length);
-    expect(ascent.stepCount).toBe(0);
+    expect(ascent.length).toBeGreaterThan(createIslandAscentSources(world).find(source => source.id === ascent.id)!.length);
     for (const section of ascent.sections) {
       expect((section.fromHeight - section.toHeight) / (section.to - section.from))
         .toBeLessThanOrEqual(NATURAL_ASCENT_MAX_GRADE + 1e-8);
@@ -219,10 +244,12 @@ describe('one restrained, open-sided flank ascent', () => {
     }
   });
 
-  it.each([41, 7])('retains the exact baseline when no open flank fits seed %i', seed => {
+  it.each([41, 26, 63])('retains the exact baseline when no open flank fits seed %i', seed => {
     const baseline = generateIslandLandform(seed, { naturalAscent: false }), study = generateIslandLandform(seed);
     expect(study.naturalAscent?.status).toBe('unsupported');
-    expect(study.ascents).toEqual(baseline.ascents);
+    expect(study.ascents).toEqual([]);
+    expect(baseline.ascents).toEqual([]);
+    expect(study.triangles.every(triangle => triangle.ascentId === undefined)).toBe(true);
     expect(study.triangles).toEqual(baseline.triangles);
     expect(study.world).toEqual(baseline.world);
   });

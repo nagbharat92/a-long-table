@@ -78,10 +78,10 @@ export function generateIslandCoasts(
       const next = indexAt(x + dx, y + dy);
       return next >= 0 && world.cells[next] && (original.elevations![next] > 0 || original.rampIds![next] >= 0);
     }));
-    const stair = ascents.some(({ bounds }) =>
+    const ascentSite = ascents.some(({ bounds }) =>
       (x + 1) * size > bounds.x - size * 2 && x * size < bounds.x + bounds.width + size * 2
       && (y + 1) * size > bounds.y - size * 2 && y * size < bounds.y + bounds.height + size * 2);
-    protectedCells[i] = Number(highland || stair || original.cliffCells![i]);
+    protectedCells[i] = Number(highland || ascentSite || original.cliffCells![i]);
   }
   const rng = seededRandom(original.seed ^ 0x24c0a57);
   const candidates: Strand[] = [];

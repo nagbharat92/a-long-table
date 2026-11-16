@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point, Rectangle, World } from './core/contracts';
-import { createIslandAscents, type IslandAscent } from './core/island-ascents';
+import { createIslandAscentSources, type IslandAscent } from './core/island-ascents';
 import { islandHeightAtLevel } from './core/island-heights';
 import {
   createIslandTerraceEdges, islandEdgeLevelAt,
@@ -58,10 +58,10 @@ function fixture(fill = false, low = 0, high = 1): World {
 
 function reservation(bounds: Rectangle): IslandAscent {
   return {
-    id: 0, kind: 'stairs', origin: { x: bounds.x, y: bounds.y },
+    id: 0, kind: 'gully', origin: { x: bounds.x, y: bounds.y },
     direction: { x: 1, y: 0 }, upperLevel: 1, lowerLevel: 0,
     upperHeight: 8, lowerHeight: 0, length: bounds.width,
-    topWidth: bounds.height, bottomWidth: bounds.height, stepCount: 4,
+    topWidth: bounds.height, bottomWidth: bounds.height,
     sections: [], bounds,
   };
 }
@@ -317,9 +317,9 @@ describe('pure V2 inland terrace-edge field', () => {
     expect(edges.patches).toHaveLength(1);
   });
 
-  it.each([77, 91, 152941])('conditions generated V2 outlines and preserves complete stair reservations: seed %i', seed => {
+  it.each([77, 91, 152941])('conditions generated V2 outlines and preserves complete source reservations: seed %i', seed => {
     const world = generateTerracedIslandWorld(seed), before = structuredClone(world);
-    const ascents = createIslandAscents(world), edges = createIslandTerraceEdges(world, ascents);
+    const ascents = createIslandAscentSources(world), edges = createIslandTerraceEdges(world, ascents);
     verifyGeometry(world, edges);
     verifyReservations(world, edges, ascents);
     expect(createIslandTerraceEdges(world, ascents)).toEqual(edges);
@@ -333,10 +333,10 @@ describe('pure V2 inland terrace-edge field', () => {
     });
   });
 
-  it('has bounded, meaningful coverage over seeds 0..127 without conditioning stairs or coasts', () => {
+  it('has bounded, meaningful coverage over seeds 0..127 without conditioning source reservations or coasts', () => {
     let patches = 0, conditionedWorlds = 0, protectedCorners = 0;
     for (let seed = 0; seed <= 127; seed++) {
-      const world = generateTerracedIslandWorld(seed), ascents = createIslandAscents(world);
+      const world = generateTerracedIslandWorld(seed), ascents = createIslandAscentSources(world);
       const edges = createIslandTerraceEdges(world, ascents);
       patches += edges.patches.length;
       conditionedWorlds += Number(edges.patches.length > 0);
