@@ -42,7 +42,10 @@ test('production Home and every explorer family run from a project subpath', asy
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('.p-stage canvas')).toBeVisible();
+  await expect(page.locator('.p-home-directory h2')).toHaveText(['V3', 'V2', 'V1', 'Shared']);
+  await expect(page.locator('.p-home-card')).toHaveCount(13);
+  await expect(page.locator('.p-home-card img')).toHaveCount(13);
+  await expect(page.locator('.p-home-card img').first()).toBeVisible();
   await expect(page.locator('aside[data-parallel-preview]')).toHaveCount(0);
   expect(await page.evaluate(() => Object.hasOwn(window, '__longTable'))).toBe(false);
   for (const mode of ['play', 'island', 'character', 'foliage', 'navigation', 'ui']) {
@@ -51,8 +54,7 @@ test('production Home and every explorer family run from a project subpath', asy
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
     await expect(page.locator('.p-stage canvas:visible').first()).toBeVisible();
     await expect(page.getByRole('alert')).toBeHidden();
-    await page.getByRole('navigation', { name: 'Project', exact: true })
-      .getByRole('link', { name: 'Home', exact: true }).click();
+    await page.goto('./#/');
     await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
   }
@@ -60,11 +62,42 @@ test('production Home and every explorer family run from a project subpath', asy
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'foliage');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
   expect(await page.evaluate(() => Object.hasOwn(window, '__longTable'))).toBe(false);
-  const resources = requests.filter(url => /\.(?:js|css|png)(?:\?|$)/.test(url));
+  const resources = requests.filter(url => /\.(?:js|css|png|jpg)(?:\?|$)/.test(url));
   expect(resources.every(url => new URL(url).pathname.startsWith('/a-long-table/'))).toBe(true);
   expect(failures).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+const studyEntries = [
+  ['base-shapes-v3', 'Open demo', 'sculpting', '', ''],
+  ['base-shapes', 'Open demo', 'terrain', '#/base', 'base'],
+  ['base-shapes', 'Open Upland Shapes', 'terrain', '#/uplands', 'uplands'],
+  ['textures', 'Open demo', 'textures', '#/textures', 'textures'],
+  ['textures', 'Open Uplands Materials', 'terrain', '#/uplands-material', 'uplands-material'],
+  ['benches', 'Open demo', 'benches', '#/benches', 'benches'],
+  ['benches', 'Open Opposing Cliffs', 'benches', '#/benches?benchLayout=opposing', 'benches'],
+  ['paths', 'Open demo', 'benches', '#/paths', 'paths'],
+  ['style', 'Open demo', 'style', '#/style', 'style'],
+] as const;
+
+for (const [id, label, app, hash, route] of studyEntries) {
+  test(`${id} (${label}) runs on the same origin under the project subpath`, async ({ page }) => {
+    await page.goto(`./#/demo?id=${id}`);
+    const link = page.getByRole('link', { name: label, exact: true });
+    await expect(link).toHaveAttribute('href', `./studies/${app}/index.html${hash}`);
+    const dest = new URL((await link.getAttribute('href'))!, page.url());
+    expect(dest.origin).toBe(new URL(page.url()).origin);
+    expect(dest.pathname).toBe(`/a-long-table/studies/${app}/index.html`);
+    const response = await page.goto(dest.href);
+    expect(response?.ok()).toBe(true);
+    if (route) {
+      await expect(page.locator('.pilot')).toHaveAttribute('data-route', route);
+      await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+    }
+    await expect(page.locator(route === 'paths' ? 'svg.paths-island' : 'canvas:visible').first()).toBeVisible();
+    await expect(page.getByRole('alert')).toBeHidden();
+  });
+}
 
 test('V2 environment and its comparison render under the production project subpath', async ({ page }) => {
   const failures: string[] = [];
@@ -77,7 +110,7 @@ test('V2 environment and its comparison render under the production project subp
   const canvas = page.locator('[data-island-surface="true"]');
   await expect(canvas).toHaveAttribute('data-appearance', 'environment');
   await expect(canvas).toHaveAttribute('data-grass-count', '0');
-  expect(Number(await canvas.getAttribute('data-water-pixels'))).toBeGreaterThan(1000);
+  await expect(canvas).toHaveAttribute('data-ocean', 'full-scene');
   await page.getByRole('button', { name: 'Blockout', exact: true }).click();
   await expect(canvas).toHaveAttribute('data-appearance', 'blockout');
   await expect(canvas).toHaveAttribute('data-seed', '12');

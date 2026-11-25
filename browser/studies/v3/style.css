@@ -1,0 +1,34 @@
+.pilot[data-route="base-shapes-v3"] {
+  --v3-background: #142a2a;
+  --v3-ground: #3d6997;
+  --v3-raised: #609658;
+  --v3-wire: #9fafad;
+  --v3-pick-wire: #263d49;
+  --v3-pivot: #ec695c;
+  --v3-panel-width: 328px;
+  grid-template-columns: minmax(0, 1fr) var(--v3-panel-width);
+  background: var(--v3-background);
+}
+.pilot[data-route="base-shapes-v3"] :is(.p-route-nav, .p-primary-controls, .p-settings) { display: none; }
+.pilot[data-route="base-shapes-v3"] .p-subject h1 { margin: 0; }
+.pilot[data-route="base-shapes-v3"] .p-stage:focus { outline: none; }
+.pilot[data-route="base-shapes-v3"] .p-stage { overflow: visible; cursor: crosshair; }
+.pilot[data-route="base-shapes-v3"] .p-stage > canvas {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% + var(--v3-panel-width));
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.pilot[data-route="base-shapes-v3"] .p-stage[data-dragging] { cursor: grabbing; }
+.pilot[data-route="base-shapes-v3"] .v3-radius-label { margin: 14px 0 6px; }
+.pilot[data-route="base-shapes-v3"] .v3-radii { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pilot[data-route="base-shapes-v3"] .v3-history { margin-block: 12px; }
+.pilot[data-route="base-shapes-v3"] .v3-check { display: flex; flex: none; align-items: center; gap: 8px; margin-block: 8px; }
+.pilot[data-route="base-shapes-v3"] .v3-check input { width: auto; margin: 0; accent-color: var(--game-active); }
+
+@media (max-width: 700px) {
+  .pilot[data-route="base-shapes-v3"] { --v3-panel-width: 0px; grid-template-columns: minmax(0, 1fr); }
+  .pilot[data-route="base-shapes-v3"] .p-stage { overflow: hidden; }
+}

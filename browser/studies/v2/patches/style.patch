@@ -1,0 +1,2734 @@
+diff --git a/src/foliage-family/ground-asset-explorer.ts b/src/foliage-family/ground-asset-explorer.ts
+index a10309b..80abbfa 100644
+--- a/src/foliage-family/ground-asset-explorer.ts
++++ b/src/foliage-family/ground-asset-explorer.ts
+@@ -68,7 +68,7 @@ export interface GroundAssetStudy<Appearance extends GroundAssetAppearance = Gro
+ 
+ export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearance>(root: HTMLElement, parameters: URLSearchParams, signal: AbortSignal, study: GroundAssetStudy<Appearance>): void {
+   const { name, title, dimensions } = study;
+-  document.title = `${title} · Foraging Explorer`;
++  document.title = title;
+   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] => {
+     const result = document.createElement(tag);
+     result.textContent = text;
+diff --git a/src/pilot/retained-study.ts b/src/pilot/retained-study.ts
+new file mode 100644
+index 0000000..831946e
+--- /dev/null
++++ b/src/pilot/retained-study.ts
+@@ -0,0 +1,181 @@
++import { choices, el, type PilotController, type PilotShell } from './ui';
++import { createStudyGrid, paintStudyLoading, studySeedForm } from './study';
++import type { ViewportCamera } from './viewport-camera';
++
++export type StudyCamera = ViewportCamera & { view: number };
++export interface StudyViewController extends PilotController {
++  generateStudyIsland(seed: number): void;
++  applySharedParameters(parameters: URLSearchParams): void;
++  setStudyVisible(visible: boolean): void;
++  studyCamera(): StudyCamera;
++  restoreStudyCamera(camera: StudyCamera): void;
++  redrawSurface?(): boolean;
++  updateStudyParameters?(parameters: URLSearchParams): void;
++}
++export interface StudyViewOptions {
++  embedded: boolean;
++  change(parameters: URLSearchParams, local?: boolean): void;
++  navigation?: HTMLDivElement;
++  dockCamera?(home: HTMLElement, camera: HTMLElement, local?: HTMLElement): void;
++}
++
++export async function mountRetainedStudy(
++  shell: PilotShell,
++  parameters: URLSearchParams,
++  mount: (shell: PilotShell, parameters: URLSearchParams, options: StudyViewOptions) => Promise<StudyViewController>,
++  toolbar?: {
++    host: HTMLElement;
++    element: HTMLDivElement;
++    layout: typeof choices<'single' | 'grid'>;
++  },
++): Promise<StudyViewController> {
++  let latest = new URLSearchParams(parameters);
++  let grid = latest.get('studyView') === 'grid';
++  const first = Number(latest.get('seed') ?? 902479);
++  const stored = latest.get('studySeeds')?.split(',').map(Number);
++  const seeds = stored?.length === 4 && stored[0] === first && stored.every(seed => Number.isInteger(seed) && seed >= 0 && seed < 1000000)
++    ? stored : Array.from({ length: 4 }, (_, i) => (first + i) % 1000000);
++  seeds[0] = first;
++  const path = location.hash.split('?')[0];
++  let busy = false;
++  let changing = false;
++  function sharedKey(parameters: URLSearchParams): string {
++    const shared = new URLSearchParams(parameters);
++    for (const key of ['seed', 'view', 'studySeeds', 'studyView']) shared.delete(key);
++    shared.sort();
++    return shared.toString();
++  }
++  function persist(): void {
++    latest.set('seed', String(seeds[0]));
++    latest.set('studySeeds', seeds.join(','));
++    if (grid) latest.set('studyView', 'grid'); else latest.delete('studyView');
++    history.replaceState(null, '', `${path}?${latest}`);
++  }
++  const layout = (toolbar?.layout ?? choices)('Island layout', [
++    { value: 'single', label: 'One island' }, { value: 'grid', label: 'Four islands' },
++  ], grid ? 'grid' : 'single', value => { void switchLayout(value === 'grid'); }, shell.signal);
++  if (toolbar) {
++    toolbar.element.prepend(layout.element);
++    shell.stage.after(toolbar.host);
++    shell.stage.classList.add('has-study-view-dock');
++  } else {
++    layout.element.classList.add('study-layout-choice');
++    shell.primary.append(layout.element);
++  }
++  const setSeedFormState = studySeedForm(shell, seed => { void regenerate(seed); });
++  let dockCamera: (() => void) | undefined;
++  const session = createStudyGrid<StudyViewController>(shell, {
++    count: 4, grid, label: index => `Island ${index + 1}`,
++    async mount(target, index) {
++      const next = new URLSearchParams(latest);
++      next.set('seed', String(seeds[index]));
++      // Secondary views own their scene, never the sidebar or preview controls.
++      const privateShell = index === 0 ? target : {
++        ...target, subject: el('div'), primary: el('div'), sessionControls: el('div'),
++        tray: el('div'), toolsContent: el('div'), previewControls: el('div'),
++      };
++      return mount(privateShell, next, {
++        embedded: index > 0,
++        navigation: index === 0 ? toolbar?.element : undefined,
++        dockCamera(home, camera, local) {
++          if (index !== 0 || !toolbar) return;
++          dockCamera = () => {
++            const bar = grid ? home : toolbar.element;
++            bar.append(camera);
++            if (local) bar.after(local);
++          };
++          dockCamera();
++        },
++        change(updated, local) {
++          if (index > 0 || changing) return;
++          const settingsChanged = !local && sharedKey(latest) !== sharedKey(updated);
++          latest = new URLSearchParams(updated);
++          seeds[0] = Number(updated.get('seed') ?? seeds[0]);
++          persist();
++          changing = true;
++          try { if (settingsChanged) session.controllers.slice(1).forEach(peer => peer.applySharedParameters(latest)); }
++          finally { changing = false; }
++        },
++      });
++    },
++  });
++  const cameras: { single: StudyCamera[]; grid: StudyCamera[] } = { single: [], grid: [] };
++  function setBusy(value: boolean): void {
++    busy = value;
++    setSeedFormState(value, grid, seeds[0]);
++    layout.element.querySelectorAll('button').forEach(button => { button.disabled = value; });
++  }
++  async function switchLayout(next: boolean): Promise<void> {
++    if (busy || session.signal.aborted || next === grid) { layout.set(grid ? 'grid' : 'single'); return; }
++    setBusy(true);
++    const saved = cameras[grid ? 'grid' : 'single'];
++    session.controllers.forEach((controller, index) => { saved[index] = controller.studyCamera(); });
++    grid = next;
++    session.setLayout(grid);
++    dockCamera?.();
++    const restored = cameras[grid ? 'grid' : 'single'];
++    try {
++      session.controllers.forEach((controller, index) => {
++        controller.restoreStudyCamera(restored[index] ?? { zoom: 1, x: 0, y: 0, view: controller.studyCamera().view });
++        controller.setStudyVisible(grid || index === 0);
++      });
++      persist();
++      await session.ensure(grid ? 4 : 1);
++    } catch (cause) {
++      shell.showError(cause);
++    } finally { setBusy(false); }
++  }
++  async function regenerate(seed?: number): Promise<void> {
++    if (busy || session.signal.aborted) return;
++    setBusy(true);
++    let activeIndex = -1;
++    try {
++      const count = grid && seed === undefined ? 4 : 1;
++      await session.ensure(count);
++      const used = new Set(seeds);
++      for (let index = 0; index < count; index++) {
++        activeIndex = index;
++        let next = seed;
++        if (next === undefined) {
++          do { next = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000; } while (used.has(next));
++        }
++        used.add(next);
++        session.state(index, 'loading');
++        await paintStudyLoading();
++        if (session.signal.aborted) return;
++        session.controllers[index].generateStudyIsland(next);
++        seeds[index] = next;
++        session.state(index, 'ready');
++      }
++      persist();
++    } catch (cause) {
++      if (activeIndex >= 0) session.state(activeIndex, 'error');
++      persist();
++      shell.showError(cause);
++    }
++    finally { setBusy(false); }
++  }
++  setBusy(true);
++  await session.ensure(grid ? 4 : 1);
++  if (!session.controllers[0]) { session.destroy(); throw new Error('The island preview could not be created.'); }
++  persist();
++  setBusy(false);
++  const primary = () => session.controllers[0];
++  return {
++    destroy: session.destroy,
++    generateStudyIsland: seed => primary().generateStudyIsland(seed),
++    applySharedParameters: next => session.controllers.forEach(controller => controller.applySharedParameters(next)),
++    setStudyVisible: visible => session.controllers.forEach((controller, i) => controller.setStudyVisible(visible && (grid || i === 0))),
++    studyCamera: () => primary().studyCamera(),
++    restoreStudyCamera: camera => primary().restoreStudyCamera(camera),
++    redrawSurface: () => session.controllers.map(controller => controller.redrawSurface?.() !== false).every(Boolean),
++    updateStudyParameters(next) { latest = new URLSearchParams(next); persist(); },
++    snapshot() {
++      const islands = session.controllers.map(controller => controller.snapshot?.() as { generationCount: number });
++      return {
++        ...islands[0], islands, studyView: grid ? 'grid' : 'single', cachedIslands: islands.length,
++        generationCount: islands.reduce((sum, island) => sum + island.generationCount, 0),
++      };
++    },
++  };
++}
+diff --git a/src/pilot/study.css b/src/pilot/study.css
+new file mode 100644
+index 0000000..09830be
+--- /dev/null
++++ b/src/pilot/study.css
+@@ -0,0 +1,26 @@
++.study-layout-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
++.study-layout-choice .p-button { width: 100%; }
++.study-seed-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
++.study-seed-form label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--game-muted); }
++.study-seed-form input { width: 100%; font-variant-numeric: tabular-nums; }
++.pilot:has(.study-seed-form) .study-cell:first-child .view-hud-seed { display: none; }
++.p-world-family .study-cell { position: relative; display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
++.p-world-family .study-cell[hidden], .study-loading[hidden] { display: none; }
++.p-world-family .study-loading { position: absolute; z-index: 5; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--game-deep); color: var(--game-paper); font-size: 13px; }
++.study-spinner { flex: 0 0 18px; height: 18px; border: 2px solid var(--game-edge); border-top-color: var(--game-active); border-radius: 50%; animation: study-spin 1s linear infinite; }
++.study-loading[data-state="error"] .study-spinner { display: none; }
++@keyframes study-spin { to { transform: rotate(360deg); } }
++@media (prefers-reduced-motion: reduce) { .study-spinner { animation: none; } }
++.p-world-family .study-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--game-edge); }
++@media (max-width: 700px) {
++  .p-world-family .study-grid { grid-template-columns: 1fr; grid-template-rows: repeat(4, minmax(300px, 42dvh)); height: 100%; overflow-y: auto; }
++}
++.p-world-family .study-viewport-strip { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 12px; background: var(--game-ink); border-top: 1px solid var(--game-edge); }
++.p-world-family .study-viewport-strip figcaption { padding: 0; white-space: nowrap; }
++.p-world-family .study-viewport-strip > :last-child { position: static; width: auto; padding: 0; gap: 4px; pointer-events: auto; }
++.p-world-family .study-viewport-strip > :last-child .toolbar { padding-left: 4px; margin: 0; }
++.p-world-family .study-viewport-strip > :last-child .p-button { min-width: 32px; min-height: 36px; padding: 4px 8px; font-size: 13px; }
++@container (max-width: 340px) {
++  .p-world-family .study-viewport-strip { justify-content: center; padding: 4px; gap: 2px 8px; }
++  .p-world-family .study-viewport-strip > :last-child .toolbar { flex-basis: auto; padding-left: 4px; border-left: 1px solid var(--game-edge); }
++}
+diff --git a/src/pilot/study.ts b/src/pilot/study.ts
+new file mode 100644
+index 0000000..57b2f30
+--- /dev/null
++++ b/src/pilot/study.ts
+@@ -0,0 +1,126 @@
++import './study.css';
++import { el, type PilotController, type PilotShell } from './ui';
++
++export const paintStudyLoading = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
++
++export function studySeedForm(shell: PilotShell, generate: (seed?: number) => void) {
++  const { signal } = shell;
++  const form = el('form', 'study-seed-form');
++  const input = el('input');
++  input.type = 'text';
++  input.inputMode = 'numeric';
++  input.pattern = '[0-9]{1,6}';
++  input.title = 'Enter a different seed to generate it.';
++  const label = el('label', '', 'Seed');
++  label.append(input);
++  const button = el('button', 'p-button p-primary');
++  let grid = false;
++  const edited = () => input.value && input.value !== input.defaultValue;
++  function syncLabel(): void {
++    const specific = edited();
++    button.textContent = specific ? 'Generate' : 'Random';
++    button.ariaLabel = button.title = specific ? 'Generate from seed' : grid ? 'Generate four random islands' : 'Generate random island';
++    input.ariaLabel = grid ? 'Seed (first island)' : 'Seed';
++  }
++  input.addEventListener('input', () => { input.setCustomValidity(''); syncLabel(); }, { signal });
++  input.addEventListener('invalid', () => input.setCustomValidity('Enter a whole number from 0 to 999999.'), { signal });
++  form.addEventListener('submit', event => {
++    event.preventDefault();
++    generate(edited() ? Number(input.value) : undefined);
++  }, { signal });
++  form.append(label, button);
++  shell.primary.append(form);
++  return function setState(busy: boolean, four: boolean, seed: number): void {
++    grid = four;
++    const current = String(seed);
++    if (input.defaultValue !== current) input.defaultValue = input.value = current;
++    input.disabled = button.disabled = busy;
++    syncLabel();
++  };
++}
++
++export function studyLayout(shell: PilotShell, title: string, description: string): void {
++  shell.root.classList.add('p-world-family');
++  shell.subject.append(el('h1', '', title), el('p', 'p-muted', description));
++}
++
++export function viewportStrip(identity: HTMLElement, controls: HTMLElement): HTMLDivElement {
++  const strip = el('div', 'study-viewport-strip');
++  strip.append(identity, controls);
++  return strip;
++}
++
++export function createStudyGrid<T extends PilotController>(
++  shell: PilotShell,
++  options: {
++    count: 1 | 4;
++    grid?: boolean;
++    label(index: number): string;
++    mount(target: PilotShell, index: number): Promise<T>;
++  },
++) {
++  const lifetime = new AbortController();
++  const controllers: T[] = [];
++  let pending = Promise.resolve();
++  shell.stage.replaceChildren();
++  const cells = Array.from({ length: options.count }, (_, index) => {
++    const cell = el('div', 'study-cell');
++    cell.role = 'group';
++    cell.setAttribute('aria-label', options.label(index));
++    const loading = el('div', 'study-loading');
++    loading.role = 'status';
++    const message = el('span');
++    loading.append(el('span', 'study-spinner'), message);
++    cell.append(loading);
++    shell.stage.append(cell);
++    return { cell, loading, message };
++  });
++  function state(index: number, value: 'loading' | 'ready' | 'error'): void {
++    const { cell, loading, message } = cells[index];
++    cell.setAttribute('aria-busy', String(value === 'loading'));
++    loading.hidden = value === 'ready';
++    loading.dataset.state = value;
++    message.textContent = value === 'error' ? 'Failed. Reload to retry.' : 'Generating preview…';
++  }
++  function setLayout(grid: boolean): void {
++    shell.stage.classList.toggle('study-grid', grid);
++    cells.forEach(({ cell }, index) => { cell.hidden = !grid && index > 0; });
++  }
++  function destroy(): void {
++    if (lifetime.signal.aborted) return;
++    lifetime.abort();
++    controllers.forEach(controller => controller.destroy());
++    shell.stage.replaceChildren();
++    shell.stage.classList.remove('study-grid');
++  }
++  cells.forEach((_, index) => state(index, 'loading'));
++  setLayout(options.grid === true);
++  shell.signal.addEventListener('abort', destroy, { once: true, signal: lifetime.signal });
++  if (shell.signal.aborted) destroy();
++  return {
++    cells, controllers, state, setLayout, destroy, signal: lifetime.signal,
++    ensure(count: number) {
++      return pending = pending.then(async () => {
++        for (let index = 0; index < Math.min(count, cells.length); index++) {
++          if (controllers[index]) continue;
++          state(index, 'loading');
++          // Paint before a renderer performs synchronous work.
++          await paintStudyLoading();
++          if (lifetime.signal.aborted) return;
++          try {
++            const controller = await options.mount({ ...shell, stage: cells[index].cell, signal: lifetime.signal }, index);
++            if (lifetime.signal.aborted) { controller.destroy(); return; }
++            controllers[index] = controller;
++            state(index, 'ready');
++          } catch (cause) {
++            if (!lifetime.signal.aborted) {
++              cells[index].cell.replaceChildren(cells[index].loading);
++              state(index, 'error');
++              shell.showError(cause);
++            }
++          }
++        }
++      });
++    },
++  };
++}
+diff --git a/src/pilot/world-family.css b/src/pilot/world-family.css
+index 150170a..bea0517 100644
+--- a/src/pilot/world-family.css
++++ b/src/pilot/world-family.css
+@@ -13,6 +13,8 @@
+ .p-world-version { font-size: 13px; margin-bottom: 20px; }
+ .p-world-family .p-world-status { display: block; font-size: 13px; color: var(--game-muted); margin-top: 12px; font-variant-numeric: tabular-nums; }
+ .p-world-family .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
++.p-style-study .style-zoom { position: absolute; z-index: 3; top: 12px; right: 12px; margin: 0; }
++.p-style-study .style-zoom .p-button { min-width: 44px; min-height: 44px; }
+ .p-world-family .p-session-controls .p-choices + .p-choices { margin-top: 10px; }
+ .p-world-family .p-tools label { display: grid; gap: 6px; font-size: 13px; }
+ .p-world-family .p-tools label + label { margin-top: 12px; }
+diff --git a/src/style-study/explorer.ts b/src/style-study/explorer.ts
+new file mode 100644
+index 0000000..4f65b53
+--- /dev/null
++++ b/src/style-study/explorer.ts
+@@ -0,0 +1,163 @@
++import '../pilot/world-family.css';
++import { action, el, section, type PilotController, type PilotShell } from '../pilot/ui';
++import { mountIslandLandform } from '../world-family/island-landform';
++import { styleStudyParameters } from './settings';
++import { createStyleFoliage } from './foliage';
++import { STYLE_CHOICES, styleFromParameters, treatmentFor } from './treatments';
++import { createStyleFinish, DEFAULT_STYLE_RECIPE, hasStyleAdjustments, STYLE_FIELDS, styleRecipeFromParameters, styleRecipeParameters } from './recipe';
++
++export async function mountStyleStudy(shell: PilotShell, parameters: URLSearchParams): Promise<PilotController> {
++  shell.root.classList.add('p-world-family', 'p-style-study');
++  shell.previewControls.closest('.p-settings')?.replaceWith(shell.previewControls);
++  shell.root.dataset.worldVersion = 'v2';
++  let style = styleFromParameters(parameters);
++  let recipe = styleRecipeFromParameters(parameters);
++  let redrawFinish: (() => boolean) | undefined;
++  const finishDraws: (() => boolean)[] = [];
++  const paletteDraws: (() => void)[] = [];
++  let pending = 0, revisions = 0, draws = 0;
++  let supported = false;
++  const inputs: HTMLInputElement[] = [];
++  const refreshers: (() => void)[] = [];
++  const status = el('output', 'landform-status', 'Preparing GPU finish...');
++  const strengthHelp = el('p', 'p-muted');
++  strengthHelp.id = 'style-strength-help';
++  status.setAttribute('role', 'status');
++  shell.root.dataset.style = style;
++  shell.subject.append(
++    el('h1', '', 'Island style study'),
++    el('p', 'p-muted', 'Four palettes. Live GPU finish across cached islands.'),
++  );
++  const intent = section('Visual style');
++  const label = el('label', 'p-world-stack');
++  const select = el('select');
++  select.setAttribute('aria-label', 'Visual style');
++  for (const choice of STYLE_CHOICES) {
++    const option = el('option', '', choice.label);
++    option.value = choice.id;
++    select.append(option);
++  }
++  select.value = style;
++  const description = el('p', 'p-muted', STYLE_CHOICES.find(choice => choice.id === style)!.description);
++  description.id = 'style-description';
++  description.setAttribute('aria-live', 'polite');
++  select.setAttribute('aria-describedby', description.id);
++  label.append(select);
++  intent.append(label, description);
++  let redraw: (() => void) | undefined;
++  function persist(): void {
++    const next = new URLSearchParams(location.hash.split('?')[1] ?? '');
++    next.set('style', style);
++    styleRecipeParameters(recipe).forEach((value, key) => next.set(key, value));
++    history.replaceState(null, '', `#/style?${next}`);
++    controller?.updateStudyParameters?.(next);
++  }
++  function dependencies(): void {
++    const adjusted = hasStyleAdjustments(recipe);
++    strengthHelp.textContent = adjusted
++      ? 'Strength blends your GPU adjustments over the selected palette; it does not fade the palette itself.'
++      : 'No GPU adjustments to blend. Change contrast, lightness, color strength or tone banding to enable finish strength.';
++    for (const input of inputs) {
++      input.disabled = !supported || (input.dataset.styleSetting === 'strength' ? !adjusted : recipe.strength === 0 && adjusted)
++        || (['dither', 'scale'].includes(input.dataset.styleSetting!) && recipe.bands === 0);
++    }
++    select.disabled = !supported;
++    reset.disabled = !supported;
++  }
++  function unavailable(message: string): void {
++    supported = false;
++    status.textContent = message;
++    dependencies();
++  }
++  function update(): void {
++    revisions++;
++    dependencies();
++    if (pending) return;
++    pending = requestAnimationFrame(() => {
++      pending = 0;
++      persist();
++      if (!supported) return;
++      if (redrawFinish?.()) {
++        draws++;
++        shell.root.dataset.styleRevision = String(revisions);
++      } else unavailable('GPU editing unavailable. This view is read-only.');
++    });
++  }
++  select.addEventListener('change', () => {
++    const previous = style;
++    try {
++      style = styleFromParameters(new URLSearchParams({ style: select.value }));
++      redraw?.();
++      recipe = { ...DEFAULT_STYLE_RECIPE };
++      refreshers.forEach(refresh => refresh());
++      update();
++      shell.root.dataset.style = style;
++      description.textContent = STYLE_CHOICES.find(choice => choice.id === style)!.description;
++    } catch (cause) {
++      style = previous;
++      select.value = previous;
++      redraw?.();
++      shell.showError(cause);
++    }
++  }, { signal: shell.signal });
++  shell.sessionControls.append(intent);
++  const finish = section('GPU finish');
++  const stack = el('div', 'p-world-stack');
++  for (const [key, title, min, max, , step] of STYLE_FIELDS) {
++    const label = el('label', 'p-slider');
++    const heading = el('span', 'p-slider-heading');
++    const readout = el('output');
++    const input = el('input');
++    input.type = 'range'; input.id = `style-${key}`;
++    input.setAttribute('aria-label', title);
++    input.dataset.styleSetting = key;
++    if (key === 'strength') input.setAttribute('aria-describedby', strengthHelp.id);
++    input.min = String(min); input.max = String(max); input.step = String(step);
++    readout.htmlFor = input.id;
++    const refresh = () => {
++      input.value = String(recipe[key]);
++      readout.value = `${Number(recipe[key].toFixed(2))}${key === 'scale' ? ' px' : ''}`;
++    };
++    refresh(); refreshers.push(refresh); inputs.push(input);
++    input.addEventListener('input', () => {
++      if (!supported || !input.reportValidity() || !Number.isFinite(input.valueAsNumber)) return;
++      recipe = styleRecipeFromParameters(styleRecipeParameters({ ...recipe, [key]: input.valueAsNumber }));
++      refresh(); update();
++    }, { signal: shell.signal });
++    heading.append(el('span', '', title), readout);
++    label.append(heading, input); stack.append(label);
++  }
++  const reset = action('Reset style', () => {
++    recipe = { ...DEFAULT_STYLE_RECIPE };
++    refreshers.forEach(refresh => refresh());
++    update();
++  }, shell.signal);
++  finish.append(stack, strengthHelp, reset, status);
++  shell.toolsContent.append(finish);
++  dependencies();
++  const controller = await mountIslandLandform(shell, styleStudyParameters(parameters), shell.signal, '/style', createStyleFoliage, {
++    current: () => treatmentFor(style),
++    connect: callback => { paletteDraws.push(callback); redraw = () => paletteDraws.forEach(draw => draw()); },
++    finish: createStyleFinish(() => recipe),
++    connectFinish: callback => { finishDraws.push(callback); redrawFinish = () => finishDraws.map(draw => draw()).every(Boolean); },
++    parameters: () => styleRecipeParameters(recipe),
++  });
++  const gpuCanvas = shell.stage.querySelector<HTMLCanvasElement>('.island-orbit-canvas');
++  const surface = shell.stage.querySelector<HTMLCanvasElement>('[data-island-surface]');
++  supported = surface?.dataset.presentation === 'webgl' && Boolean(redrawFinish?.());
++  status.textContent = supported
++    ? 'GPU finish active. Palettes are baked starting points; sliders update uniforms only.'
++    : 'GPU editing unavailable. Use the environment view with WebGL and depth textures; this view is read-only.';
++  dependencies();
++  gpuCanvas?.addEventListener('webglcontextlost', () => unavailable('GPU context lost. Editing is disabled; reload to retry. Your recipe is saved in the URL.'), { signal: shell.signal });
++  persist();
++  shell.signal.addEventListener('abort', () => cancelAnimationFrame(pending), { once: true });
++  return {
++    destroy() { cancelAnimationFrame(pending); controller.destroy(); },
++    snapshot: () => ({
++      ...controller.snapshot?.() as object,
++      style, styleRecipe: { ...recipe }, styleRevisions: revisions, styleDraws: draws,
++      styleRenderer: supported ? 'gpu' : 'unsupported',
++    }),
++  };
++}
+diff --git a/src/style-study/foliage-scatter.ts b/src/style-study/foliage-scatter.ts
+new file mode 100644
+index 0000000..707b289
+--- /dev/null
++++ b/src/style-study/foliage-scatter.ts
+@@ -0,0 +1,71 @@
++import { seededRandom } from '../foliage-family/core/random';
++
++export interface FoliageSite {
++  x: number;
++  y: number;
++  z: number;
++  level: number;
++}
++export interface FoliagePlacement extends FoliageSite {
++  kind: 'tree' | 'bush';
++  radius: number;
++  scale: number;
++  recipe: number;
++  pocket?: number;
++  pocketType?: 'thicket' | 'grove' | 'mixed';
++  spacing?: number;
++}
++export interface FoliageGround {
++  width: number;
++  height: number;
++  /** Returns only flat grass, excluding roads, commons, sand, slopes and water. */
++  at(x: number, y: number): FoliageSite | undefined;
++}
++
++export function scatterFoliage(seed: number, ground: FoliageGround): FoliagePlacement[] {
++  const random = seededRandom(seed ^ 0x5f019a3);
++  const centers: { x: number; y: number; radius: number; type: 'thicket' | 'grove' | 'mixed' }[] = [];
++  for (let attempt = 0; attempt < 1800 && centers.length < 12; attempt++) {
++    const site = ground.at(Math.floor(random() * ground.width), Math.floor(random() * ground.height));
++    const radius = 19 + random() * 10;
++    if (!site || centers.some(c => Math.hypot(site.x - c.x, site.y - c.y) < c.radius + radius + 9)) continue;
++    let supported = 0;
++    for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 4) {
++      if (ground.at(site.x + Math.cos(angle) * radius * 0.65, site.y + Math.sin(angle) * radius * 0.65)?.z === site.z) supported++;
++    }
++    if (supported < 6) continue;
++    centers.push({ ...site, radius, type: (['thicket', 'grove', 'mixed'] as const)[centers.length % 3] });
++  }
++  const result: FoliagePlacement[] = [];
++  // Interleave pockets so understory is not merely whatever room trees leave.
++  for (let attempt = 0; attempt < centers.length * 800; attempt++) {
++    const pocket = attempt % centers.length, center = centers[pocket];
++    const angle = random() * Math.PI * 2;
++    const boundary = 0.9 + 0.16 * Math.sin(angle * 3 + pocket) + 0.1 * Math.sin(angle * 5 - pocket);
++    const distance = Math.sqrt(random()) * center.radius * boundary;
++    const x = Math.floor(center.x + Math.cos(angle) * distance) + 0.5;
++    const y = Math.floor(center.y + Math.sin(angle) * distance) + 0.5;
++    const kind = random() < (center.type === 'thicket' ? 0.04 : center.type === 'grove' ? 0.96 : 0.48) ? 'tree' : 'bush';
++    const limit = center.type === 'thicket' ? (kind === 'tree' ? 2 : 65)
++      : center.type === 'grove' ? (kind === 'tree' ? 22 : 2) : (kind === 'tree' ? 12 : 22);
++    if (result.filter(p => p.pocket === pocket && p.kind === kind).length >= limit) continue;
++    const scale = kind === 'tree' ? 0.17 + random() * 0.065 : 0.16 + random() * 0.065;
++    const radius = kind === 'tree' ? 5.2 + scale * 5 : 3.5;
++    // Crowns can overlap locally; their full clearance footprints still cannot cross terrain edges.
++    const spacing = kind === 'tree' ? 3.2 + scale * 2 : 1.65;
++    const recipe = Math.floor(random() * 12);
++    const site = ground.at(x, y);
++    if (!site || result.some(p => Math.hypot(x - p.x, y - p.y) < spacing + p.spacing! + 0.5)) continue;
++    let safe = true;
++    // Test the whole footprint, not just its trunk: includes inward cliff edges.
++    for (let dy = -Math.ceil(radius); dy <= radius && safe; dy++) {
++      for (let dx = -Math.ceil(radius); dx <= radius; dx++) {
++        if (dx * dx + dy * dy > (radius + 1) ** 2) continue;
++        const nearby = ground.at(x + dx, y + dy);
++        if (!nearby || Math.abs(nearby.z - site.z) > 0.01) { safe = false; break; }
++      }
++    }
++    if (safe) result.push({ ...site, x, y, kind, radius, scale, recipe, spacing, pocket, pocketType: center.type });
++  }
++  return result;
++}
+diff --git a/src/style-study/foliage-shadows.ts b/src/style-study/foliage-shadows.ts
+new file mode 100644
+index 0000000..0951df8
+--- /dev/null
++++ b/src/style-study/foliage-shadows.ts
+@@ -0,0 +1,56 @@
++import { coverage, qualityMask } from '../foliage-family/core/tree-shadow-study';
++import type { LandVertex } from '../world-family/core/landform-study';
++import type { IslandSun } from '../world-family/render/island-sun';
++import type { FoliageGround, FoliagePlacement } from './foliage-scatter';
++
++export interface ShadowSprite {
++  canvas: Pick<HTMLCanvasElement, 'width' | 'height'>;
++  pixels: Uint8ClampedArray;
++  baseline: number;
++}
++
++/** Project the approved cutout, facing the light rather than the camera, onto its support plane. */
++export function treeShadowPoint(p: FoliagePlacement, across: number, height: number, direction: IslandSun['direction']): LandVertex {
++  const horizontal = Math.hypot(direction.x, direction.y);
++  const ux = horizontal > 0 ? -direction.y / horizontal : 1;
++  const uy = horizontal > 0 ? direction.x / horizontal : 0;
++  return {
++    x: p.x + across * ux - height * direction.x / direction.z,
++    y: p.y + across * uy - height * direction.y / direction.z,
++    z: p.z,
++  };
++}
++
++/** World-space masks reuse the tree study's hard/filtered/contact and quality sampling. */
++export function prepareFoliageShadows(placements: readonly FoliagePlacement[], ground: FoliageGround,
++  spriteFor: (p: FoliagePlacement) => ShadowSprite, sun: IslandSun): (point: LandVertex) => number {
++  if (!sun.settings.intensity || !sun.settings.shadowStrength) return () => 1;
++  const { width, height } = ground;
++  const masks = new Map<number, Uint16Array>();
++  for (const p of placements) {
++    if (p.kind !== 'tree') continue;
++    const sprite = spriteFor(p);
++    let mask = masks.get(p.z);
++    if (!mask) { mask = new Uint16Array(width * height); masks.set(p.z, mask); }
++    for (let y = 0; y < Math.min(sprite.baseline, sprite.canvas.height); y++) {
++      const elevation = (sprite.baseline - y) * p.scale;
++      for (let x = 0; x < sprite.canvas.width; x++) {
++        if (sprite.pixels[(y * sprite.canvas.width + x) * 4 + 3] < 128) continue;
++        const point = treeShadowPoint(p, (x + 0.5 - sprite.canvas.width / 2) * p.scale, elevation, sun.direction);
++        const ix = Math.floor(point.x), iy = Math.floor(point.y);
++        if (ix < 0 || iy < 0 || ix >= width || iy >= height) continue;
++        if (ground.at(ix + 0.5, iy + 0.5)?.z !== p.z) continue;
++        const index = iy * width + ix;
++        mask[index] = Math.max(mask[index], Math.ceil(elevation));
++      }
++    }
++  }
++  masks.forEach((mask, z) => masks.set(z, qualityMask(mask, width, height, sun.settings.mapSize)));
++  return point => {
++    const site = ground.at(point.x, point.y);
++    if (!site || Math.abs(site.z - point.z) > 0.01) return 1;
++    const mask = masks.get(site.z);
++    if (!mask) return 1;
++    return 1 - coverage(mask, width, height, Math.floor(point.x), Math.floor(point.y), sun.settings);
++  };
++}
+diff --git a/src/style-study/foliage.ts b/src/style-study/foliage.ts
+new file mode 100644
+index 0000000..49a2066
+--- /dev/null
++++ b/src/style-study/foliage.ts
+@@ -0,0 +1,244 @@
++import { drawTree, generateTree, TREE_BASELINE, TREE_SIZE } from '../foliage-family/core/tree-assets';
++import { BUSH_PREVIEW_SIZE, drawBushPreview, generateBush } from '../foliage-family/core/bush-appearance';
++import { projectLandVertex, type LandCamera, type LandProjection } from '../world-family/core/landform-study';
++import type { IslandLandform } from '../world-family/core/island-landform';
++import type { createIslandEnvironment, IslandViewport } from '../world-family/render/island-environment';
++import { hasActiveMeshInspection, type LandDiagnostics } from '../world-family/render/landform-diagnostics';
++import { rasterLandform, type LandPalette } from '../world-family/render/landform-study';
++import type { IslandSceneLayerFactory } from '../world-family/render/island-scene-layer';
++import { scatterFoliage, type FoliageGround, type FoliagePlacement } from './foliage-scatter';
++import { prepareFoliageShadows } from './foliage-shadows';
++
++type Environment = ReturnType<typeof createIslandEnvironment>;
++const black = [0, 0, 0];
++const maskPalette: LandPalette = {
++  water: black, top: black, light: black, middle: black, dark: black,
++  levels: Array.from({ length: 8 }, () => black),
++};
++
++export function foliageGround(island: IslandLandform, surface: Environment['surface']): FoliageGround {
++  const { world } = island;
++  const width = world.width * world.tileSize, height = world.height * world.tileSize;
++  const raster = rasterLandform('plan', maskPalette, [], {
++    triangles: island.triangles, viewport: { width, height, origin: { x: 0, y: 0 } }, shadePlan: true,
++    shade: triangle => [Number(triangle.ascentId === undefined && triangle.layer !== 'beaches'
++      && !triangle.submerged && triangle.vertices.every(v => Math.abs(v.z - triangle.vertices[0].z) < 0.001)), 0, 0],
++  });
++  const eligible = Uint8Array.from(raster.depth, (z, i) => {
++    const x = i % width + 0.5, y = Math.floor(i / width) + 0.5;
++    const commons = surface.mainRoad?.commons;
++    return Number(z >= 0 && raster.pixels[i * 4] === 1 && !raster.beach?.[i]
++      && !['dry-sand', 'wet-sand'].includes(surface.material(x, y))
++      && (!commons || z > 0 || Math.hypot(x - commons.center.x, y - commons.center.y) > commons.radius + commons.frontage)
++      && !(surface.mainRoad?.coverage(x, y, z) ?? 0));
++  });
++  return {
++    width, height,
++    at(x, y) {
++      if (x < 0 || y < 0 || x >= width || y >= height) return undefined;
++      const i = Math.floor(y) * width + Math.floor(x);
++      if (!eligible[i]) return undefined;
++      return { x, y, z: raster.depth[i], level: raster.levels[i] };
++    },
++  };
++}
++
++interface Sprite {
++  canvas: HTMLCanvasElement;
++  pixels: Uint8ClampedArray;
++  baseline: number;
++}
++function artwork(kind: FoliagePlacement['kind'], recipe: number): Sprite {
++  const canvas = document.createElement('canvas');
++  Object.assign(canvas, kind === 'tree' ? TREE_SIZE : BUSH_PREVIEW_SIZE);
++  const context = canvas.getContext('2d')!;
++  const seed = 193 + recipe * 73;
++  if (kind === 'tree') {
++    drawTree(context, { ...generateTree(seed), shape: recipe % 3, size: 2, palette: recipe % 4,
++      growth: recipe % 5 === 0 ? 1 : 0, branches: recipe % 4 });
++  } else {
++    drawBushPreview(context, 'growing', { ...generateBush(seed), foliage: recipe % 3, shape: recipe % 3 }, []);
++  }
++  return { canvas, pixels: context.getImageData(0, 0, canvas.width, canvas.height).data,
++    baseline: kind === 'tree' ? TREE_BASELINE : 43 };
++}
++
++export function foliageVisible(diagnostics: LandDiagnostics): boolean {
++  return !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask
++    && !diagnostics.wireframe && !hasActiveMeshInspection(diagnostics.layers);
++}
++
++/** Same projected quad and height-dependent depth in CPU and GPU paths. */
++export function foliageQuad(p: FoliagePlacement, sprite: Pick<Sprite, 'canvas' | 'baseline'>,
++  projection: LandProjection, camera: LandCamera, origin: { x: number; y: number }) {
++  const foot = projectLandVertex(p, projection, camera);
++  const plan = projection === 'plan';
++  const width = sprite.canvas.width * p.scale;
++  const height = plan ? width : sprite.canvas.height * p.scale;
++  const left = foot.x + origin.x - width / 2;
++  const top = foot.y + origin.y - (plan ? height / 2 : sprite.baseline * p.scale);
++  const topHeight = plan ? 0.02 : sprite.baseline * p.scale;
++  const bottomHeight = plan ? 0.02 : (sprite.baseline - sprite.canvas.height) * p.scale;
++  const near = projectLandVertex({ ...p, z: p.z + topHeight }, projection, camera).z;
++  const far = projectLandVertex({ ...p, z: p.z + bottomHeight }, projection, camera).z;
++  return { left, top, width, height, near, far };
++}
++
++export function paintFoliageSprite(image: ImageData, depth: Float64Array, p: FoliagePlacement, sprite: Sprite,
++  projection: LandProjection, camera: LandCamera, origin: { x: number; y: number }): void {
++  const q = foliageQuad(p, sprite, projection, camera, origin);
++  for (let y = Math.max(0, Math.ceil(q.top - 0.5)); y < Math.min(image.height, q.top + q.height - 0.5); y++) {
++    const v = (y + 0.5 - q.top) / q.height;
++    const z = q.near + (q.far - q.near) * v;
++    for (let x = Math.max(0, Math.ceil(q.left - 0.5)); x < Math.min(image.width, q.left + q.width - 0.5); x++) {
++      const u = (x + 0.5 - q.left) / q.width;
++      const source = (Math.floor(v * sprite.canvas.height) * sprite.canvas.width + Math.floor(u * sprite.canvas.width)) * 4;
++      const index = y * image.width + x;
++      if (!sprite.pixels[source + 3] || z < depth[index] - 0.0001) continue;
++      image.data.set(sprite.pixels.subarray(source, source + 4), index * 4);
++      depth[index] = z;
++    }
++  }
++}
++
++export const createStyleFoliage: IslandSceneLayerFactory = (island, environment) => {
++  const ground = foliageGround(island, environment.surface);
++  const placements = scatterFoliage(island.world.seed, ground);
++  const sprites = new Map<string, Sprite>();
++  const spriteFor = (p: FoliagePlacement) => {
++    const treatment = environment.treatment;
++    const key = `${treatment?.id ?? 'baseline'}:${p.kind}:${p.recipe}`;
++    const baseKey = `baseline:${p.kind}:${p.recipe}`;
++    if (!sprites.has(baseKey)) sprites.set(baseKey, artwork(p.kind, p.recipe));
++    if (treatment && !sprites.has(key)) {
++      const base = sprites.get(baseKey)!;
++      const canvas = document.createElement('canvas');
++      Object.assign(canvas, { width: base.canvas.width, height: base.canvas.height });
++      const context = canvas.getContext('2d');
++      if (!context) throw new Error('Could not create the styled foliage canvas.');
++      const image = context.createImageData(canvas.width, canvas.height);
++      image.data.set(base.pixels);
++      for (let i = 0; i < image.data.length; i += 4) {
++        if (!image.data[i + 3]) continue;
++        image.data.set(treatment.foliage([image.data[i], image.data[i + 1], image.data[i + 2]],
++          i / 4 % image.width, Math.floor(i / 4 / image.width)), i);
++      }
++      context.putImageData(image, 0, 0);
++      sprites.set(key, { canvas, pixels: image.data, baseline: base.baseline });
++    }
++    return sprites.get(key)!;
++  };
++  const visible = (p: FoliagePlacement, diagnostics: LandDiagnostics) =>
++    foliageVisible(diagnostics) && diagnostics.layers?.[p.level > 0 ? 'uplands' : 'base'].visible !== false;
++  let diagnostics: LandDiagnostics = {};
++  let shadowSun: Environment['sun'] | undefined, shadowLayers = '';
++  let shadowAt: ReturnType<typeof prepareFoliageShadows> = () => 1;
++  let gpu: { gl: WebGLRenderingContext; program: WebGLProgram; buffer: WebGLBuffer;
++    position: number; uv: number; textures: Map<Sprite, WebGLTexture> } | undefined;
++  function destroyGPU() {
++    if (!gpu) return;
++    gpu.textures.forEach(texture => gpu!.gl.deleteTexture(texture));
++    gpu.gl.deleteBuffer(gpu.buffer);
++    gpu.gl.deleteProgram(gpu.program);
++    gpu = undefined;
++  }
++  function prepareGPU(gl: WebGLRenderingContext) {
++    if (gpu && gpu.gl === gl && !gl.isContextLost()) return gpu;
++    destroyGPU();
++    const program = gl.createProgram()!;
++    const shaders: WebGLShader[] = [];
++    try {
++      for (const [type, source] of [
++        [gl.VERTEX_SHADER, 'attribute vec3 a_position; attribute vec2 a_uv; varying vec2 v_uv; void main(){gl_Position=vec4(a_position,1.0); v_uv=a_uv;}'],
++        [gl.FRAGMENT_SHADER, 'precision mediump float; uniform sampler2D u_texture; varying vec2 v_uv; void main(){vec4 c=texture2D(u_texture,v_uv); if(c.a<0.5)discard; gl_FragColor=c;}'],
++      ] as const) {
++        const shader = gl.createShader(type)!;
++        shaders.push(shader);
++        gl.shaderSource(shader, source); gl.compileShader(shader);
++        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader)!);
++        gl.attachShader(program, shader);
++      }
++      gl.linkProgram(program);
++      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)!);
++      gpu = { gl, program, buffer: gl.createBuffer()!, position: gl.getAttribLocation(program, 'a_position'),
++        uv: gl.getAttribLocation(program, 'a_uv'), textures: new Map() };
++      return gpu;
++    } catch (error) {
++      gl.deleteProgram(program);
++      throw error;
++    } finally { shaders.forEach(shader => gl.deleteShader(shader)); }
++  }
++  return {
++    prepare(next) { diagnostics = next; },
++    groundVisibility(point) {
++      if (!foliageVisible(diagnostics)) return 1;
++      const layers = `${diagnostics.layers?.base.visible}:${diagnostics.layers?.uplands.visible}`;
++      if (shadowSun !== environment.sun || shadowLayers !== layers) {
++        shadowSun = environment.sun;
++        shadowLayers = layers;
++        shadowAt = prepareFoliageShadows(placements.filter(p => visible(p, diagnostics)), ground, spriteFor, shadowSun);
++      }
++      return shadowAt(point);
++    },
++    drawGPU(gl, projection, viewport: IslandViewport, camera, range, diagnostics) {
++      if (!foliageVisible(diagnostics)) return;
++      const state = prepareGPU(gl);
++      gl.disable(gl.CULL_FACE);
++      gl.useProgram(state.program);
++      gl.activeTexture(gl.TEXTURE0);
++      gl.uniform1i(gl.getUniformLocation(state.program, 'u_texture'), 0);
++      gl.bindBuffer(gl.ARRAY_BUFFER, state.buffer);
++      gl.enableVertexAttribArray(state.position); gl.enableVertexAttribArray(state.uv);
++      gl.vertexAttribPointer(state.position, 3, gl.FLOAT, false, 20, 0);
++      gl.vertexAttribPointer(state.uv, 2, gl.FLOAT, false, 20, 12);
++      for (const p of placements) {
++        if (!visible(p, diagnostics)) continue;
++        const sprite = spriteFor(p);
++        const q = foliageQuad(p, sprite, projection, camera, viewport.origin);
++        if (!state.textures.has(sprite)) {
++          const texture = gl.createTexture()!;
++          state.textures.set(sprite, texture);
++          gl.bindTexture(gl.TEXTURE_2D, texture);
++          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
++          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
++          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
++          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
++          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sprite.canvas);
++        } else gl.bindTexture(gl.TEXTURE_2D, state.textures.get(sprite)!);
++        const vertices = [0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1].flatMap((_, i, points) =>
++          i % 2 ? [] : [
++            (q.left + points[i] * q.width) * 2 / viewport.width - 1,
++            1 - (q.top + points[i + 1] * q.height) * 2 / viewport.height,
++            -(q.near + (q.far - q.near) * points[i + 1]) / range,
++            points[i], points[i + 1],
++          ]);
++        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
++        gl.drawArrays(gl.TRIANGLES, 0, 6);
++      }
++      gl.disableVertexAttribArray(state.position); gl.disableVertexAttribArray(state.uv);
++    },
++    paintCPU(image, raster, projection, camera, diagnostics) {
++      if (!foliageVisible(diagnostics)) return;
++      const depth = raster.depth.slice();
++      const origin = raster.origin!;
++      for (const p of placements) {
++        if (!visible(p, diagnostics)) continue;
++        paintFoliageSprite(image, depth, p, spriteFor(p), projection, camera, origin);
++      }
++    },
++    snapshot: () => ({
++      version: 2, seed: island.world.seed, trees: placements.filter(p => p.kind === 'tree').length,
++      bushes: placements.filter(p => p.kind === 'bush').length,
++      elevated: placements.filter(p => p.z > 0).length,
++      signature: placements.reduce((hash, p) => Math.imul(hash ^ Math.round(p.x * 31 + p.y * 73 + p.z * 17 + p.recipe), 16777619) >>> 0, 2166136261),
++      pockets: [...new Set(placements.map(p => p.pocket))].map(id => ({
++        id, type: placements.find(p => p.pocket === id)!.pocketType,
++        trees: placements.filter(p => p.pocket === id && p.kind === 'tree').length,
++        bushes: placements.filter(p => p.pocket === id && p.kind === 'bush').length,
++      })),
++      artwork: 'tree-assets / bush-appearance',
++      lighting: 'authored palette; world-space tree cutout cast shadows on supported grass',
++    }),
++    destroy() { destroyGPU(); sprites.clear(); },
++  };
++};
+diff --git a/src/style-study/recipe.ts b/src/style-study/recipe.ts
+new file mode 100644
+index 0000000..9c65834
+--- /dev/null
++++ b/src/style-study/recipe.ts
+@@ -0,0 +1,75 @@
++import type { IslandGPUFinish } from '../world-family/render/island-orbit-renderer';
++
++export const STYLE_FIELDS = [
++  ['strength', 'Finish strength', 0, 1, 1, 0.01],
++  ['contrast', 'Contrast', 0.5, 1.8, 1, 0.01],
++  ['light', 'Lightness', -0.3, 0.3, 0, 0.01],
++  ['color', 'Color strength', 0, 2, 1, 0.01],
++  ['bands', 'Tone banding', 0, 1, 0, 0.01],
++  ['dither', 'Dither amount', 0, 1, 0.5, 0.01],
++  ['scale', 'Dither scale', 1, 8, 1, 1],
++] as const;
++export type StyleField = typeof STYLE_FIELDS[number][0];
++export type StyleRecipe = Record<StyleField, number>;
++export const DEFAULT_STYLE_RECIPE = Object.freeze(Object.fromEntries(STYLE_FIELDS.map(([key, , , , value]) => [key, value])) as StyleRecipe);
++const parameter = (key: string) => `style${key[0].toUpperCase()}${key.slice(1)}`;
++
++export function styleRecipeFromParameters(parameters: URLSearchParams): StyleRecipe {
++  const recipe = { ...DEFAULT_STYLE_RECIPE };
++  for (const [key, , min, max] of STYLE_FIELDS) {
++    const name = parameter(key), raw = parameters.get(name);
++    if (parameters.getAll(name).length > 1) throw new Error(`Duplicate ${name}.`);
++    if (raw === null) continue;
++    if (!raw.trim() || !Number.isFinite(Number(raw))) throw new Error(`Invalid ${name}.`);
++    recipe[key] = Math.max(min, Math.min(max, Number(raw)));
++    if (key === 'scale') recipe[key] = Math.round(recipe[key]);
++  }
++  return recipe;
++}
++
++export function styleRecipeParameters(recipe: StyleRecipe): URLSearchParams {
++  return new URLSearchParams(STYLE_FIELDS.map(([key]) => [parameter(key), String(recipe[key])]));
++}
++
++export function hasStyleAdjustments(recipe: StyleRecipe): boolean {
++  return recipe.contrast !== 1 || recipe.light !== 0 || recipe.color !== 1 || recipe.bands !== 0;
++}
++
++export function createStyleFinish(current: () => StyleRecipe): IslandGPUFinish {
++  return {
++    fragment: STYLE_FINISH_GLSL,
++    uniforms: STYLE_FIELDS.map(([key]) => `u_style_${key}`),
++    active() {
++      const recipe = current();
++      return recipe.strength > 0 && hasStyleAdjustments(recipe);
++    },
++    bind(gl, uniforms) {
++      const recipe = current();
++      for (const [key] of STYLE_FIELDS) gl.uniform1f(uniforms[`u_style_${key}`], recipe[key]);
++    },
++  };
++}
++
++// A study-only post-lighting finish. The approved material palettes stay separate.
++export const STYLE_FINISH_GLSL = `
++precision highp float;
++varying vec2 v_uv;
++uniform sampler2D u_finishSource;
++${STYLE_FIELDS.map(([key]) => `uniform float u_style_${key};`).join('\n')}
++float styleThreshold(vec2 p) {
++  vec2 q=mod(floor(p),4.0);
++  float v=0.0;
++  ${[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map((v, i) =>
++    `${i ? 'else ' : ''}if(q.x==${(i % 4).toFixed(1)} && q.y==${Math.floor(i / 4).toFixed(1)}) v=${v.toFixed(1)};`).join('\n')}
++  return (v+0.5)/16.0;
++}
++void main() {
++  vec4 source=texture2D(u_finishSource,v_uv);
++  vec3 color=(source.rgb-0.5)*u_style_contrast+0.5+u_style_light;
++  float luma=dot(color,vec3(0.25,0.6,0.15));
++  color=clamp(mix(vec3(luma),color,u_style_color),0.0,1.0);
++  float threshold=0.5+(styleThreshold(gl_FragCoord.xy/u_style_scale)-0.5)*u_style_dither;
++  vec3 clustered=floor(color*7.0+threshold)/7.0;
++  color=mix(color,clustered,u_style_bands);
++  gl_FragColor=vec4(mix(source.rgb,color,u_style_strength),source.a);
++}`;
+diff --git a/src/style-study/settings.ts b/src/style-study/settings.ts
+new file mode 100644
+index 0000000..5800385
+--- /dev/null
++++ b/src/style-study/settings.ts
+@@ -0,0 +1,17 @@
++export const STYLE_STUDY_SEED = 902479;
++export const STYLE_REFERENCE_URL = 'https://x.com/asobodesign/status/2121932055265378709';
++
++export function styleStudyParameters(parameters: URLSearchParams): URLSearchParams {
++  const next = new URLSearchParams(parameters);
++  for (const [key, value] of [
++    ['seed', String(STYLE_STUDY_SEED)],
++    ['mainRoad', '1'],
++    ['clouds', '1'],
++    ['cloudReflections', '1'],
++    ['foliage', '1'],
++  ]) {
++    if (parameters.getAll(key).length > 1) throw new Error(`Duplicate ${key}.`);
++    if (!next.has(key)) next.set(key, value);
++  }
++  return next;
++}
+diff --git a/src/style-study/treatments.ts b/src/style-study/treatments.ts
+new file mode 100644
+index 0000000..d4886a4
+--- /dev/null
++++ b/src/style-study/treatments.ts
+@@ -0,0 +1,134 @@
++import type { IslandTreatment } from '../world-family/render/island-treatment';
++import { MATERIAL_COLORS, type TextureColor } from '../world-family/render/island-textures';
++
++export const STYLE_CHOICES = [
++  { id: 'baseline', label: 'Baseline', description: 'Original terrain, water, foliage and shadows, unchanged.' },
++  { id: 'diorama', label: 'Patterned diorama', description: 'Blue-gray cliffs, lively lime greens, warm sand and ordered pixel transitions.' },
++  { id: 'storybook', label: 'Soft storybook pixels', description: 'Warm greens, creamy beaches and muted blue water with gentle shadow transitions.' },
++  { id: 'coastal', label: 'Graphic coastal', description: 'Clean grassy planes, bold cliffs and distinct shore bands for clear terrain reading.' },
++] as const;
++export type StudyStyle = typeof STYLE_CHOICES[number]['id'];
++type Family = 'grass' | 'rock' | 'sand' | 'wet' | 'earth' | 'wood' | 'foliage' | 'water';
++type Ramp = readonly TextureColor[];
++interface Recipe { ramps: Record<Family, Ramp>; dither: number; contrast: number; light: number }
++
++const recipes: Record<Exclude<StudyStyle, 'baseline'>, Recipe> = {
++  diorama: {
++    dither: 0.85, contrast: 1.15, light: 0.54,
++    ramps: {
++      grass: [[31,66,59], [53,100,67], [106,151,66], [176,202,79], [220,229,125]],
++      rock: [[28,43,60], [48,69,87], [77,104,121], [122,151,158], [180,204,195]],
++      sand: [[113,91,67], [173,139,87], [222,188,119], [247,222,159], [255,241,192]],
++      wet: [[59,83,81], [99,123,110], [156,160,119], [203,190,137]],
++      earth: [[48,56,60], [91,91,79], [144,133,98], [195,171,122]],
++      wood: [[42,43,49], [77,63,59], [125,99,68], [184,147,91]],
++      foliage: [[22,56,54], [38,87,64], [80,130,62], [155,188,69], [221,226,113]],
++      water: [[23,58,77], [32,83,100], [48,115,126], [84,152,151], [156,201,181], [235,236,190]],
++    },
++  },
++  storybook: {
++    dither: 0.23, contrast: 0.73, light: 0.59,
++    ramps: {
++      grass: [[72,101,77], [105,135,88], [141,164,103], [174,188,124], [204,211,154]],
++      rock: [[83,99,104], [113,124,122], [145,151,139], [178,179,161], [206,204,180]],
++      sand: [[153,140,111], [191,177,139], [222,207,168], [242,229,194], [252,242,216]],
++      wet: [[105,126,119], [141,155,136], [183,184,154], [214,207,175]],
++      earth: [[104,100,82], [141,128,100], [176,158,121], [208,190,151]],
++      wood: [[79,72,65], [118,100,80], [158,135,103], [193,170,134]],
++      foliage: [[55,88,71], [87,119,78], [125,151,91], [165,181,114], [202,210,149]],
++      water: [[64,104,127], [80,125,146], [107,149,164], [141,175,182], [187,207,202], [241,238,215]],
++    },
++  },
++  coastal: {
++    dither: 0.32, contrast: 1.02, light: 0.57,
++    ramps: {
++      grass: [[37,91,73], [78,141,83], [144,187,94], [190,212,125]],
++      rock: [[40,63,81], [81,108,124], [147,169,174]],
++      sand: [[165,141,100], [224,202,149], [251,232,185]],
++      wet: [[61,113,116], [113,156,141], [186,191,148]],
++      earth: [[69,84,76], [132,133,100], [199,179,127]],
++      wood: [[52,55,53], [109,94,66], [173,148,91]],
++      foliage: [[24,73,62], [60,122,73], [127,175,77], [201,214,119]],
++      water: [[25,79,107], [44,119,144], [88,166,172], [170,210,197], [244,240,201]],
++    },
++  },
++};
++
++const bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5] as const;
++const clamp = (x: number) => Math.max(0, Math.min(1, x));
++export function orderedThreshold(x: number, y: number): number {
++  return (bayer[((Math.floor(y) % 4 + 4) % 4) * 4 + (Math.floor(x) % 4 + 4) % 4] + 0.5) / 16;
++}
++const luminance = (c: TextureColor) => c[0] * 0.25 + c[1] * 0.6 + c[2] * 0.15;
++
++/** Quiet tonal plateaus, with ordered coverage only near the next tonal boundary. */
++export function rampColor(ramp: Ramp, tone: number, x: number, y: number, dither: number): TextureColor {
++  const scaled = clamp(tone) * (ramp.length - 1);
++  const lower = Math.floor(scaled), fraction = scaled - lower;
++  const index = fraction > 0.5 + (orderedThreshold(x, y) - 0.5) * dither ? lower + 1 : lower;
++  return ramp[Math.min(ramp.length - 1, index)];
++}
++
++function waterGLSL(recipe: Recipe): string {
++  const ramp = recipe.ramps.water;
++  return `
++float studyThreshold(vec2 p) {
++  vec2 q=mod(floor(p),4.0);
++  float v=0.0;
++  ${bayer.map((v, i) => `${i ? 'else ' : ''}if(q.x==${(i % 4).toFixed(1)} && q.y==${Math.floor(i / 4).toFixed(1)}) v=${v.toFixed(1)};`).join('\n')}
++  return (v+0.5)/16.0;
++}
++vec3 studyWater(vec3 color, vec2 p) {
++  float tone=clamp((dot(color,vec3(0.25,0.6,0.15))*255.0-38.0)/178.0,0.0,1.0);
++  float scaled=tone*${(ramp.length - 1).toFixed(1)};
++  float lower=floor(scaled);
++  float dither=${recipe.dither.toFixed(2)}*(tone>0.58 ? 0.65 : 0.16);
++  float index=lower+(fract(scaled)>0.5+(studyThreshold(p)-0.5)*dither ? 1.0 : 0.0);
++  ${ramp.slice(0, -1).map((c, i) => `if(index<${(i + 0.5).toFixed(1)}) return vec3(${c.map(v => v.toFixed(1)).join(',')})/255.0;`).join('\n')}
++  return vec3(${ramp.at(-1)!.map(v => v.toFixed(1)).join(',')})/255.0;
++}`;
++}
++
++const treatments = new Map<StudyStyle, IslandTreatment>();
++export function treatmentFor(style: StudyStyle): IslandTreatment | undefined {
++  if (style === 'baseline') return undefined;
++  const cached = treatments.get(style);
++  if (cached) return cached;
++  const recipe = recipes[style];
++  if (!recipe) throw new Error(`Unknown island style: ${String(style)}.`);
++  const treatment: IslandTreatment = {
++    id: style,
++    terrain(color, material, point, normal) {
++      const family: Family = material === 'road' || material === 'dry-sand' ? 'sand'
++        : material === 'wet-sand' ? 'wet'
++          : material === 'rock' || material === 'soil' ? 'rock'
++            : material === 'earth' ? 'earth' : 'grass';
++      const base = material === 'road' ? [218, 198, 147] as const : MATERIAL_COLORS[material];
++      const ratio = luminance(color) / Math.max(1, luminance(base));
++      const tone = recipe.light + (ratio - 0.86) * recipe.contrast;
++      const u = normal.z > 0.5 || Math.abs(normal.y) > Math.abs(normal.x) ? point.x : point.y;
++      const v = normal.z > 0.5 ? point.y : point.z;
++      const shadowTransition = tone < 0.55 ? 1 : style === 'diorama' ? 0.7 : 0.12;
++      return rampColor(recipe.ramps[family], tone, u, v, recipe.dither * shadowTransition);
++    },
++    foliage(color, x, y) {
++      const wood = color[0] > color[1] * 1.12;
++      const tone = clamp((luminance(color) - 22) / 175);
++      return rampColor(recipe.ramps[wood ? 'wood' : 'foliage'], tone, x, y, recipe.dither * 0.5);
++    },
++    water(color, x, y) {
++      const tone = (luminance(color) - 38) / 178;
++      return rampColor(recipe.ramps.water, tone, x, y, recipe.dither * (tone > 0.58 ? 0.65 : 0.16));
++    },
++    waterGLSL: waterGLSL(recipe),
++  };
++  treatments.set(style, treatment);
++  return treatment;
++}
++
++export function styleFromParameters(parameters: URLSearchParams): StudyStyle {
++  if (parameters.getAll('style').length > 1) throw new Error('Duplicate style.');
++  const style = parameters.get('style') ?? 'baseline';
++  if (!STYLE_CHOICES.some(choice => choice.id === style)) throw new Error(`Unknown island style: ${style}.`);
++  return style as StudyStyle;
++}
+diff --git a/src/world-family/island-landform.ts b/src/world-family/island-landform.ts
+index 116fe9b..7eaf407 100644
+--- a/src/world-family/island-landform.ts
++++ b/src/world-family/island-landform.ts
+@@ -1,4 +1,8 @@
+-import { action, el, section, type PilotController, type PilotShell } from '../pilot/ui';
++import '../pilot/study-side-panel.css';
++import { action, el, section, type PilotShell } from '../pilot/ui';
++import { createViewHud, viewBar, viewChoices, viewIconButton } from '../pilot/view-hud';
++import { mountRetainedStudy, type StudyViewController, type StudyViewOptions } from '../pilot/retained-study';
++import { createStudyNavigation } from '../pilot/study-navigation';
+ import {
+   ISLAND_LAYER_IDS,
+   ISLAND_LAYER_LABELS,
+@@ -41,8 +45,44 @@ import {
+   type WaterSettings,
+ } from './render/island-water-settings';
+ import { createIslandOrbitRenderer, type IslandOrbitRenderer } from './render/island-orbit-renderer';
++import type { IslandSceneLayer, IslandSceneLayerFactory } from './render/island-scene-layer';
++import type { IslandTreatmentControl } from './render/island-treatment';
+ 
+-export async function mountIslandLandform(shell: PilotShell, parameters: URLSearchParams, signal: AbortSignal): Promise<PilotController> {
++export async function mountIslandLandform(
++  shell: PilotShell,
++  parameters: URLSearchParams,
++  signal: AbortSignal,
++  routePath: '/island' | '/style' = '/island',
++  createSceneLayer?: IslandSceneLayerFactory,
++  treatmentControl?: IslandTreatmentControl,
++  studyOptions?: StudyViewOptions,
++): Promise<StudyViewController> {
++  if (!studyOptions) {
++    shell.root.classList.add('has-study-side-panel');
++    shell.root.querySelector('.p-route-nav')?.remove();
++    const host = el('div', 'study-view-dock');
++    const row = el('div', 'view-hud-row');
++    const bar = viewBar('View controls');
++    row.append(bar);
++    host.append(row);
++    return mountRetainedStudy(shell, parameters, (target, next, options) =>
++      mountIslandLandform(target, next, target.signal, routePath, createSceneLayer, treatmentControl, options), {
++      host, element: bar, layout: viewChoices,
++    });
++  }
++  function persistView(hash: string): void {
++    if (studyOptions!.embedded) return;
++    studyOptions!.change(new URLSearchParams(hash.split('?')[1] ?? ''));
++  }
++  const styleFoliage = routePath === '/style' && createSceneLayer !== undefined;
++  const requestedFoliage = parameters.get('foliage');
++  if (styleFoliage && (parameters.getAll('foliage').length > 1
++    || (requestedFoliage !== null && !['0', '1'].includes(requestedFoliage)))) {
++    throw new Error('Foliage must be 0 or 1.');
++  }
++  let foliageEnabled = styleFoliage && requestedFoliage !== '0';
++  let sceneLayer: IslandSceneLayer | undefined;
++  let sceneEnvironment: ReturnType<typeof createIslandEnvironment> | undefined;
+   const initialSeed = parameters.get('seed') ?? '902479';
+   if (!/^\d{1,6}$/.test(initialSeed)) throw new Error('Island seed must be a whole number from 0 to 999999.');
+   let seed = Number(initialSeed);
+@@ -111,7 +151,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       || water.surfaceHighlights || water.waves || water.shoreFoam
+       || (water.colorPatches && waterSettings.noiseSpeed > 0 && (waterSettings.noiseShallow > 0 || waterSettings.noiseDeep > 0));
+   };
+-  let zoom = 0;
++  let studyVisible = true, needsRender = false, generationCount = 0;
+   let island: IslandLandform;
+   let orbitCenter = { x: 0, y: 0 };
+   let environment: ReturnType<typeof createIslandEnvironment> | undefined;
+@@ -128,8 +168,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   shell.root.dataset.study = 'island-landform';
+   shell.stage.classList.add('landform-stage');
+   const gallery = el('div', 'landform-gallery');
+-  const figure = el('figure', 'landform-figure');
+-  const caption = el('figcaption');
++  const figure = el('figure', 'landform-figure view-hud-host');
+   const scene = el('div', 'island-ocean-scene');
+   const oceanCanvas = el('canvas', 'island-ocean-backdrop');
+   oceanCanvas.setAttribute('aria-hidden', 'true');
+@@ -139,6 +178,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   frame.tabIndex = 0;
+   frame.setAttribute('aria-label', 'Whole island, left and right arrow keys rotate, scroll to pan when zoomed');
+   const canvas = el('canvas');
++  const navigationCamera = createStudyNavigation(frame, canvas, signal, layout);
+   const orbitCanvas = el('canvas', 'island-orbit-canvas');
+   orbitCanvas.hidden = true;
+   orbitCanvas.setAttribute('aria-hidden', 'true');
+@@ -149,35 +189,47 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   canvas.setAttribute('aria-label', 'Full generated island rendered from connected 3D terrain');
+   frame.append(canvas);
+   scene.append(oceanCanvas, frame, orbitCanvas);
+-  figure.append(caption, scene);
++  figure.append(scene);
+   gallery.append(figure);
+   shell.stage.append(gallery);
++  const guarded = (run: () => void) => () => {
++    try { run(); } catch (cause) { shell.showError(cause); }
++  };
+   function button(label: string, run: () => void): HTMLButtonElement {
+-    return action(label, () => { try { run(); } catch (cause) { shell.showError(cause); } }, signal);
++    return action(label, guarded(run), signal);
+   }
+-  const rotationControls = el('div', 'island-view-controls');
+-  rotationControls.setAttribute('role', 'group');
+-  rotationControls.setAttribute('aria-label', 'Island rotation');
+-  const rotateLeft = button('←', () => turn(-1));
+-  rotateLeft.setAttribute('aria-label', 'Rotate island left');
+-  rotateLeft.title = 'Rotate left 90°';
+-  const rotateRight = button('→', () => turn(1));
+-  rotateRight.setAttribute('aria-label', 'Rotate island right');
+-  rotateRight.title = 'Rotate right 90°';
+-  const viewReadout = el('output', 'island-view-readout');
++  const hud = createViewHud(seed, {
++    rotateLeft: guarded(() => turn(-1)),
++    rotateRight: guarded(() => turn(1)),
++    zoomOut: guarded(() => navigationCamera.zoom(0.8)),
++    zoomIn: guarded(() => navigationCamera.zoom(1.25)),
++    fit: guarded(() => {
++      focusedAscent = undefined;
++      delete canvas.dataset.focusAscent;
++      navigationCamera.fit();
++    }),
++  }, signal);
++  const [rotateLeft, rotateRight] = hud.camera.querySelectorAll('button');
++  const viewReadout = el('output', 'p-sr-only');
+   viewReadout.setAttribute('aria-live', 'polite');
+   viewReadout.setAttribute('aria-atomic', 'true');
+-  rotationControls.append(rotateLeft, viewReadout, rotateRight);
+-  scene.append(rotationControls);
++  hud.camera.append(viewReadout);
++  const viewRow = el('div', 'view-hud-row');
++  viewRow.append(hud.controls);
++  figure.append(viewRow, hud.identity);
+   function camera(): LandCamera {
+     return {
+       yaw: projection === 'plan' ? 0 : yaw,
+       center: orbitCenter,
+     };
+   }
++  function treatmentVisible(): boolean {
++    return appearance === 'environment' && projection !== 'plan' && !diagnostics.checker && !diagnostics.regions
++      && !diagnostics.wireframe && !diagnostics.groundMask && isDefaultLayersInspection(diagnostics.layers);
++  }
+   function updateViewControls(): void {
+     rotateLeft.disabled = rotateRight.disabled = turning || projection === 'plan';
+-    rotationControls.setAttribute('aria-busy', String(turning));
++    hud.camera.setAttribute('aria-busy', String(turning));
+     viewReadout.value = projection === 'plan' ? 'Elevation plan' : `View ${view + 1} / 4`;
+     canvas.dataset.view = String(view);
+     canvas.dataset.yaw = String(yaw);
+@@ -240,7 +292,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+             paintGPU();
+             const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+             params.set('view',String(view));
+-            history.replaceState(null,'',`#/island?${params}`);
++            persistView(`#${routePath}?${params}`);
+             scheduleWater();
+           } else render();
+         }
+@@ -261,17 +313,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   const current = el('span', 'p-button', 'Whole island');
+   current.setAttribute('aria-current', 'page');
+   navigation.append(study, current);
+-  shell.sessionControls.append(navigation);
++  if (routePath !== '/style') shell.sessionControls.append(navigation);
+   const generation = section('Island');
+   const generationStack = el('div', 'p-world-stack');
+-  const seedLabel = el('label', 'p-world-seed', 'Island seed');
+-  const seedInput = el('input');
+-  seedInput.type = 'number';
+-  seedInput.min = '0';
+-  seedInput.max = '999999';
+-  seedInput.step = '1';
+-  seedInput.value = String(seed);
+-  seedLabel.append(seedInput);
+   const statistics = el('output', 'landform-status');
+   const heightReadout = el('output', 'landform-status');
+   heightReadout.setAttribute('aria-label', 'Terrace heights');
+@@ -284,11 +328,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   const details = el('details', 'landform-generation-details');
+   const report = el('pre');
+   details.append(el('summary', '', 'Inherited generation rules'), report);
+-  const projectionControls = section('Projection');
+-  const projectionStack = el('div', 'p-world-stack');
++  const projectionStack = el('div', 'view-hud-group');
+   projectionStack.setAttribute('role', 'group');
+   projectionStack.setAttribute('aria-label', 'Island projection');
+-  projectionControls.append(projectionStack);
+   const projectionButtons = new Map<LandProjection, HTMLButtonElement>();
+   const appearanceButtons = new Map<string, HTMLButtonElement>();
+   const diagnosticInputs = new Map<'checker' | 'wireframe' | 'regions' | 'groundMask', HTMLInputElement>();
+@@ -510,6 +552,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+         if (environmentFrame.oceanOnlyMask[i]) imageData.data[i * 4 + 3] = 0;
+       }
+     }
++    if (foliageEnabled) sceneLayer?.paintCPU(imageData, environmentFrame.raster, projection, camera(), diagnostics);
+     context!.putImageData(imageData, 0, 0);
+     if (useBackdropMask) backdrop.paint(seconds, cloudSeconds);
+     else backdrop.hide();
+@@ -524,7 +567,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     canvas.dataset.cloudTime = cloudSeconds.toFixed(3);
+   }
+   function advanceWater(now: number): void {
+-    const elapsed = !document.hidden && lastFrame ? Math.max(0, Math.min(0.25,(now-lastFrame)/1000)) : 0;
++    const elapsed = studyVisible && !document.hidden && lastFrame ? Math.max(0, Math.min(0.25,(now-lastFrame)/1000)) : 0;
+     if (animated && waterHasMotion() && diagnostics.layers.water.visible) seconds += elapsed;
+     if (cloudsAnimated && cloudsVisible()) cloudSeconds += elapsed;
+     lastFrame = now;
+@@ -547,16 +590,17 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       lighting: wLayer.lighting,
+       cloudAt: cloudsVisible() ? environment.cloudAt : undefined,
+       cloudReflection: cloudsVisible() ? environment.cloudReflection : undefined,
++      treatment: environment.treatment,
+     }, seconds, cloudSeconds);
+   }
+   function scheduleWater(): void {
+     clearTimeout(animation);
+     animation = 0;
+     const waterMoving = animated && waterHasMotion() && diagnostics.layers.water.visible;
+-    if (signal.aborted || document.hidden || turning || (!waterMoving && !(cloudsAnimated && cloudsVisible())) || appearance !== 'environment' || projection === 'plan') return;
++    if (signal.aborted || !studyVisible || document.hidden || turning || (!waterMoving && !(cloudsAnimated && cloudsVisible())) || appearance !== 'environment' || projection === 'plan') return;
+     lastFrame = performance.now();
+     const tick = () => {
+-      if (signal.aborted || document.hidden) return;
++      if (signal.aborted || !studyVisible || document.hidden) return;
+       try {
+         advanceWater(performance.now());
+         paintEnvironment();
+@@ -577,16 +621,17 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       orbit?.destroy();
+       orbitEnvironment = environment;
+       try {
+-        orbit = createIslandOrbitRenderer(orbitCanvas,island,environment);
++        orbit = createIslandOrbitRenderer(orbitCanvas,island,environment,
++          styleFoliage ? () => foliageEnabled ? sceneLayer : undefined : undefined,
++          routePath === '/style' ? treatmentControl?.finish : undefined);
+         if (!orbit) orbitUnavailable('WebGL with depth textures is not supported.');
+         else viewReadout.removeAttribute('title');
+       } catch (cause) { orbitUnavailable(cause); }
+     }
+   }
+   function layout(): void {
+-    if (!canvas.width || !canvas.height) return;
+-    const fit = Math.max(0.25, Math.min((frame.clientWidth - 24) / canvas.width, (frame.clientHeight - 96) / canvas.height));
+-    const factor = zoom || fit;
++    if (!canvas.width || !canvas.height || !studyVisible || !frame.clientWidth || !frame.clientHeight) return;
++    const factor = navigationCamera.layout(foliageEnabled ? 64 : 0);
+     canvas.style.width = `${canvas.width * factor}px`;
+     canvas.style.height = `${canvas.height * factor}px`;
+     canvas.dataset.magnification = String(factor);
+@@ -631,13 +676,14 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     const projected = projectLandVertex({ ...point, z: ascentHeightAt(ascent, point)! }, projection, camera());
+     const factor = Number(canvas.dataset.magnification);
+     const canvasBounds = canvas.getBoundingClientRect(), frameBounds = frame.getBoundingClientRect();
+-    frame.scrollLeft += canvasBounds.left + (projected.x + viewportOrigin.x) * factor - frameBounds.left - frame.clientWidth / 2;
+-    frame.scrollTop += canvasBounds.top + (projected.y + viewportOrigin.y) * factor - frameBounds.top - frame.clientHeight / 2;
++    navigationCamera.pan(frameBounds.left + frame.clientWidth / 2 - canvasBounds.left - (projected.x + viewportOrigin.x) * factor,
++      frameBounds.top + frame.clientHeight / 2 - canvasBounds.top - (projected.y + viewportOrigin.y) * factor);
+     canvas.dataset.focusAscent = String(ascent.id);
+     if (orbit && !orbitCanvas.hidden) layout();
+     else updateOceanBackdrop();
+   }
+   function render(): void {
++    if (!studyVisible) { needsRender = true; return; }
+     if (turning) finishTurn();
+     cancelAnimationFrame(sunRender);
+     sunRender = 0;
+@@ -665,9 +711,19 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       environment.setClouds(cloudsVisible());
+       environment.setCloudReflections(cloudReflectionsEnabled);
+       environment.setCloudTime(cloudSeconds);
++      environment.setTreatment(routePath === '/style' && treatmentVisible() ? treatmentControl?.current() : undefined);
+       sunChanged = false;
+       waterChanged = false;
+       waterSettings = environment.waterSettings;
++      if (styleFoliage && sceneEnvironment !== environment) {
++        sceneLayer?.destroy();
++        sceneEnvironment = environment;
++        sceneLayer = createSceneLayer!(island, environment);
++      }
++      if (styleFoliage) {
++        sceneLayer?.prepare?.(diagnostics);
++        environment.setGroundVisibility(foliageEnabled && projection !== 'plan' ? sceneLayer?.groundVisibility : undefined);
++      }
+       canvas.width = viewport.width;
+       canvas.height = viewport.height;
+       if (projection !== 'plan') ensureOrbit();
+@@ -845,7 +901,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     canvas.dataset.elevationHeights = heights.join(',');
+     canvas.dataset.maximumHeight = String(heights.at(-1));
+     heightReadout.textContent = `Terraces: ${heights.join(' / ')} world units.`;
+-    caption.textContent = `Seed ${seed} · ${world.width * world.tileSize} × ${world.height * world.tileSize} world units`;
++    hud.setSeed(seed);
+     const land = world.cells.reduce((sum, value) => sum + value, 0);
+     const raised = world.elevations!.reduce((sum, value) => sum + Number(value > 0), 0);
+     statistics.textContent = `${land.toLocaleString()} land cells · ${Math.round(raised / land * 100)}% highlands · ${island.ascents.length} ${island.ascents.length === 1 ? 'gully' : 'gullies'} · ${world.ramps!.length} candidate elevation ${world.ramps!.length === 1 ? 'site' : 'sites'} · ${coves} coves · ${beaches} beaches.`;
+@@ -861,9 +917,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     waterMotion.textContent = !waterHasMotion() ? 'Water motion off' : animated ? 'Pause water' : 'Animate water';
+     waterMotion.disabled = !waterHasMotion() || !layers.water.visible || appearance === 'blockout' || projection === 'plan';
+     const layersParam = serializeLayersParameter(diagnostics.layers);
+-    const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${mainRoadEnabled ? '&mainRoad=1' : ''}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
++    const roadParameter = (mainRoadEnabled || routePath === '/style' ? `&mainRoad=${Number(mainRoadEnabled)}` : '')
++      + (styleFoliage ? `&foliage=${Number(foliageEnabled)}` : '');
++    const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${roadParameter}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
+     study.href = `#/island?version=v2&study=landform&source=reference&seed=${seed}&${diagnosticParams}&${waterParameters(waterSettings)}`;
+-    history.replaceState(null, '', `#/island?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&clouds=${Number(cloudsEnabled)}&cloudMotion=${cloudsAnimated ? 'animated' : 'still'}&cloudReflections=${Number(cloudReflectionsEnabled)}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
++    const styleParameter = routePath === '/style'
++      ? `&style=${treatmentControl?.current()?.id ?? 'baseline'}&${treatmentControl?.parameters?.() ?? ''}` : '';
++    persistView(`#${routePath}?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&clouds=${Number(cloudsEnabled)}&cloudMotion=${cloudsAnimated ? 'animated' : 'still'}&cloudReflections=${Number(cloudReflectionsEnabled)}${styleParameter}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
+     layout();
+     if (focusedAscent !== undefined) {
+       const ascent = island.ascents.find(ascent => ascent.id === focusedAscent);
+@@ -882,6 +942,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   function generate(next: number): void {
+     finishTurn();
+     const updated = generateIslandLandform(next, { conditionEdges });
++    generationCount++;
+     island = updated;
+     orbitCenter = islandOrbitCenter(island.triangles);
+     environment = undefined;
+@@ -890,14 +951,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     seed = next;
+     focusedAscent = undefined;
+     delete canvas.dataset.focusAscent;
+-    seedInput.value = String(seed);
+     ascentList.replaceChildren();
+     for (const ascent of island.ascents) {
+       const proportions = `${(maximumGrade(ascent) * 100).toFixed(1)}% maximum slope, ${switchbacks(ascent)} return traverses`;
+       const readout = el('p', 'p-muted', `Open-flank ascent: ${ascent.upperHeight - ascent.lowerHeight} rise, ${ascent.length.toFixed(1)} run, ${ascent.topWidth.toFixed(1)} top / ${ascent.bottomWidth.toFixed(1)} bottom width, ${proportions}.`);
+       const focus = button(`Focus ascent ${ascent.id + 1}`, () => {
+         focusedAscent = ascent.id;
+-        zoom = Math.max(3, Number(canvas.dataset.magnification));
++        navigationCamera.set({ ...navigationCamera.get(), zoom: 3 });
+         layout();
+         centerAscent(ascent);
+         frame.focus({ preventScroll: true });
+@@ -911,21 +971,17 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     }
+     render();
+   }
+-  const generateButton = button('Generate', () => generate((seed + 1) % 1000000));
+-  generateButton.classList.add('p-primary');
+-  generateButton.dataset.action = 'generate-world';
+-  shell.primary.append(generateButton);
+-  const useSeed = button('Use seed', () => {
+-    if (!seedInput.reportValidity() || !/^\d{1,6}$/.test(seedInput.value)) throw new Error('Enter a whole island seed from 0 to 999999.');
+-    generate(Number(seedInput.value));
+-  });
+-  generationStack.append(seedLabel, useSeed, heightReadout);
++  generationStack.append(heightReadout);
+   generation.append(generationStack);
+-  seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') useSeed.click(); }, { signal });
+-  for (const [value, label] of [['oblique', 'Elevated oblique'], ['current', 'Current axes'], ['plan', 'Elevation plan']] as const) {
+-    const control = button(label, () => { finishTurn(); projection = value; render(); });
+-    projectionButtons.set(value, control);
+-    projectionStack.append(control);
++  if (routePath !== '/style' && studyOptions.navigation) {
++    for (const [value, label, icon] of [
++      ['oblique', 'Elevated oblique', 'oblique'], ['current', 'Current axes', 'single'], ['plan', 'Elevation plan', 'plan'],
++    ] as const) {
++      const control = viewIconButton(label, icon, guarded(() => { finishTurn(); projection = value; render(); }), signal);
++      projectionButtons.set(value, control);
++      projectionStack.append(control);
++    }
++    studyOptions.navigation.append(projectionStack);
+   }
+   const notes = section('Terrain');
+   notes.append(original, statistics, details,
+@@ -946,7 +1002,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     params.set('water', animated ? 'animated' : 'still');
+     sunParameters(sunSettings).forEach((value, key) => params.set(key, value));
+     waterParameters(waterSettings).forEach((value, key) => params.set(key, value));
+-    history.replaceState(null, '', `#/island?${params}`);
++    persistView(`#${routePath}?${params}`);
+     scheduleWater();
+   });
+   const appearanceStack = el('div', 'p-world-stack');
+@@ -969,6 +1025,21 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   roadReadout.setAttribute('aria-label', 'Main road status');
+   roadReadout.setAttribute('aria-live', 'polite');
+   roadControls.append(roadLabel, roadReadout);
++  if (styleFoliage) {
++    const controls = section('Island foliage');
++    const label = el('label', 'landform-checkbox');
++    const toggle = el('input');
++    toggle.type = 'checkbox';
++    toggle.checked = foliageEnabled;
++    toggle.addEventListener('change', () => {
++      foliageEnabled = toggle.checked;
++      render();
++    }, { signal });
++    label.append(toggle, document.createTextNode('Trees and bushes'));
++    controls.append(label, el('p', 'p-muted',
++      'Seeded bush thickets, tree groves and mixed pockets using the existing artwork. Tree cast shadows follow Sun and shadows. Off restores the terrain baseline.'));
++    if (routePath !== '/style') shell.toolsContent.append(controls);
++  }
+   const cloudControls = section('Cloud shadows');
+   const cloudStack = el('div', 'p-world-stack');
+   const cloudLabel = el('label', 'landform-checkbox');
+@@ -994,7 +1065,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     cloudMotion.textContent = cloudsAnimated ? 'Pause cloud shadows' : 'Animate cloud shadows';
+     const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+     params.set('cloudMotion', cloudsAnimated ? 'animated' : 'still');
+-    history.replaceState(null, '', `#/island?${params}`);
++    persistView(`#${routePath}?${params}`);
+     scheduleWater();
+   });
+   cloudStack.append(cloudLabel, reflectionLabel, cloudMotion, el('p', 'landform-help',
+@@ -1165,28 +1236,32 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+   }
+   layerStack.append(resetLayers, el('p', 'landform-help', 'Disconnected mesh layers can be hidden, soloed or inspected independently across seeds without regenerating geometry.'));
+   layerControls.append(layerStack);
+-  shell.toolsContent.append(generation, roadControls, layerControls, appearanceControls, cloudControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
+-  const toolbar = el('div', 'toolbar');
+-  toolbar.setAttribute('role', 'group');
+-  toolbar.setAttribute('aria-label', 'Island zoom');
+-  function changeZoom(direction: number): void {
+-    const current = zoom || Number(canvas.dataset.magnification ?? 1);
+-    zoom = Math.max(0.5, Math.min(8, direction > 0 ? Math.ceil(current + 0.5) : current - 0.5));
+-    layout();
+-  }
+-  const minus = button('-', () => changeZoom(-1));
+-  minus.setAttribute('aria-label', 'Zoom out');
+-  const plus = button('+', () => changeZoom(1));
+-  plus.setAttribute('aria-label', 'Zoom in');
+-  toolbar.append(minus, plus, button('Fit', () => {
+-    focusedAscent = undefined;
+-    delete canvas.dataset.focusAscent;
+-    zoom = 0;
+-    layout();
+-  }));
+-  shell.sessionControls.append(toolbar);
+-  if (signal.aborted) return { destroy() {} };
++  if (routePath !== '/style') shell.toolsContent.append(generation, roadControls, layerControls, appearanceControls, cloudControls, waterControls, sunControls, diagnosticControls, ascentControls, notes);
++  if (signal.aborted) throw new DOMException('Study closed', 'AbortError');
++  studyOptions.dockCamera?.(hud.controls, hud.camera);
+   generate(seed);
++  if (routePath === '/style') treatmentControl?.connectFinish?.(() => {
++    if (!studyVisible) { needsRender = true; return true; }
++    if (!orbit || orbitCanvas.hidden || graphicsUnavailable || !treatmentVisible()) return false;
++    try { paintGPU(); return true; }
++    catch (cause) { orbitUnavailable(cause); return false; }
++  });
++  if (routePath === '/style') treatmentControl?.connect(() => {
++    if (!studyVisible) { needsRender = true; return; }
++    if (!treatmentVisible() || environment?.treatment === treatmentControl.current()) return;
++    const left = frame.scrollLeft, top = frame.scrollTop;
++    // A color comparison must not finish an in-flight turn or advance either clock.
++    if (turning) {
++      environment?.setTreatment(treatmentControl.current());
++      ensureOrbit();
++      layout();
++      return;
++    }
++    render();
++    frame.scrollLeft = left;
++    frame.scrollTop = top;
++    layout();
++  });
+   const observer = new ResizeObserver(layout);
+   observer.observe(shell.stage);
+   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+@@ -1195,7 +1270,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       finishTurn();
+       const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+       params.set('view',String(view));
+-      history.replaceState(null,'',`#/island?${params}`);
++      persistView(`#${routePath}?${params}`);
+     } else if (!document.hidden) {
+       try { layout(); } catch (cause) { shell.showError(cause); }
+     }
+@@ -1220,8 +1295,39 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+     cancelAnimationFrame(waterRender);
+     cancelAnimationFrame(turnAnimation);
+     orbit?.destroy();
++    sceneLayer?.destroy();
+   }, { once: true });
+   return {
++    generateStudyIsland: generate,
++    studyCamera: () => ({ ...navigationCamera.get(), view }),
++    restoreStudyCamera(next) {
++      finishTurn();
++      navigationCamera.set(next);
++      view = next.view; yaw = view * QUARTER_TURN;
++      updateViewControls(); layout();
++    },
++    setStudyVisible(visible) {
++      studyVisible = visible;
++      if (!visible) { clearTimeout(animation); finishTurn(); }
++      else { if (needsRender) { needsRender = false; render(); } else layout(); scheduleWater(); }
++    },
++    applySharedParameters(next) {
++      const road = next.get('mainRoad') === '1';
++      if (road !== mainRoadEnabled) environment = undefined;
++      mainRoadEnabled = road;
++      projection = (next.get('projection') ?? projection) as LandProjection;
++      appearance = (next.get('appearance') ?? appearance) as typeof appearance;
++      sunSettings = sunSettingsFromParameters(next); sunChanged = true;
++      waterSettings = waterSettingsFromParameters(next); waterChanged = true;
++      diagnostics.layers = layersFromParameters(next);
++      for (const key of ['checker', 'wireframe', 'regions', 'groundMask'] as const) diagnostics[key] = diagnosticSetting(next, key);
++      animated = next.get('water') === 'animated';
++      cloudsEnabled = next.get('clouds') === '1';
++      cloudsAnimated = next.get('cloudMotion') === 'animated';
++      cloudReflectionsEnabled = next.get('cloudReflections') === '1';
++      if (styleFoliage) foliageEnabled = next.get('foliage') !== '0';
++      render();
++    },
+     destroy() {
+       observer.disconnect();
+       clearTimeout(animation);
+@@ -1229,15 +1335,20 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
+       cancelAnimationFrame(waterRender);
+       cancelAnimationFrame(turnAnimation);
+       orbit?.destroy();
++      sceneLayer?.destroy();
+       shell.stage.style.removeProperty('background-color');
+     },
+     snapshot: () => ({
+-      seed, projection, view, appearance, animated, cloudsEnabled, cloudsAnimated, cloudSeconds, cloudReflectionsEnabled,
++      ...(styleFoliage ? { foliage: { enabled: foliageEnabled, ...sceneLayer?.snapshot() } } : {}),
++      seed, projection, view, camera: navigationCamera.get(), generationCount, visible: studyVisible,
++      appearance, animated, cloudsEnabled, cloudsAnimated, cloudSeconds, cloudReflectionsEnabled,
+       sun: { ...sunSettings }, waterSettings: validateWaterSettings(waterSettings),
+       mainRoad: mainRoadEnabled && environment?.surface.mainRoad ? {
+         status: environment.surface.mainRoad.status, width: environment.surface.mainRoad.width,
+         length: environment.surface.mainRoad.length, routes: environment.surface.mainRoad.routes,
+         commons: environment.surface.mainRoad.commons, uplandRoutes: environment.surface.mainRoad.uplandRoutes,
++        ascentRoad: environment.surface.mainRoad.ascentRoad,
++        uplandIssue: environment.surface.mainRoad.uplandIssue,
+         beaches: environment.surface.mainRoad.beaches, unconnected: environment.surface.mainRoad.unconnected,
+         skippedBeaches: environment.surface.mainRoad.skippedBeaches,
+       } : undefined,
+diff --git a/src/world-family/render/island-ascent-road.ts b/src/world-family/render/island-ascent-road.ts
+new file mode 100644
+index 0000000..a1a8cea
+--- /dev/null
++++ b/src/world-family/render/island-ascent-road.ts
+@@ -0,0 +1,142 @@
++import type { Point } from '../core/contracts';
++import {
++  ascentSectionCoordinates, ascentSectionHeightAt, ascentSectionPosition, type IslandAscent,
++} from '../core/island-ascents';
++import type { LandVertex } from '../core/landform-study';
++import type { LandRaster } from './landform-study';
++import { crossesItself, fitRoadBends } from './island-road-layout';
++import { planIslandRoadArrival } from './island-road-arrival';
++
++export interface IslandAscentRoad {
++  ascentId: number;
++  status: 'ready' | 'partial' | 'unsupported';
++  message: string;
++  points: readonly LandVertex[];
++  summitEntrance: LandVertex;
++  arrival: LandVertex | undefined;
++  length: number;
++  coverage(x: number, y: number, z: number): number;
++}
++
++export function createIslandAscentRoad(
++  ascent: IslandAscent, approach: Point, width: number, height: number,
++  raster: Pick<LandRaster, 'depth' | 'levels'>, isGrass: (x: number, y: number) => boolean,
++  roadWidth: number,
++  lowerEntrance?: Point,
++): IslandAscentRoad {
++  const first = ascent.sections[0], last = ascent.sections.at(-1)!;
++  const summit = ascentSectionPosition(ascent, first, first.from);
++  const summitEntrance = { ...summit, z: ascent.upperHeight };
++  const direction = first.axis?.direction ?? ascent.direction;
++  const radius = roadWidth / 2;
++  const floorWidth = Math.min(...ascent.sections.flatMap(section => [section.fromWidth, section.toWidth]));
++  const shoulder = floorWidth < roadWidth * 3 ? 0.25 : 0.5;
++  const indexAt = (point: Point) => point.x < 0 || point.y < 0 || point.x >= width || point.y >= height
++    ? -1 : Math.floor(point.y) * width + Math.floor(point.x);
++  function heightAt(point: Point): number | undefined {
++    const index = indexAt(point);
++    if (index < 0 || !Number.isFinite(raster.depth[index])) return undefined;
++    for (const section of ascent.sections) {
++      const local = ascentSectionCoordinates(ascent, section, point);
++      if (local.x < section.from - 1e-7 || local.x > section.to + 1e-7) continue;
++      const t = (local.x - section.from) / (section.to - section.from);
++      const half = (section.fromWidth + (section.toWidth - section.fromWidth) * t) / 2;
++      if (Math.abs(local.y) > half + 1e-7) continue;
++      const z = ascentSectionHeightAt(ascent, section, point);
++      // The visible mesh, not a buried section or a gully bank, owns the surface.
++      if (Math.abs(raster.depth[index] - z) <= 0.4) return z;
++    }
++    if (!isGrass(point.x, point.y)) return undefined;
++    for (const [level, z] of [[ascent.upperLevel, ascent.upperHeight], [ascent.lowerLevel, ascent.lowerHeight]]) {
++      if (raster.levels[index] === level && Math.abs(raster.depth[index] - z) < 1e-7) return z;
++    }
++    return undefined;
++  }
++  function footprintFits(point: Point): boolean {
++    const z = heightAt(point);
++    if (z === undefined) return false;
++    const margin = radius + shoulder;
++    for (let y = -margin; y <= margin; y += 0.5) for (let x = -margin; x <= margin; x += 0.5) {
++      if (Math.hypot(x, y) > margin) continue;
++      const next = heightAt({ x: point.x + x, y: point.y + y });
++      if (next === undefined || Math.abs(next - z) > margin / 3 + 0.4) return false;
++    }
++    return true;
++  }
++  function segmentFits(a: Point, b: Point): boolean {
++    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
++    for (let step = 0; step <= steps; step++) {
++      if (!footprintFits({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps })) return false;
++    }
++    return true;
++  }
++  const downhill: Point[] = [summit];
++  for (const section of ascent.sections) {
++    if (section.role === 'pocket') {
++      const along = section === last && lowerEntrance
++        ? ascentSectionCoordinates(ascent, section, lowerEntrance).x : (section.from + section.to) / 2;
++      downhill.push(ascentSectionPosition(ascent, section, along));
++    } else {
++      downhill.push(ascentSectionPosition(ascent, section, section.from),
++        ascentSectionPosition(ascent, section, section.to));
++    }
++  }
++  downhill.push(lowerEntrance ?? ascentSectionPosition(ascent, last, last.to), approach);
++  const raw = downhill.reverse();
++  const arrivalPath = planIslandRoadArrival(summit, { x: -direction.x, y: -direction.y },
++    ascent.upperLevel, ascent.upperHeight, width, height, raster, isGrass, roadWidth);
++  const arrival = arrivalPath ? { ...arrivalPath.at(-1)!, z: ascent.upperHeight } : undefined;
++  const climb = fitRoadBends(raw, roadWidth, segmentFits);
++  const shaped = climb ? [...climb, ...(arrivalPath?.slice(1) ?? [])] : [];
++  const sharp = shaped.slice(1, -1).some((b, i) => {
++    const a = shaped[i], c = shaped[i + 2];
++    return ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y))
++      / (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y)) <= 0.5;
++  });
++  const supported = Boolean(climb) && !sharp && !crossesItself(shaped)
++    && shaped.slice(1).every((point, i) => segmentFits(shaped[i], point));
++  const points: LandVertex[] = [];
++  if (supported) {
++    points.push({ ...shaped[0], z: ascent.lowerHeight });
++    for (let i = 1; i < shaped.length; i++) {
++      const a = shaped[i - 1], b = shaped[i];
++      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
++      for (let step = 1; step <= steps; step++) {
++        const point = { x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps };
++        const z = heightAt(point);
++        if (z === undefined) throw new Error('A fitted gully road lost its supporting surface.');
++        points.push({ ...point, z });
++      }
++    }
++  }
++  const mask = new Uint8Array(width * height);
++  for (let i = 1; i < points.length; i++) {
++    const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y, squared = dx * dx + dy * dy;
++    for (let y = Math.max(0, Math.floor(Math.min(a.y, b.y) - radius)); y <= Math.min(height - 1, Math.ceil(Math.max(a.y, b.y) + radius)); y++) {
++      for (let x = Math.max(0, Math.floor(Math.min(a.x, b.x) - radius)); x <= Math.min(width - 1, Math.ceil(Math.max(a.x, b.x) + radius)); x++) {
++        const t = squared ? Math.max(0, Math.min(1, ((x + 0.5 - a.x) * dx + (y + 0.5 - a.y) * dy) / squared)) : 0;
++        const distance = Math.hypot(x + 0.5 - a.x - dx * t, y + 0.5 - a.y - dy * t);
++        if (distance >= radius || heightAt({ x: x + 0.5, y: y + 0.5 }) === undefined) continue;
++        const index = y * width + x;
++        mask[index] = Math.max(mask[index], Math.round(Math.min(1, (radius - distance) / 0.75) * 255));
++      }
++    }
++  }
++  return {
++    ascentId: ascent.id,
++    status: !supported ? 'unsupported' : arrival ? 'ready' : 'partial',
++    message: !supported ? 'The gully road could not fit with full-width clearance and broad turns; terrain is unchanged.'
++      : arrival ? 'The shared road climbs the gully to a short upland arrival. Castle placement remains open.'
++        : 'The road reaches the gully summit, but no open upland arrival fits clear of the surrounding tiers. Castle placement remains open.',
++    points, summitEntrance, arrival: supported ? arrival : undefined,
++    length: points.slice(1).reduce((sum, point, i) =>
++      sum + Math.hypot(point.x - points[i].x, point.y - points[i].y, point.z - points[i].z), 0),
++    coverage(x, y, z) {
++      if (![x, y, z].every(Number.isFinite)) throw new RangeError('Gully-road coordinates must be finite.');
++      const index = indexAt({ x, y });
++      if (index < 0 || !mask[index]) return 0;
++      const surfaceHeight = heightAt({ x, y });
++      return surfaceHeight !== undefined && Math.abs(surfaceHeight - z) < 1e-6 ? mask[index] / 255 : 0;
++    },
++  };
++}
+diff --git a/src/world-family/render/island-environment.ts b/src/world-family/render/island-environment.ts
+index 273d045..ddbf04e 100644
+--- a/src/world-family/render/island-environment.ts
++++ b/src/world-family/render/island-environment.ts
+@@ -25,6 +25,7 @@ import { createIslandShoreMesh, shoreMeshSample, shoreMeshTriangles, type Island
+ import { cloudTransmission } from './island-cloud-shadows';
+ import { cloudLitChannel } from './island-cloud-lighting';
+ import type { CloudReflectionField } from './island-cloud-reflections';
++import type { IslandTreatment } from './island-treatment';
+ 
+ export { ISLAND_SEA } from './island-shore-water';
+ export { createCoastField } from './island-shore-field';
+@@ -104,7 +105,10 @@ export function createIslandEnvironment(
+   const cloudReflection: CloudReflectionField = {
+     seed: world.seed, seconds: () => cloudSeconds, enabled: () => cloudsEnabled && cloudReflectionsEnabled,
+   };
+-  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
++  let groundVisibility: ((point: LandVertex) => number) | undefined;
++  let treatment: IslandTreatment | undefined;
++  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled,
++    point => groundVisibility?.(point) ?? 1, () => treatment);
+   const unlitOcean = createIslandOcean(world.seed);
+   let waterDepth: IslandWaterDepth | undefined;
+   let depthLand = island.triangles, depthBed = island.beach.underwaterTriangles;
+@@ -150,6 +154,11 @@ export function createIslandEnvironment(
+     shadowSeabed = island.beach.underwaterTriangles;
+   }
+   return {
++    get treatment() { return treatment; },
++    setTreatment(next: IslandTreatment | undefined): void {
++      if (next === treatment) return;
++      treatment = next;
++    },
+     get surface() { return surface; },
+     get shore() { return shore; },
+     get shoreMesh() { return beachMesh(); },
+@@ -161,6 +170,12 @@ export function createIslandEnvironment(
+       waterSettings = freezeWaterSettings(settings);
+     },
+     get sun() { return sun; },
++    setGroundVisibility(visibility: ((point: LandVertex) => number) | undefined): void {
++      if (visibility === groundVisibility) return;
++      groundVisibility = visibility;
++      // Invalidate the terrain atlas without rebuilding unchanged terrain shadow geometry.
++      sun = { ...sun };
++    },
+     get cloudsEnabled() { return cloudsEnabled; },
+     get cloudSeconds() { return cloudSeconds; },
+     get cloudReflectionsEnabled() { return cloudReflectionsEnabled; },
+@@ -201,9 +216,9 @@ export function createIslandEnvironment(
+         && !inspect;
+       const shadeTriangle = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
+         const base = colors.levels[triangle.level];
+-        const weight = triangle.level === 0 && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
+-          ? surface.mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
+-        const road = surface.roadColor(point.x, point.y);
++        const weight = triangle.plane === 'top' && !triangle.submerged
++          ? surface.mainRoad?.coverage(point.x, point.y, point.z) ?? 0 : 0;
++        const road = surface.roadColor(point.x, point.y, point.z);
+         return [
+           base[0] + (road[0] - base[0]) * weight,
+           base[1] + (road[1] - base[1]) * weight,
+@@ -403,8 +418,9 @@ export function createIslandEnvironment(
+             ? surfaceResponse(composite, points[i * 2], points[i * 2 + 1], seconds, t, oceanFrame.visibility[i] / 255,
+               1, normal, cloudActive ? cloudAt(points[i * 2], points[i * 2 + 1]) : 1)
+             : composite;
+-          const result = foam > 0 ? compositeWaterFoam(water, foam,
++          const rawResult = foam > 0 ? compositeWaterFoam(water, foam,
+             wState.lighting ? oceanFrame.shade(i, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;
++          const result = treatment ? treatment.water(rawResult, points[i * 2], points[i * 2 + 1]) : rawResult;
+           const coverage = dry ? wash : 1;
+           for (let channel = 0; channel < 3; channel++) {
+             const sand = original[offset + channel] * (1 - (dry ? wetness * 0.18 : 0));
+@@ -505,8 +521,9 @@ export function createIslandEnvironment(
+               ? surfaceResponse(composite, point.x, point.y, seconds, transmission, waveOcean.visibility[cursor] / 255, 1, normal,
+                 cloudActive ? cloudAt(point.x, point.y, point.z) : 1, point.z)
+               : composite;
+-            const color = foam > 0 ? compositeWaterFoam(water, foam,
++            const rawColor = foam > 0 ? compositeWaterFoam(water, foam,
+               wState.lighting ? waveOcean.shade(cursor, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;
++            const color = treatment ? treatment.water(rawColor, point.x, point.y) : rawColor;
+             for (let channel = 0; channel < 3; channel++) {
+               raster.pixels[pixel + channel] = Math.round(raster.pixels[pixel + channel] * (1 - opacity) + color[channel] * opacity);
+             }
+diff --git a/src/world-family/render/island-main-road.ts b/src/world-family/render/island-main-road.ts
+index d971c85..f506373 100644
+--- a/src/world-family/render/island-main-road.ts
++++ b/src/world-family/render/island-main-road.ts
+@@ -1,6 +1,6 @@
+ import EasyStar from 'easystarjs';
+ import type { Point, World } from '../core/contracts';
+-import { ascentHeightAt, ascentSectionPosition, type IslandAscent } from '../core/island-ascents';
++import { ascentHeightAt, ascentSectionCoordinates, ascentSectionPosition, type IslandAscent } from '../core/island-ascents';
+ import type { LandTriangle } from '../core/landform-study';
+ import { createGroundBeachClearance } from './island-ground-mask';
+ import type { IslandShoreField } from './island-shore-field';
+@@ -8,6 +8,7 @@ import { crossesItself, joinRoad, roadLength, roundRoadCorners } from './island-
+ import { beachRoadNormal, beachRoadSand, createBeachRoadMouth, visitBeachRoadMouth, type BeachRoadMouth } from './island-road-beach';
+ import { roundBeachRoadJunctions } from './island-road-junction';
+ import { rasterLandform, type LandPalette } from './landform-study';
++import { createIslandAscentRoad, type IslandAscentRoad } from './island-ascent-road';
+ 
+ export const MAIN_ROAD_WIDTH = 4;
+ export const MAIN_ROAD_MIN_BEACH_AREA = 512;
+@@ -39,13 +40,15 @@ export interface IslandMainRoad {
+   message: string;
+   routes: readonly IslandBeachRoad[];
+   uplandRoutes: readonly IslandUplandRoad[];
++  ascentRoad: IslandAscentRoad | undefined;
++  uplandIssue: string | undefined;
+   commons: IslandRoadCommons | undefined;
+   beaches: number;
+   skippedBeaches: number;
+   unconnected: readonly { beachId: number; reason: string }[];
+   width: number;
+   length: number;
+-  coverage(x: number, y: number): number;
++  coverage(x: number, y: number, z?: number): number;
+   sandCoverage(x: number, y: number): number;
+ }
+ 
+@@ -80,10 +83,20 @@ export function createIslandMainRoad(
+   const raster = rasterLandform('plan', palette, [], {
+     triangles, viewport: { width, height, origin: { x: 0, y: 0 } },
+   });
++  const landings = ascents.flatMap(ascent => {
++    const section = ascent.sections.at(-1);
++    return ascent.lowerLevel === 0 && section?.role === 'pocket'
++      && Math.abs(section.fromHeight) < 1e-7 && Math.abs(section.toHeight) < 1e-7 ? [{ ascent, section }] : [];
++  });
++  const landing = Uint8Array.from(raster.depth, (z, i) => Number(Math.abs(z) < 1e-7 && landings.some(({ ascent, section }) => {
++    const local = ascentSectionCoordinates(ascent, section, { x: i % width + 0.5, y: Math.floor(i / width) + 0.5 });
++    const t = (local.x - section.from) / (section.to - section.from);
++    return t >= 0 && t <= 1 && Math.abs(local.y) <= (section.fromWidth + (section.toWidth - section.fromWidth) * t) / 2;
++  })));
+   const blocked = Uint8Array.from(raster.depth, (z, i) => Number(
+-    Math.abs(z) > 1e-7 || raster.levels[i] !== 0 || raster.beach?.[i] === 1
++    Math.abs(z) > 1e-7 || (raster.levels[i] !== 0 && !landing[i]) || raster.beach?.[i] === 1
+       || !isGrass(i % width + 0.5, Math.floor(i / width) + 0.5)
+-      || ascents.some(ascent => ascentHeightAt(ascent, { x: i % width + 0.5, y: Math.floor(i / width) + 0.5 }) !== undefined),
++      || (!landing[i] && ascents.some(ascent => ascentHeightAt(ascent, { x: i % width + 0.5, y: Math.floor(i / width) + 0.5 }) !== undefined)),
+   ));
+   const beachLabels = new Int32Array(width * height).fill(-1);
+   const beaches: { id: number; center: Point }[] = [];
+@@ -169,7 +182,8 @@ export function createIslandMainRoad(
+   const entrances = ascents.flatMap(ascent => {
+     const last = ascent.sections.at(-1);
+     if (ascent.lowerLevel !== 0 || !last || Math.abs(last.toHeight) > 1e-7) return [];
+-    const entrance = ascentSectionPosition(ascent, last, last.to);
++    const entrance = ascentSectionPosition(ascent, last,
++      landings.some(candidate => candidate.ascent === ascent) ? last.from : last.to);
+     const direction = last.axis?.direction ?? ascent.direction;
+     // Approach the downhill mouth head-on, not the nearest side of its bounding box.
+     for (let offset = RADIUS + 0.5; offset <= RADIUS + GRID * 3; offset += 0.5) {
+@@ -183,9 +197,30 @@ export function createIslandMainRoad(
+         const d = distance(pointAt(i), endpoint);
+         if (d < nearest && segmentClear(pointAt(i), endpoint)) { end = i; nearest = d; }
+       }
+-      if (end >= 0) return [{ ascentId: ascent.id, entrance, endpoint, end }];
++      if (end >= 0) return [{ ascentId: ascent.id, entrance, endpoint, end, direction }];
++    }
++    // A flat terminal pocket may open onto grass at its side while its nose meets sand.
++    const flanks: { ascentId: number; entrance: Point; endpoint: Point; end: number; direction: Point }[] = [];
++    if (last.role === 'pocket' && Math.abs(last.fromHeight) < 1e-7) {
++      for (const fraction of [0.5, 0.7, 0.3]) for (const side of [-1, 1]) {
++        const along = last.from + (last.to - last.from) * fraction;
++        const outward = { x: -direction.y * side, y: direction.x * side };
++        const half = (last.fromWidth + (last.toWidth - last.fromWidth) * fraction) / 2;
++        const mouth = ascentSectionPosition(ascent, last, along, half * side);
++        const endpoint = { x: mouth.x + outward.x * (RADIUS + 0.5), y: mouth.y + outward.y * (RADIUS + 0.5) };
++        if (clearance(endpoint) < RADIUS + 0.5) continue;
++        let end = -1, nearest = Infinity;
++        const gx = Math.floor(endpoint.x / GRID), gy = Math.floor(endpoint.y / GRID);
++        for (let y = gy - 2; y <= gy + 2; y++) for (let x = gx - 2; x <= gx + 2; x++) {
++          const index = indexAt(x, y);
++          if (index < 0 || !open[index]) continue;
++          const gap = distance(endpoint, pointAt(index));
++          if (gap < nearest && segmentClear(endpoint, pointAt(index))) { end = index; nearest = gap; }
++        }
++        if (end >= 0) flanks.push({ ascentId: ascent.id, entrance: mouth, endpoint, end, direction: outward });
++      }
+     }
+-    return [];
++    return flanks;
+   });
+   interface BeachGate {
+     start: number; inlandStart: number; endpoint: Point; beachEntrance: Point; outward: Point; score: number;
+@@ -311,7 +346,7 @@ export function createIslandMainRoad(
+         for (let y = Math.floor(center.y - radius); y <= Math.ceil(center.y + radius) && fits; y++) {
+           for (let x = Math.floor(center.x - radius); x <= Math.ceil(center.x + radius); x++) {
+             if (Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) > radius) continue;
+-            if (x < 0 || y < 0 || x >= width || y >= height || blocked[y * width + x]) { fits = false; break; }
++            if (x < 0 || y < 0 || x >= width || y >= height || blocked[y * width + x] || landing[y * width + x]) { fits = false; break; }
+           }
+         }
+         if (!fits) continue;
+@@ -357,7 +392,7 @@ export function createIslandMainRoad(
+       return true;
+     };
+     const approachClear = (a: Point, b: Point) => segmentClear(a, b) && outsideSegment(a, b);
+-    function connect(start: number, endpoint: Point, gate?: BeachGate): RoadPath | undefined {
++    function connect(start: number, endpoint: Point, gate?: BeachGate, lead?: Point): RoadPath | undefined {
+       const angle = Math.atan2(endpoint.y - center.y, endpoint.x - center.x);
+       const shared = sockets.filter(socket => delta(socket.angle, angle) < 0.8);
+       const candidates = shared.length ? shared : [...Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)
+@@ -374,10 +409,12 @@ export function createIslandMainRoad(
+       for (const socket of candidates) {
+         const direct = distance(endpoint, center) <= COMMONS_RADIUS + 8
+           && delta(socket.angle, angle) < 0.5 && segmentClear(endpoint, socket.entrance);
++        if (lead && !direct && !approachClear(endpoint, lead)) continue;
+         const path = direct ? [endpoint] : search(start, socket.end);
+         if (!path) continue;
+-        const raw = distance(endpoint, path[0]) < 1e-7 ? path : [endpoint, ...path];
+-        const points = direct ? raw : gate
++        const raw = direct ? [endpoint] : lead ? [endpoint, lead, ...path.filter(point => distance(point, lead) > 1e-7)]
++          : distance(endpoint, path[0]) < 1e-7 ? path : [endpoint, ...path];
++        const points = direct ? raw : (gate || lead)
+           ? [raw[0], ...simplify(raw.slice(1), approachClear)] : simplify(raw, approachClear);
+         if (!direct) points.push(socket.approach);
+         const before = points.at(-2) ?? endpoint;
+@@ -394,7 +431,7 @@ export function createIslandMainRoad(
+       for (const choice of choices.sort((a, b) => a.score - b.score)) {
+         const { socket } = choice;
+         const joined = joinRoad(choice.points, socket.entrance, branches, MAIN_ROAD_WIDTH, segmentClear, clearance,
+-          approachClear, gate ? MAIN_ROAD_WIDTH * 2 : 0);
++          approachClear, gate || lead ? MAIN_ROAD_WIDTH * 2 : 0);
+         const shared = joined.points.findIndex(point => branches.some(branch =>
+           branch.points.some(existing => distance(existing, point) < 1e-7)));
+         const points = roundRoadCorners(joined.points, MAIN_ROAD_WIDTH, segmentClear,
+@@ -407,10 +444,15 @@ export function createIslandMainRoad(
+         if (gate) {
+           const next = points[1], length = distance(endpoint, next);
+           if (!length || ((endpoint.x - next.x) * gate.outward.x
+-            + (endpoint.y - next.y) * gate.outward.y) / length < 0.9) continue;
++            + (endpoint.y - next.y) * gate.outward.y) / length < Math.SQRT1_2) continue;
+           const mouth = createBeachRoadMouth(endpoint, next, gate.beachEntrance, gate.outward, MAIN_ROAD_WIDTH, drySandAt);
+           if (!mouthFits(mouth)) continue;
+         }
++        if (lead) {
++          const next = points[1], length = distance(endpoint, next) * distance(endpoint, lead);
++          if (!length || ((next.x - endpoint.x) * (lead.x - endpoint.x)
++            + (next.y - endpoint.y) * (lead.y - endpoint.y)) / length < 0.9) continue;
++        }
+         if (joined.commonsEntrance === socket.entrance && !sockets.includes(socket)) sockets.push(socket);
+         const branch = { commonsEntrance: joined.commonsEntrance, points, length: roadLength(points) };
+         branches.push(branch);
+@@ -421,7 +463,30 @@ export function createIslandMainRoad(
+     const targets = entrances.filter(target => components[target.end] === component)
+       .sort((a, b) => distance(a.endpoint, center) - distance(b.endpoint, center));
+     for (const target of targets) {
+-      const path = connect(target.end, target.endpoint);
++      const { direction } = target;
++      let path: RoadPath | undefined;
++      for (const length of [MAIN_ROAD_WIDTH * 2, MAIN_ROAD_WIDTH * 1.5, MAIN_ROAD_WIDTH]) {
++        const lead = { x: target.endpoint.x + direction.x * length, y: target.endpoint.y + direction.y * length };
++        if (!segmentClear(target.endpoint, lead)) continue;
++        if (!outsideSegment(target.endpoint, lead)) {
++          path = connect(target.end, target.endpoint, undefined, lead);
++          if (path) break;
++          continue;
++        }
++        const gx = Math.floor(lead.x / GRID), gy = Math.floor(lead.y / GRID);
++        const starts = [];
++        for (let y = gy - 1; y <= gy + 1; y++) for (let x = gx - 1; x <= gx + 1; x++) {
++          const index = indexAt(x, y);
++          if (index >= 0 && open[index] && components[index] === component
++            && approachClear(lead, pointAt(index))) starts.push(index);
++        }
++        starts.sort((a, b) => distance(lead, pointAt(a)) - distance(lead, pointAt(b)));
++        for (const start of starts) {
++          path = connect(start, target.endpoint, undefined, lead);
++          if (path) break;
++        }
++        if (path) break;
++      }
+       if (!path) continue;
+       uplandRoutes.push({ ...path, ascentId: target.ascentId, slopeEntrance: target.entrance });
+       break;
+@@ -505,19 +570,29 @@ export function createIslandMainRoad(
+       }
+     }
+   }
++  const upland = uplandRoutes[0];
++  const ascent = upland && ascents.find(candidate => candidate.id === upland.ascentId);
++  if (upland && !ascent) throw new Error('The shared upland approach has no supporting gully.');
++  const ascentRoad = ascent ? createIslandAscentRoad(ascent, upland.points[0], width, height,
++    raster, isGrass, MAIN_ROAD_WIDTH, upland.slopeEntrance) : undefined;
++  const uplandIssue = commons && !upland && ascents.some(ascent => ascent.lowerLevel === 0)
++    ? 'The existing gully could not be connected to the commons with full-width clearance.' : undefined;
+   return {
+-    status: !routes.length ? 'unsupported' : unconnected.length ? 'partial' : 'ready',
++    status: !routes.length ? 'unsupported' : unconnected.length || uplandIssue || ascentRoad && ascentRoad.status !== 'ready' ? 'partial' : 'ready',
+     message: (!beaches.length ? 'No coastal sand beaches large enough for a road were found in the visible terrain.'
+       : `${routes.length} of ${beaches.length} eligible beaches connected to the village commons.`
+-        + (commons ? uplandRoutes.length ? ' One shared gully approach stops before the climb.'
+-          : ' A lowland settlement center joins the beach roads without a gully approach.' : ' No settlement center was placed.')
++        + (commons ? ascentRoad ? ` ${ascentRoad.message}`
++          : uplandIssue ? ` ${uplandIssue}` : ' A lowland settlement center joins the beach roads without a gully approach.' : ' No settlement center was placed.')
+         + (unconnected.length ? ` ${unconnected.map(issue => `Beach ${issue.beachId + 1}: ${issue.reason}`).join(' ')}` : ''))
+       + (skippedBeaches ? ` ${skippedBeaches} small shores left without roads.` : ''),
+-    routes, uplandRoutes, commons, beaches: beaches.length, skippedBeaches, unconnected, width: MAIN_ROAD_WIDTH,
+-    length: [...routes, ...uplandRoutes].reduce((sum, route) => sum + route.length, 0),
+-    coverage(x, y) {
++    routes, uplandRoutes, ascentRoad, uplandIssue, commons, beaches: beaches.length, skippedBeaches, unconnected, width: MAIN_ROAD_WIDTH,
++    length: [...routes, ...uplandRoutes].reduce((sum, route) => sum + route.length, ascentRoad?.length ?? 0),
++    coverage(x, y, z) {
+       finite(x, y);
+-      return x < 0 || y < 0 || x >= width || y >= height ? 0 : coverage[Math.floor(y) * width + Math.floor(x)] / 255;
++      if (z !== undefined && !Number.isFinite(z)) throw new RangeError('Main-road coordinates must be finite.');
++      const lowland = (z === undefined || Math.abs(z) < 1e-7) && x >= 0 && y >= 0 && x < width && y < height
++        ? coverage[Math.floor(y) * width + Math.floor(x)] / 255 : 0;
++      return z === undefined ? lowland : Math.max(lowland, ascentRoad?.coverage(x, y, z) ?? 0);
+     },
+     sandCoverage(x, y) {
+       finite(x, y);
+diff --git a/src/world-family/render/island-ocean-backdrop.ts b/src/world-family/render/island-ocean-backdrop.ts
+index e3b0d5f..9ca6397 100644
+--- a/src/world-family/render/island-ocean-backdrop.ts
++++ b/src/world-family/render/island-ocean-backdrop.ts
+@@ -7,6 +7,7 @@ import { WATER_MAX_DEPTH } from './island-water-color';
+ import { projectedWaterColor } from './island-water-projection';
+ import type { WaterSettings } from './island-water-settings';
+ import type { CloudReflectionField } from './island-cloud-reflections';
++import type { IslandTreatment } from './island-treatment';
+ 
+ interface OceanCamera {
+   width: number;
+@@ -25,6 +26,7 @@ interface OceanCamera {
+   lighting?: boolean;
+   cloudAt?: (x: number, y: number) => number;
+   cloudReflection?: CloudReflectionField;
++  treatment?: IslandTreatment;
+ }
+ 
+ export class IslandOceanBackdrop {
+@@ -48,6 +50,7 @@ export class IslandOceanBackdrop {
+   private cloudTime = NaN;
+   private cloudAt?: (x: number, y: number) => number;
+   private cloudReflection?: CloudReflectionField;
++  private treatment?: IslandTreatment;
+ 
+   constructor(private readonly canvas: HTMLCanvasElement) {
+     const context = canvas.getContext('2d');
+@@ -76,6 +79,7 @@ export class IslandOceanBackdrop {
+     const key = `${m}:${scale}:${camera.origin.x}:${camera.origin.y}:${camera.projection}:${camera.camera?.yaw}:${camera.camera?.center.x}:${camera.camera?.center.y}:${Boolean(camera.surfaceSun)}:${Boolean(camera.surfaceHighlights)}:${Boolean(camera.cloudAt)}:${Boolean(camera.cloudReflection?.enabled())}`;
+     if (this.ocean !== ocean || this.key !== key || !this.frame
+       || this.waterSettings !== camera.waterSettings || this.patches !== camera.patches || this.cloudReflection !== camera.cloudReflection
++      || this.treatment !== camera.treatment
+       || this.colorPatches !== (camera.colorPatches !== false) || this.lighting !== (camera.lighting !== false)
+       || startX < this.left || startY < this.top
+       || startX + visibleColumns > this.left + this.width || startY + visibleRows > this.top + this.height) {
+@@ -97,6 +101,7 @@ export class IslandOceanBackdrop {
+       this.points = points;
+       this.response = camera.surfaceSun ? createWaterSurfaceResponse(camera.surfaceSun, camera.projection, camera.camera, camera.cloudReflection) : undefined;
+       this.cloudReflection = camera.cloudReflection;
++      this.treatment = camera.treatment;
+       this.highlights = Boolean(camera.surfaceHighlights);
+       this.waterSettings = camera.waterSettings;
+       this.patches = camera.patches;
+@@ -137,7 +142,7 @@ export class IslandOceanBackdrop {
+         const lit = this.lighting ? this.frame.shade(i, body) : body;
+         const color = this.response ? this.response(lit, x, y, seconds, 0, this.frame.visibility[i] / 255,
+           1, undefined, this.cloudAt?.(x, y) ?? 1) : lit;
+-        this.image.data.set(color, offset);
++        this.image.data.set(this.treatment ? this.treatment.water(color, x, y) : color, offset);
+       }
+     }
+     this.context.putImageData(this.image, 0, 0);
+diff --git a/src/world-family/render/island-orbit-renderer.ts b/src/world-family/render/island-orbit-renderer.ts
+index fdec5a7..f27b1f5 100644
+--- a/src/world-family/render/island-orbit-renderer.ts
++++ b/src/world-family/render/island-orbit-renderer.ts
+@@ -25,6 +25,8 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
+ import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
+ import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
+ import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
++import type { IslandSceneLayer } from './island-scene-layer';
++import type { IslandTreatment } from './island-treatment';
+ 
+ export interface IslandOrbitRenderer {
+   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
+@@ -34,6 +36,14 @@ export interface IslandOrbitRenderer {
+   destroy(): void;
+ }
+ 
++/** Optional route-owned GPU finish, compiled once and bound on each draw. */
++export interface IslandGPUFinish {
++  readonly fragment: string;
++  readonly uniforms: readonly string[];
++  active(): boolean;
++  bind(gl: WebGLRenderingContext, uniforms: Record<string, WebGLUniformLocation>): void;
++}
++
+ type Environment = ReturnType<typeof createIslandEnvironment>;
+ type GL = WebGLRenderingContext;
+ interface Program {
+@@ -182,8 +192,9 @@ void main() {
+   v_beachGradient=a_beachGradient;
+   gl_Position=projectIslandVertex(v_position);
+ }`;
+-const waterShader = `
++const waterShader = (treatment?: IslandTreatment) => `
+ precision highp float;
++${treatment?.waterGLSL ?? ''}
+ uniform sampler2D u_scene;
+ uniform sampler2D u_depth;
+ uniform sampler2D u_ocean;
+@@ -450,7 +461,7 @@ void main() {
+   // A displaced water surface replaces flat water; wash coverage is only for dry sand.
+   float opacity=(dryWash ? max(wash.x,foam) : 1.0)*smoothstep(0.01,0.12,surfaceHeight-u_waterHeight);
+   if (opacity <= 0.0) discard;
+-  gl_FragColor=vec4(composite,opacity);
++  gl_FragColor=vec4(${treatment ? 'studyWater(composite,p)' : 'composite'},opacity);
+ #else
+   if (u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
+     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
+@@ -460,7 +471,7 @@ void main() {
+   if (dryWash) composite=land.rgb*(1.0-wash.z*0.18);
+   else if (foam > 0.0)
+     composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
+-  gl_FragColor=vec4(composite,1.0);
++  gl_FragColor=vec4(${treatment ? '(dryWash ? composite : studyWater(composite,p))' : 'composite'},1.0);
+ #endif
+ }`;
+ 
+@@ -526,7 +537,8 @@ function faceFor(triangle: LandTriangle, resolution: number): Face | undefined {
+ }
+ 
+ /** A dedicated canvas is required: WebGL and the CPU renderer cannot share a context. */
+-export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment): IslandOrbitRenderer | undefined {
++export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment,
++  sceneLayer?: () => IslandSceneLayer | undefined, finish?: IslandGPUFinish): IslandOrbitRenderer | undefined {
+   let gl: GL | null;
+   try {
+     gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
+@@ -596,19 +608,34 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
+         'u_ambient','u_clouds','u_cloudSeconds','u_cloudSeed','u_sunDirection',
+         ...(derivatives ? ['u_texel','u_minification'] : [])]);
+     programs.push(geometry);
+-    const water = program(context, screenVertexShader, waterShader, ['a_position'],
+-      ['u_scene','u_depth','u_ocean','u_coast','u_detail','u_light','u_size','u_origin','u_center','u_rotation',
+-        'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
+-        'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
+-        'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
+-        'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
+-        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
+-    programs.push(water);
+-    const shoreWater = program(context, shoreVertexShader,
+-      (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+waterShader,
+-      ['a_position','a_shore','a_gradient','a_beachGradient'],
+-      Object.keys(water.uniforms).filter(name => name !== 'u_inspect' && name !== 'u_detail'));
+-    programs.push(shoreWater);
++    const finishProgram = finish ? program(context, screenVertexShader, finish.fragment, ['a_position'],
++      ['u_finishSource', ...finish.uniforms]) : undefined;
++    if (finishProgram) programs.push(finishProgram);
++    const finishSource = finish ? texture() : undefined;
++    let finishWidth = 0, finishHeight = 0;
++    function waterPrograms(): [Program, Program] {
++      const treatedWaterShader = waterShader(environment.treatment);
++      const water = program(context, screenVertexShader, treatedWaterShader, ['a_position'],
++        ['u_scene','u_depth','u_ocean','u_coast','u_detail','u_light','u_size','u_origin','u_center','u_rotation',
++          'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
++          'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
++          'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
++          'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
++          'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
++      try {
++        const shoreWater = program(context, shoreVertexShader,
++          (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+treatedWaterShader,
++          ['a_position','a_shore','a_gradient','a_beachGradient'],
++          Object.keys(water.uniforms).filter(name => name !== 'u_inspect' && name !== 'u_detail'));
++        return [water, shoreWater];
++      } catch (error) {
++        context.deleteProgram(water.value);
++        throw error;
++      }
++    }
++    let [water, shoreWater] = waterPrograms();
++    programs.push(water, shoreWater);
++    let bakedTreatment = environment.treatment;
+     const scene = texture(), depth = texture(), ocean = texture(true), coast = texture(true), detail = texture(true), light = texture();
+     const patches = texture(), waves = texture();
+     const bake = environment.oceanBake;
+@@ -850,13 +877,24 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
+         environment.setLayers(diagnostics.layers);
+         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
+         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
+-        if (signature !== bakedSignature || changed) bakeSurface();
++        const treatmentChanged = bakedTreatment !== environment.treatment;
++        if (treatmentChanged) {
++          const next = waterPrograms();
++          for (const old of [water, shoreWater]) {
++            context.deleteProgram(old.value);
++            programs.splice(programs.indexOf(old), 1);
++          }
++          [water, shoreWater] = next;
++          programs.push(...next);
++        }
++        if (signature !== bakedSignature || changed || treatmentChanged) bakeSurface();
+         if (changed) waterPrepared = false;
+         if (projection !== 'plan' && !waterPrepared) {
+           bakeWater();
+           waterPrepared = true;
+         }
+         bakedSignature = signature; bakedSun = environment.sun;
++        bakedTreatment = environment.treatment;
+         bakedTriangles = island.triangles; bakedUnderwater = island.beach.underwaterTriangles;
+       },
+       draw(camera,seconds) {
+@@ -922,6 +960,10 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
+           gl.drawArrays(gl.TRIANGLES,0,batch.count);
+         };
+         batches.forEach(drawBatch);
++        if (sceneLayer) {
++          Object.values(geometry.attributes).forEach(location => gl.disableVertexAttribArray(location));
++          sceneLayer()?.drawGPU(gl, projection, view, camera, range, diagnostics);
++        }
+         gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+         gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+         gl.useProgram(water.value);
+@@ -993,6 +1035,27 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
+           gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+           Object.values(shoreWater.attributes).forEach(location => gl.disableVertexAttribArray(location));
+         }
++        if (finish && finishProgram && finishSource && finish.active() && projection !== 'plan'
++          && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe
++          && !hasActiveMeshInspection(diagnostics.layers)) {
++          gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
++          gl.activeTexture(gl.TEXTURE0);
++          gl.bindTexture(gl.TEXTURE_2D,finishSource);
++          if (finishWidth !== view.width || finishHeight !== view.height) {
++            // The opaque default framebuffer is RGB; WebGL 1 forbids copying it into RGBA.
++            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,view.width,view.height,0,gl.RGB,gl.UNSIGNED_BYTE,null);
++            finishWidth = view.width; finishHeight = view.height;
++          }
++          gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,view.width,view.height);
++          gl.useProgram(finishProgram.value);
++          gl.bindBuffer(gl.ARRAY_BUFFER,quad);
++          const position = finishProgram.attributes.a_position;
++          gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
++          gl.uniform1i(finishProgram.uniforms.u_finishSource,0);
++          finish.bind(gl,finishProgram.uniforms);
++          gl.drawArrays(gl.TRIANGLES,0,6);
++          gl.disableVertexAttribArray(position);
++        }
+       },
+       destroy,
+     };
+diff --git a/src/world-family/render/island-road-arrival.ts b/src/world-family/render/island-road-arrival.ts
+new file mode 100644
+index 0000000..84e4462
+--- /dev/null
++++ b/src/world-family/render/island-road-arrival.ts
+@@ -0,0 +1,65 @@
++import type { Point } from '../core/contracts';
++import type { LandRaster } from './landform-study';
++import { pixelMaskDistances } from './pixel-mask';
++import { fitRoadArrival } from './island-road-layout';
++
++export const UPLAND_ARRIVAL_CLEARANCE_WIDTHS = 2.5;
++
++export function planIslandRoadArrival(
++  summit: Point, outward: Point, upperLevel: number, upperHeight: number,
++  width: number, height: number, raster: Pick<LandRaster, 'depth' | 'levels'>,
++  isGrass: (x: number, y: number) => boolean, roadWidth: number,
++): Point[] | undefined {
++  const blocked = Uint8Array.from(raster.depth, (z, i) => Number(
++    i % width === 0 || i % width === width - 1 || i < width || i >= width * (height - 1)
++    || Math.abs(z - upperHeight) > 1e-7 || raster.levels[i] !== upperLevel
++    || !isGrass(i % width + 0.5, Math.floor(i / width) + 0.5),
++  ));
++  const distances = pixelMaskDistances(width, height, blocked, roadWidth * 6);
++  const indexAt = (point: Point) => point.x < 0 || point.y < 0 || point.x >= width || point.y >= height
++    ? -1 : Math.floor(point.y) * width + Math.floor(point.x);
++  const clearance = (point: Point) => {
++    const index = indexAt(point);
++    return index < 0 ? 0 : distances[index] - 0.75;
++  };
++  const ahead = (point: Point) => (point.x - summit.x) * outward.x + (point.y - summit.y) * outward.y;
++  const margin = roadWidth / 2 + 0.5, arrivalMargin = roadWidth * UPLAND_ARRIVAL_CLEARANCE_WIDTHS;
++  const segmentFits = (a: Point, b: Point) => {
++    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
++    for (let step = 0; step <= steps; step++) {
++      if (clearance({ x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }) < margin) return false;
++    }
++    return true;
++  };
++  const reach = roadWidth * 12;
++  const candidates: { point: Point; score: number }[] = [];
++  for (let y = Math.max(1, Math.floor((summit.y - reach) / 2) * 2 + 1); y < Math.min(height - 1, summit.y + reach); y += 2) {
++    for (let x = Math.max(1, Math.floor((summit.x - reach) / 2) * 2 + 1); x < Math.min(width - 1, summit.x + reach); x += 2) {
++      const point = { x, y }, distance = Math.hypot(x - summit.x, y - summit.y), room = clearance(point);
++      if (distance < roadWidth * 2 || distance > reach || ahead(point) < roadWidth || room < arrivalMargin) continue;
++      candidates.push({ point, score: Math.abs(distance - roadWidth * 5) * 0.4 - Math.min(room, roadWidth * 4) });
++    }
++  }
++  let best: { points: Point[]; score: number } | undefined;
++  for (const candidate of candidates.sort((a, b) => a.score - b.score)) {
++    if (best && candidate.score >= best.score) break;
++    const arrival = candidate.point;
++    let fits = true;
++    for (let y = Math.floor(arrival.y - arrivalMargin); y <= Math.ceil(arrival.y + arrivalMargin) && fits; y++) {
++      for (let x = Math.floor(arrival.x - arrivalMargin); x <= Math.ceil(arrival.x + arrivalMargin); x++) {
++        const distance = Math.hypot(Math.max(x - arrival.x, 0, arrival.x - x - 1),
++          Math.max(y - arrival.y, 0, arrival.y - y - 1));
++        if (distance >= arrivalMargin) continue;
++        const index = indexAt({ x, y });
++        if (index < 0 || blocked[index]) { fits = false; break; }
++      }
++    }
++    if (!fits) continue;
++    const curve = fitRoadArrival(summit, outward, arrival, roadWidth, segmentFits);
++    if (!curve) continue;
++    const score = candidate.score + curve.turn * roadWidth + Math.max(0, roadWidth * 3 - curve.radius)
++      + Math.max(0, curve.length - roadWidth * 5) * 0.2;
++    if (!best || score < best.score) best = { points: curve.points, score };
++  }
++  return best?.points;
++}
+diff --git a/src/world-family/render/island-road-layout.ts b/src/world-family/render/island-road-layout.ts
+index 801231e..76e98b5 100644
+--- a/src/world-family/render/island-road-layout.ts
++++ b/src/world-family/render/island-road-layout.ts
+@@ -7,6 +7,48 @@ const mix = (a: Point, b: Point, t: number): Point => ({
+ export const roadLength = (points: readonly Point[]) => points.slice(1)
+   .reduce((sum, point, i) => sum + distance(points[i], point), 0);
+ 
++export function fitRoadArrival(
++  start: Point, heading: Point, end: Point, width: number,
++  allowed: (a: Point, b: Point) => boolean,
++): { points: Point[]; length: number; radius: number; turn: number } | undefined {
++  const across = { x: -heading.y, y: heading.x };
++  let best: { points: Point[]; length: number; radius: number; turn: number; score: number } | undefined;
++  for (const lead of [width, width / 2, 0]) {
++    const origin = { x: start.x + heading.x * lead, y: start.y + heading.y * lead };
++    const dx = end.x - origin.x, dy = end.y - origin.y;
++    const forward = dx * heading.x + dy * heading.y, side = dx * across.x + dy * across.y;
++    if (forward <= 0 || !allowed(start, origin)) continue;
++    for (const radius of [width * 2, width * 3, width * 4, width * 6]) for (const sign of [-1, 1]) {
++      const offset = radius - sign * side, distance = Math.hypot(forward, offset);
++      if (distance < radius) continue;
++      const turn = Math.asin(Math.min(1, radius / distance)) - Math.atan2(offset, forward);
++      if (turn < -1e-7 || turn > Math.PI * 2 / 3) continue;
++      const angle = Math.max(0, turn), run = forward * Math.cos(angle) - offset * Math.sin(angle);
++      const length = lead + radius * angle + run;
++      if (run < 0 || length > width * 12) continue;
++      const points = lead ? [start, origin] : [start];
++      const steps = Math.max(1, Math.ceil(radius * angle * 2));
++      for (let step = 1; step <= steps && angle > 1e-7; step++) {
++        const t = angle * step / steps, x = radius * Math.sin(t), y = sign * radius * (1 - Math.cos(t));
++        points.push({ x: origin.x + heading.x * x + across.x * y, y: origin.y + heading.y * x + across.y * y });
++      }
++      const tangent = { x: heading.x * Math.cos(angle) + across.x * sign * Math.sin(angle),
++        y: heading.y * Math.cos(angle) + across.y * sign * Math.sin(angle) };
++      const from = points.at(-1)!;
++      const lineSteps = Math.max(1, Math.ceil(run * 2));
++      for (let step = 1; step <= lineSteps; step++) {
++        points.push(step === lineSteps ? end : {
++          x: from.x + tangent.x * run * step / lineSteps, y: from.y + tangent.y * run * step / lineSteps,
++        });
++      }
++      if (points.slice(1).some((point, i) => !allowed(points[i], point))) continue;
++      const score = length + angle * width * 2 + Math.max(0, width * 3 - radius);
++      if (!best || score < best.score) best = { points, length, radius, turn: angle, score };
++    }
++  }
++  return best;
++}
++
+ function intersection(a: Point, b: Point, c: Point, d: Point): number | undefined {
+   const dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y;
+   const determinant = dx * ey - dy * ex;
+@@ -38,6 +80,67 @@ export function crossesItself(points: readonly Point[]): boolean {
+   return false;
+ }
+ 
++export function fitRoadBends(
++  points: readonly Point[], width: number, allowed: (a: Point, b: Point) => boolean,
++): Point[] | undefined {
++  const nodes: Point[] = [];
++  for (const point of points) {
++    if (nodes.length && distance(nodes.at(-1)!, point) < 1e-7) continue;
++    while (nodes.length > 1) {
++      const a = nodes.at(-2)!, b = nodes.at(-1)!;
++      if (Math.abs((b.x - a.x) * (point.y - b.y) - (b.y - a.y) * (point.x - b.x)) > 1e-7
++        || (b.x - a.x) * (point.x - b.x) + (b.y - a.y) * (point.y - b.y) <= 0) break;
++      nodes.pop();
++    }
++    nodes.push(point);
++  }
++  if (nodes.length < 2) return undefined;
++  const minimum = width * 2;
++  const bends = nodes.map((b, i) => {
++    if (!i || i === nodes.length - 1) return undefined;
++    const a = nodes[i - 1], c = nodes[i + 1], ab = distance(a, b), bc = distance(b, c);
++    const incoming = { x: (b.x - a.x) / ab, y: (b.y - a.y) / ab };
++    const outgoing = { x: (c.x - b.x) / bc, y: (c.y - b.y) / bc };
++    const angle = Math.acos(Math.max(-1, Math.min(1, incoming.x * outgoing.x + incoming.y * outgoing.y)));
++    return { incoming, outgoing, angle, tangent: Math.tan(angle / 2),
++      sign: Math.sign(incoming.x * outgoing.y - incoming.y * outgoing.x) };
++  });
++  const trims = bends.map(bend => bend ? minimum * bend.tangent : 0);
++  const result = [nodes[0]];
++  for (let i = 1; i < nodes.length - 1; i++) {
++    const b = nodes[i], bend = bends[i]!;
++    if (!bend.sign || !Number.isFinite(trims[i])) return undefined;
++    const room = Math.min(distance(nodes[i - 1], b) - trims[i - 1],
++      distance(b, nodes[i + 1]) - trims[i + 1]);
++    if (room + 1e-7 < trims[i]) return undefined;
++    let fitted = false;
++    for (const radius of [width * 3, width * 2.5, minimum]) {
++      const trim = radius * bend.tangent;
++      if (trim > room + 1e-7) continue;
++      const from = { x: b.x - bend.incoming.x * trim, y: b.y - bend.incoming.y * trim };
++      const to = { x: b.x + bend.outgoing.x * trim, y: b.y + bend.outgoing.y * trim };
++      const center = { x: from.x - bend.incoming.y * bend.sign * radius,
++        y: from.y + bend.incoming.x * bend.sign * radius };
++      const start = Math.atan2(from.y - center.y, from.x - center.x);
++      const steps = Math.max(2, Math.ceil(radius * bend.angle * 2));
++      const arc = Array.from({ length: steps + 1 }, (_, step) => {
++        const angle = start + bend.sign * bend.angle * step / steps;
++        return !step ? from : step === steps ? to
++          : { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
++      });
++      if (!allowed(result.at(-1)!, from) || arc.slice(1).some((point, j) => !allowed(arc[j], point))) continue;
++      result.push(...arc);
++      trims[i] = trim;
++      fitted = true;
++      break;
++    }
++    if (!fitted) return undefined;
++  }
++  if (!allowed(result.at(-1)!, nodes.at(-1)!)) return undefined;
++  result.push(nodes.at(-1)!);
++  return result.filter((point, i, all) => !i || distance(point, all[i - 1]) > 1e-7);
++}
++
+ export function roundRoadCorners(
+   points: readonly Point[], width: number, allowed: (a: Point, b: Point) => boolean,
+   endIndex = points.length - 1,
+diff --git a/src/world-family/render/island-scene-layer.ts b/src/world-family/render/island-scene-layer.ts
+new file mode 100644
+index 0000000..a4dea3c
+--- /dev/null
++++ b/src/world-family/render/island-scene-layer.ts
+@@ -0,0 +1,21 @@
++import type { IslandLandform } from '../core/island-landform';
++import type { LandCamera, LandProjection, LandVertex } from '../core/landform-study';
++import type { createIslandEnvironment, IslandViewport } from './island-environment';
++import type { LandDiagnostics } from './landform-diagnostics';
++import type { LandRaster } from './landform-study';
++
++/** Optional study-owned content, drawn into the terrain's depth-tested scene. */
++export interface IslandSceneLayer {
++  prepare?(diagnostics: LandDiagnostics): void;
++  groundVisibility?(point: LandVertex): number;
++  drawGPU(gl: WebGLRenderingContext, projection: LandProjection, viewport: IslandViewport,
++    camera: LandCamera, range: number, diagnostics: LandDiagnostics): void;
++  paintCPU(image: ImageData, raster: LandRaster, projection: LandProjection,
++    camera: LandCamera, diagnostics: LandDiagnostics): void;
++  snapshot(): Readonly<Record<string, unknown>>;
++  destroy(): void;
++}
++
++export type IslandSceneLayerFactory = (
++  island: IslandLandform, environment: ReturnType<typeof createIslandEnvironment>,
++) => IslandSceneLayer;
+diff --git a/src/world-family/render/island-surface.ts b/src/world-family/render/island-surface.ts
+index e29e3bf..7e629b5 100644
+--- a/src/world-family/render/island-surface.ts
++++ b/src/world-family/render/island-surface.ts
+@@ -20,6 +20,7 @@ import {
+   type IslandMeshLayerInspection,
+   type LandDiagnostics,
+ } from './landform-diagnostics';
++import type { IslandTreatment } from './island-treatment';
+ 
+ export type SurfaceColor = TextureColor;
+ const LIP_MATERIALS = ['turf', 'meadow', 'moss', 'earth', 'dry-sand', 'wet-sand'] as const;
+@@ -51,6 +52,8 @@ export function createIslandSurface(
+   terrain?: readonly LandTriangle[],
+   roundBeachSeams = true,
+   mainRoadEnabled = false,
++  groundVisibility?: (point: LandVertex) => number,
++  treatment?: () => IslandTreatment | undefined,
+ ): {
+   readonly mainRoad: IslandMainRoad | undefined;
+   shade(triangle: LandTriangle, point: LandVertex, cloudTransmission?: number): SurfaceColor;
+@@ -65,7 +68,7 @@ export function createIslandSurface(
+   ): SurfaceColor;
+   material(x: number, y: number): GroundMaterial;
+   ground(x: number, y: number): GroundSample;
+-  roadColor(x: number, y: number): SurfaceColor;
++  roadColor(x: number, y: number, z?: number): SurfaceColor;
+ } {
+   const field = createIslandGroundField(world, { sourceConnectionWear: false });
+   const textures = createIslandTextures(world.seed);
+@@ -284,9 +287,8 @@ export function createIslandSurface(
+     return belowLip < soilBottom - 1e-8 ? 'soil' : 'rock';
+   }
+   function roadCoverage(triangle: LandTriangle, point: LandVertex): number {
+-    return triangle.plane === 'top' && !triangle.submerged && triangle.level === 0
+-      && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
+-      ? mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
++    return triangle.plane === 'top' && !triangle.submerged
++      ? mainRoad?.coverage(point.x, point.y, point.z) ?? 0 : 0;
+   }
+   function groundPatchColor(triangle: LandTriangle, point: LandVertex, material: IslandMaterial): SurfaceColor | undefined {
+     if (triangle.plane !== 'top' || triangle.submerged
+@@ -294,10 +296,10 @@ export function createIslandSurface(
+     const shade = getGroundMask().shade(point, triangle.ascentId === undefined ? triangle.level : triangle.ascentId + 64);
+     const base = GROUND_PATCH_COLORS[shade];
+     const road = roadCoverage(triangle, point);
+-    return road ? mix(base, roadColor(point.x, point.y), road) : base;
++    return road ? mix(base, roadColor(point.x, point.y, point.z), road) : base;
+   }
+-  function roadColor(x: number, y: number): SurfaceColor {
+-    const sand = mainRoad?.sandCoverage(x, y) ?? 0;
++  function roadColor(x: number, y: number, z = 0): SurfaceColor {
++    const sand = Math.abs(z) < 1e-7 ? mainRoad?.sandCoverage(x, y) ?? 0 : 0;
+     if (!sand) return MAIN_ROAD_COLOR;
+     const texture = textures.sample('dry-sand', x, y);
+     const finish = cove ? islandCoastInfluence(cove, x, y) * 0.4 : 0;
+@@ -343,7 +345,13 @@ export function createIslandSurface(
+         }
+         visibility += (precise - visibility) * finish;
+       }
+-      return sun.shade(color, normal, visibility, normal.skyFillScale, cloudTransmission);
++      if (groundVisibility && normal.z > 0.99) visibility = Math.min(visibility, groundVisibility(point));
++      const lit = sun.shade(color, normal, visibility, normal.skyFillScale, cloudTransmission);
++      const variant = treatment?.();
++      if (!variant) return lit;
++      const road = !triangle.submerged && normal.z > 0.5
++        && (mainRoad?.coverage(point.x, point.y, point.z) ?? 0) > 0.5;
++      return variant.terrain(lit, road ? 'road' : material, point, normal);
+     },
+     shadeLayer(triangle, point, inspection, diagnostics, scale = 1, cloudTransmission = 1) {
+       const normal = normalInfo(triangle);
+@@ -429,6 +437,7 @@ export function createIslandSurface(
+           }
+           visibility += (precise - visibility) * finish;
+         }
++        if (groundVisibility && normal.z > 0.99) visibility = Math.min(visibility, groundVisibility(point));
+         litColor = sun.shade(color, normal, visibility, normal.skyFillScale, cloudTransmission);
+       } else {
+         litColor = [
+diff --git a/src/world-family/render/island-treatment.ts b/src/world-family/render/island-treatment.ts
+new file mode 100644
+index 0000000..f3bac48
+--- /dev/null
++++ b/src/world-family/render/island-treatment.ts
+@@ -0,0 +1,22 @@
++import type { LandVertex } from '../core/landform-study';
++import type { IslandMaterial, TextureColor } from './island-textures';
++import type { SurfaceNormal } from './surface-projection';
++import type { IslandGPUFinish } from './island-orbit-renderer';
++
++/** Optional, route-owned color treatment. Geometry and lighting remain authoritative. */
++export interface IslandTreatment {
++  readonly id: string;
++  terrain(color: TextureColor, material: IslandMaterial | 'road', point: LandVertex, normal: SurfaceNormal): TextureColor;
++  foliage(color: TextureColor, x: number, y: number): TextureColor;
++  water(color: TextureColor, x: number, y: number): TextureColor;
++  /** Defines studyWater(vec3 color, vec2 worldPoint), with colors in 0..1. */
++  readonly waterGLSL: string;
++}
++
++export interface IslandTreatmentControl {
++  current(): IslandTreatment | undefined;
++  connect(redraw: () => void): void;
++  readonly finish?: IslandGPUFinish;
++  connectFinish?(redraw: () => boolean): void;
++  parameters?(): URLSearchParams;
++}

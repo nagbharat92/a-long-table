@@ -12,7 +12,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:5185/>. Home pairs a live island with pinned Play and a directory of Character, Foliage, Island and Navigation explorers. Trees belongs to Foliage; UI Explorer is under Development. Every explorer uses the shared right-hand panel with its primary action pinned above scrolling controls.
+Open <http://localhost:5185/> to develop the main app. Home groups the demo library into V3 (terrain sculpting), V2 (procedural islands and studies), V1 (Original Island), and Shared (gameplay, explorers, and UI). Both the dev server and the production build serve the separately bundled studies alongside the main app. GitHub Pages serves the same static production build. Catalog entries and variations live in `browser/src/pilot/demo-catalog.ts`; thumbnails are static captures in `browser/public/demo-thumbnails/`. Related variations share a page instead of adding duplicate cards.
 
 Development updates are held separately in each tab until explicitly applied. `npm run dev:hot` opts into Vite HMR on port 5187. Applying an update or reloading resets unsaved state.
 

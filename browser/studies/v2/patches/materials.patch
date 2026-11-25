@@ -1,0 +1,102 @@
+diff --git a/src/texture-study/lowlands/coast-settings.ts b/src/texture-study/lowlands/coast-settings.ts
+new file mode 100644
+index 0000000..0501ac1
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-settings.ts
+@@ -0,0 +1,12 @@
++// These ranges still size the original GLSL ray marches, even with fixed v2 settings.
++export const coastUnits = [4, 2, 1, 0.5] as const;
++export const MAX_RELIEF_HEIGHT = 12;
++
++export type CoastSettings = Record<
++  | 'grid' | 'variation' | 'size' | 'seed'
++  | 'coverage' | 'lobe' | 'reach' | 'channel' | 'beach'
++  | 'relief' | 'heightScale' | 'spread' | 'pixel' | 'mesh'
++  | 'taper' | 'ledge' | 'beachWidth'
++  | 'shelfWidth' | 'shelfDepth' | 'shelfCount' | 'shelfFlow' | 'shelfBreakup' | 'reefCoverage' | 'reefGap',
++  number
++>;
+diff --git a/src/texture-study/palettes.ts b/src/texture-study/palettes.ts
+new file mode 100644
+index 0000000..047f88f
+--- /dev/null
++++ b/src/texture-study/palettes.ts
+@@ -0,0 +1,12 @@
++export const CLIFF_PALETTE = ['#757270', '#7B8083', '#8F8C8B', '#A8A6A4', '#B9B7B6'] as const;
++export const SEABED_PALETTE = ['#444D5F', '#5A6272', '#646C7D', '#717F7F', '#99A0A3'] as const;
++export const BEACH_PALETTE = ['#84736A', '#A18B7D', '#BDA797', '#D8C4B1', '#EFE1CF'] as const;
++
++export const TEXTURE_PALETTES = [
++  { name: 'Green ground', colors: ['#445231', '#5C6E3D', '#88975C', '#C1BEA1', '#DDD8BC'] },
++  { name: 'Sea bed', colors: SEABED_PALETTE },
++  { name: 'Yellow plains', colors: ['#A29538', '#B7A54B', '#D9BA5D', '#E7D6A4', '#F2EBDF'] },
++  { name: 'Forest greens', colors: ['#080813', '#1C231B', '#2F3C23', '#49573A'] },
++  { name: 'Cliff faces', colors: CLIFF_PALETTE },
++  { name: 'Beach', colors: BEACH_PALETTE },
++] as const;
+diff --git a/src/texture-study/seabed-settings.ts b/src/texture-study/seabed-settings.ts
+new file mode 100644
+index 0000000..e630f97
+--- /dev/null
++++ b/src/texture-study/seabed-settings.ts
+@@ -0,0 +1,60 @@
++import { SEABED_PALETTE } from './palettes';
++
++export const SEABED_COLORS = [
++  ['seaDeep', 'Deep floor'],
++  ['seaReef', 'Offshore reefs'],
++  ['seaOuter', 'Outer shelf'],
++  ['seaMiddle', 'Middle shelf'],
++  ['seaShallow', 'Shallowest shelf'],
++] as const;
++
++export const SEABED_FIELDS = [
++  ['riserShade', 'Step shading', 'seaStepShade', 200],
++  ['dither', 'Seabed dither', 'seaDither', 100],
++] as const;
++
++export type SeabedSettings = {
++  colors: readonly string[];
++  riserShade: number;
++  dither: number;
++};
++
++export const DEFAULT_SEABED_SETTINGS: Readonly<SeabedSettings> = Object.freeze({
++  colors: SEABED_PALETTE, riserShade: 100, dither: 100,
++});
++
++function readParameter(params: URLSearchParams, key: string): string | undefined {
++  const [value, ...duplicates] = params.getAll(key);
++  if (duplicates.length) throw new Error(`Duplicate ${key}.`);
++  return value;
++}
++
++export function seabedSettingsFromParameters(params: URLSearchParams): SeabedSettings {
++  const settings: SeabedSettings = {
++    ...DEFAULT_SEABED_SETTINGS,
++    colors: SEABED_COLORS.map(([key], index) => {
++      const value = readParameter(params, key) ?? SEABED_PALETTE[index];
++      if (!/^#[a-f\d]{6}$/i.test(value)) throw new Error(`Invalid ${key}.`);
++      return value.toUpperCase();
++    }),
++  };
++  for (const [field, , key, max] of SEABED_FIELDS) {
++    const value = readParameter(params, key);
++    if (value === undefined) continue;
++    if (!/^\d+$/.test(value) || Number(value) > max) throw new Error(`Invalid ${key}.`);
++    settings[field] = Number(value);
++  }
++  return settings;
++}
++
++export function persistSeabedSettings(params: URLSearchParams, settings: Readonly<SeabedSettings>): void {
++  SEABED_COLORS.forEach(([key], index) => {
++    const color = settings.colors[index];
++    if (color !== SEABED_PALETTE[index]) params.set(key, color);
++    else params.delete(key);
++  });
++  for (const [field, , key] of SEABED_FIELDS) {
++    if (settings[field] !== DEFAULT_SEABED_SETTINGS[field]) params.set(key, String(settings[field]));
++    else params.delete(key);
++  }
++}

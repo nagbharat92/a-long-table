@@ -1,0 +1,10 @@
+@import "./pixel-frame.css";
+
+.pilot.has-study-side-panel { background: #000; }
+.has-study-side-panel > .p-stage { isolation: isolate; }
+.has-study-side-panel > .p-panel {
+  position: relative;
+  z-index: 1;
+  margin: 12px;
+}
+.has-study-side-panel .p-panel-scroll:focus-visible { outline-offset: -4px; }

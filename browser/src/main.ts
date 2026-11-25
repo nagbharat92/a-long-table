@@ -35,7 +35,7 @@ async function route(): Promise<void> {
     const shell = createShell('unknown', lifetime.signal);
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -58,7 +58,7 @@ async function route(): Promise<void> {
     observer.observe(document.body, { childList: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
+  document.title = routeTitle(id);
   const loading = document.createElement('p');
   loading.className = 'p-loading';
   loading.setAttribute('role', 'status');
@@ -66,10 +66,14 @@ async function route(): Promise<void> {
   shell.stage.append(loading);
   try {
     let mounted: PilotController;
-    if (id === 'home' || id === 'ui') {
-      const { mountHome, mountUiLibrary } = await import('./pilot/home');
+    if (id === 'home' || id === 'demo') {
+      const { mountHomeGallery, mountDemoPage } = await import('./pilot/home-gallery');
       if (current !== revision) return;
-      mounted = id === 'home' ? await mountHome(shell, parameters) : await mountUiLibrary(shell, parameters);
+      mounted = id === 'home' ? mountHomeGallery(shell, parameters) : mountDemoPage(shell, parameters);
+    } else if (id === 'ui') {
+      const { mountUiLibrary } = await import('./pilot/home');
+      if (current !== revision) return;
+      mounted = await mountUiLibrary(shell, parameters);
     } else if (id === 'character') {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;

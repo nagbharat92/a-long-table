@@ -1,0 +1,1403 @@
+diff --git a/src/pilot/study.css b/src/pilot/study.css
+new file mode 100644
+index 0000000..a9c054f
+--- /dev/null
++++ b/src/pilot/study.css
+@@ -0,0 +1,26 @@
++.study-layout-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
++.study-layout-choice .p-button { width: 100%; }
++.study-seed-form { display: grid; grid-template-columns: auto repeat(2, minmax(0, 1fr)); gap: 8px; }
++.study-seed-form label { display: grid; grid-column: span 2; grid-template-columns: subgrid; align-items: center; color: var(--game-muted); }
++.study-seed-form input { width: 100%; align-self: stretch; font-variant-numeric: tabular-nums; }
++.pilot:has(.study-seed-form) .study-cell:first-child .view-hud-seed { display: none; }
++.p-world-family .study-cell { position: relative; display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
++.p-world-family .study-cell[hidden], .study-loading[hidden] { display: none; }
++.p-world-family .study-loading { position: absolute; z-index: 5; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--game-deep); color: var(--game-paper); font-size: 13px; }
++.study-spinner { flex: 0 0 18px; height: 18px; border: 2px solid var(--game-edge); border-top-color: var(--game-active); border-radius: 50%; animation: study-spin 1s linear infinite; }
++.study-loading[data-state="error"] .study-spinner { display: none; }
++@keyframes study-spin { to { transform: rotate(360deg); } }
++@media (prefers-reduced-motion: reduce) { .study-spinner { animation: none; } }
++.p-world-family .study-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--game-edge); }
++@media (max-width: 700px) {
++  .p-world-family .study-grid { grid-template-columns: 1fr; grid-template-rows: repeat(4, minmax(300px, 42dvh)); height: 100%; overflow-y: auto; }
++}
++.p-world-family .study-viewport-strip { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 12px; background: var(--game-ink); border-top: 1px solid var(--game-edge); }
++.p-world-family .study-viewport-strip figcaption { padding: 0; white-space: nowrap; }
++.p-world-family .study-viewport-strip > :last-child { position: static; width: auto; padding: 0; gap: 4px; pointer-events: auto; }
++.p-world-family .study-viewport-strip > :last-child .toolbar { padding-left: 4px; margin: 0; }
++.p-world-family .study-viewport-strip > :last-child .p-button { min-width: 32px; min-height: 36px; padding: 4px 8px; font-size: 13px; }
++@container (max-width: 340px) {
++  .p-world-family .study-viewport-strip { justify-content: center; padding: 4px; gap: 2px 8px; }
++  .p-world-family .study-viewport-strip > :last-child .toolbar { flex-basis: auto; padding-left: 4px; border-left: 1px solid var(--game-edge); }
++}
+diff --git a/src/shape-study/base-coast.ts b/src/shape-study/base-coast.ts
+new file mode 100644
+index 0000000..d774cdd
+--- /dev/null
++++ b/src/shape-study/base-coast.ts
+@@ -0,0 +1,82 @@
++import type { Point, World } from '../world-family/core/contracts';
++import { islandColumnTriangles, type IslandSurfacePolygon } from '../world-family/core/island-columns';
++import { optimizeLandformMesh } from '../world-family/core/landform-mesh';
++import { seededRandom } from '../world-family/core/random';
++import { coastCharacter, coastDirections, footprintDistance, footprintRegions } from './coast-footprint';
++
++export function carveBaseCoast(world: Pick<World, 'width' | 'height' | 'seed' | 'cells'>) {
++  const { width, height, seed } = world;
++  const land = Uint8Array.from(world.cells, cell => Number(Boolean(cell)));
++  const indexAt = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
++  const isLand = (x: number, y: number) => Boolean(land[indexAt(x, y)]);
++  const cells: number[] = [], edge: number[] = [], shore: Point[] = [];
++  for (let i = 0; i < land.length; i++) {
++    if (!land[i]) continue;
++    cells.push(i);
++    const x = i % width, y = Math.floor(i / width);
++    if (coastDirections.some(d => !isLand(x + d.x, y + d.y))) {
++      edge.push(i);
++      shore.push({ x, y });
++    }
++  }
++  const distance = footprintDistance(width, height, edge);
++  const character = coastCharacter(width, height, cells, shore, distance, isLand);
++  const inlets: { shore: Point; depth: number; halfWidth: number; removed: number }[] = [];
++  if (character !== 'quiet') return { land, inlets, character };
++
++  const random = seededRandom(seed ^ 0x6ba32cd);
++  const scale = Math.sqrt(cells.length);
++  const depth = Math.max(4, Math.round(scale * (0.13 + random() * 0.04)));
++  const halfWidth = Math.max(5, Math.round(depth * (1.05 + random() * 0.6)));
++  const bend = 0.22 * (random() < 0.5 ? -1 : 1);
++  const candidates = shore.map(p => ({ p, order: random() })).sort((a, b) => a.order - b.order);
++  const reach = 2 * (depth + halfWidth);
++  const remainingCore = (i: number) => distance[i] >= 2;
++  const originalCore = footprintRegions(width, cells, remainingCore);
++
++  for (const { p } of candidates) {
++    let nx = 0, ny = 0;
++    const sample = Math.max(4, Math.round(depth * 0.7));
++    for (let y = -sample; y <= sample; y++) for (let x = -sample; x <= sample; x++) {
++      if (x * x + y * y <= sample * sample && isLand(p.x + x, p.y + y)) { nx += x; ny += y; }
++    }
++    const length = Math.hypot(nx, ny);
++    if (length === 0) continue;
++    nx /= length;
++    ny /= length;
++    const cut = new Set<number>();
++    for (let y = -reach; y <= reach; y++) for (let x = -reach; x <= reach; x++) {
++      const i = indexAt(p.x + x, p.y + y);
++      if (!land[i]) continue;
++      const inward = (x * nx + y * ny) / depth;
++      const across = (y * nx - x * ny) / halfWidth - bend * inward * inward;
++      if (inward > -0.65 && across ** 2 + inward ** 2 < 1) cut.add(i);
++    }
++    if (cut.size < cells.length * 0.022 || cut.size > cells.length * 0.08
++        || !cut.has(indexAt(p.x, p.y)) || footprintRegions(width, [...cut], i => cut.has(i)).length !== 1) continue;
++    if (footprintRegions(width, cells, i => Boolean(land[i]) && !cut.has(i)).length !== 1) continue;
++    // Recheck with the shore stripped away so a thin bridge cannot pass as a sound connection.
++    const cutDistance = footprintDistance(width, height, [...cut]);
++    const wide = footprintRegions(width, cells, i => remainingCore(i) && cutDistance[i] >= 2);
++    if ((wide[1] ?? 0) > Math.max(originalCore[1] ?? 0, cells.length * 0.02)) continue;
++    for (const i of cut) land[i] = 0;
++    inlets.push({ shore: p, depth, halfWidth, removed: cut.size });
++    break;
++  }
++  return { land, inlets, character: inlets.length ? 'carved-bay' : character };
++}
++
++export function proposedBaseCoast(world: World) {
++  const { land, inlets } = carveBaseCoast(world);
++  const cells: IslandSurfacePolygon[] = [];
++  const size = world.tileSize;
++  land.forEach((value, i) => {
++    if (!value) return;
++    const x = i % world.width * size, y = Math.floor(i / world.width) * size;
++    cells.push({
++      level: 0, layer: 'base',
++      vertices: [{ x, y, z: 0 }, { x: x + size, y, z: 0 }, { x: x + size, y: y + size, z: 0 }, { x, y: y + size, z: 0 }],
++    });
++  });
++  return { triangles: optimizeLandformMesh(islandColumnTriangles(cells, -4)), inlets };
++}
+diff --git a/src/shape-study/coast-beaches.ts b/src/shape-study/coast-beaches.ts
+new file mode 100644
+index 0000000..1ced351
+--- /dev/null
++++ b/src/shape-study/coast-beaches.ts
+@@ -0,0 +1,16 @@
++import { ISLAND_WATER_HEIGHT } from '../world-family/core/island-water-level';
++
++export const beachSurface = `
++const float beachWaterline = ${ISLAND_WATER_HEIGHT.toFixed(2)};
++
++float beachElevation(vec2 point, float ground) {
++  if (beachWidth == 0.0) return ground;
++  vec2 uv = point/vec2(textureSize(land,0));
++  float sand = smoothstep(0.12,0.70,texture(land,uv).g);
++  if (sand == 0.0) return ground;
++  vec2 distanceUv = point*grid/vec2(textureSize(cliffField,0));
++  float inland = texture(cliffField,distanceUv).g*18.0;
++  // The half-cell shelf holds the sandy rim at the waterline despite distance sampling.
++  float weight = sand*(1.0-smoothstep(0.65,0.65+beachWidth,inland));
++  return mix(ground,beachWaterline,weight);
++}`;
+diff --git a/src/shape-study/coast-strait.ts b/src/shape-study/coast-strait.ts
+new file mode 100644
+index 0000000..aeccca6
+--- /dev/null
++++ b/src/shape-study/coast-strait.ts
+@@ -0,0 +1,78 @@
++import type { World } from '../world-family/core/contracts';
++import { coastDirections, footprintRegions } from './coast-footprint';
++
++export type Strait = {
++  origin: { x: number; y: number };
++  axis: { x: number; y: number };
++  length: number;
++  bend: number;
++};
++
++export function straitSection(t: number, bend: number) {
++  return {
++    center: bend * Math.sin(Math.PI * t) * (0.25 + 0.75 * Math.cos(Math.PI * t)),
++    halfWidth: 6.5 + 6 * (1 - t) ** 2 + 3.5 * t ** 3 + 2.5 * Math.sin(2 * Math.PI * t) ** 2,
++  };
++}
++
++export function planCoastStrait({ cells, width, height, tileSize }: Pick<World, 'cells' | 'width' | 'height' | 'tileSize'>) {
++  const land = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height && Boolean(cells[y * width + x]);
++  const indices = Array.from(cells.keys()).filter(i => cells[i]);
++  // Only short crossings relative to the island's size can qualify as a neck.
++  const maxSpan = Math.sqrt(indices.length) * 0.32;
++  const shore = indices.map(i => ({ x: i % width + 0.5, y: Math.floor(i / width) + 0.5 }))
++    .filter(p => coastDirections.some(d => !land(Math.floor(p.x + d.x), Math.floor(p.y + d.y))));
++  const candidates: Strait[] = [];
++  for (let i = 0; i < shore.length; i++) for (let j = i + 1; j < shore.length; j++) {
++    const a = shore[i], b = shore[j], span = Math.hypot(b.x - a.x, b.y - a.y);
++    if (span < 3 || span > maxSpan) continue;
++    const axis = { x: (b.x - a.x) / span, y: (b.y - a.y) / span };
++    const at = (u: number) => land(Math.floor(a.x + axis.x * u), Math.floor(a.y + axis.y * u));
++    if (at(-1.75) || at(span + 1.75) || ![0.2, 0.4, 0.6, 0.8].every(t => at(span * t))) continue;
++    const overrun = 3;
++    const length = (span + 2 * overrun) * tileSize;
++    candidates.push({
++      origin: { x: (a.x - axis.x * overrun) * tileSize, y: (a.y - axis.y * overrun) * tileSize },
++      axis, length, bend: Math.max(9, Math.min(20, length * 0.28)),
++    });
++  }
++  // Favor an angled passage with room for a visible bend, not the shortest crosscut.
++  candidates.sort((a, b) => b.length - a.length);
++  for (const candidate of candidates) for (const direction of [1, -1]) {
++    const strait = { ...candidate, bend: candidate.bend * direction };
++    const { origin, axis, length, bend } = strait;
++    const channelAt = (t: number) => {
++      const { center } = straitSection(t, bend);
++      return land(Math.floor((origin.x + length * t * axis.x - center * axis.y) / tileSize),
++        Math.floor((origin.y + length * t * axis.y + center * axis.x) / tileSize));
++    };
++    if (channelAt(0) || channelAt(1)) continue;
++    const cut = new Set<number>();
++    for (const i of indices) {
++      const x = (i % width + 0.5) * tileSize - origin.x, y = (Math.floor(i / width) + 0.5) * tileSize - origin.y;
++      const t = (x * axis.x + y * axis.y) / length;
++      if (t <= 0 || t >= 1) continue;
++      const section = straitSection(t, bend);
++      if (Math.abs(-x * axis.y + y * axis.x - section.center) < section.halfWidth) cut.add(i);
++    }
++    if (!cut.size || cut.size > indices.length * 0.12) continue;
++    if (footprintRegions(width, [...cut], i => cut.has(i)).length !== 1) continue;
++    const regions = footprintRegions(width, indices, i => Boolean(cells[i]) && !cut.has(i));
++    if (regions.length === 2 && regions[1] >= indices.length * 0.12 && regions[1] <= regions[0] * 0.8) return strait;
++  }
++}
++
++export const straitField = `
++uniform vec4 straitFrame; // origin and direction in world space
++uniform vec2 straitShape; // length and bend
++
++float straitClearance(vec2 p) {
++  vec2 rel = p-straitFrame.xy, axis = straitFrame.zw;
++  float u = dot(rel,axis)/straitShape.x;
++  if (u <= 0.0 || u >= 1.0) return 32.0;
++  float center = straitShape.y*sin(3.14159265*u)*(0.25+0.75*cos(3.14159265*u));
++  float across = dot(rel,vec2(-axis.y,axis.x))-center;
++  float ripple = sin(6.28318531*u);
++  float width = 6.5+6.0*(1.0-u)*(1.0-u)+3.5*u*u*u+2.5*ripple*ripple;
++  return abs(across)-width;
++}`;
+diff --git a/src/shape-study/mesh.ts b/src/shape-study/mesh.ts
+new file mode 100644
+index 0000000..029e7a2
+--- /dev/null
++++ b/src/shape-study/mesh.ts
+@@ -0,0 +1,16 @@
++import { generateIslandLandform } from '../world-family/core/island-landform';
++import { activeIslandLandTriangles } from '../world-family/core/island-layers';
++
++export type ShapeStudy = 'base' | 'uplands';
++
++export function generateShapeMesh(seed: number, layer: ShapeStudy) {
++  return shapeMeshForIsland(generateIslandLandform(seed), layer);
++}
++
++export function shapeMeshForIsland(island: ReturnType<typeof generateIslandLandform>, layer: ShapeStudy) {
++  return activeIslandLandTriangles(island, {
++    base: layer === 'base',
++    uplands: layer === 'uplands',
++    beaches: false,
++  });
++}
+diff --git a/src/shape-study/relief-axis.ts b/src/shape-study/relief-axis.ts
+new file mode 100644
+index 0000000..144b7d3
+--- /dev/null
++++ b/src/shape-study/relief-axis.ts
+@@ -0,0 +1,32 @@
++import type { Point } from '../world-family/core/contracts';
++
++export function chooseReliefAxis(
++  land: Uint8Array, width: number, height: number, tile: number, beachCells: readonly number[],
++) {
++  const center = (i: number): Point => ({ x: (i % width + 0.5) * tile, y: (Math.floor(i / width) + 0.5) * tile });
++  const beaches = beachCells.map(center);
++  const shore: Point[] = [];
++  land.forEach((value, i) => {
++    if (!value) return;
++    const p = center(i);
++    if (i % width === 0 || !land[i - 1]) shore.push({ x: p.x - tile * 0.5, y: p.y });
++    if (i % width === width - 1 || !land[i + 1]) shore.push({ x: p.x + tile * 0.5, y: p.y });
++    if (!land[i - width]) shore.push({ x: p.x, y: p.y - tile * 0.5 });
++    if (!land[i + width]) shore.push({ x: p.x, y: p.y + tile * 0.5 });
++  });
++  const middle = { x: width * tile * 0.5, y: height * tile * 0.5 };
++  const beachCenter = beaches.length ? beaches.reduce((sum, p) =>
++    ({ x: sum.x + p.x / beaches.length, y: sum.y + p.y / beaches.length }), { x: 0, y: 0 }) : middle;
++  const distanceSq = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
++  let high = middle, best = -Infinity;
++  for (const point of shore) {
++    let clearanceSq = Infinity;
++    for (const beach of beaches) clearanceSq = Math.min(clearanceSq, distanceSq(point, beach));
++    // Prefer a rock shore outside the full beach falloff, then maximize the rise across the island.
++    const score = Math.sqrt(distanceSq(point, beachCenter)) - 6 * Math.max(0, 27 - Math.sqrt(clearanceSq));
++    if (score > best) { best = score; high = point; }
++  }
++  const low = (beaches.length ? beaches : shore).reduce((a, b) => distanceSq(b, high) > distanceSq(a, high) ? b : a, high);
++  const spanSq = Math.max(1, distanceSq(high, low));
++  return { low, high, gradient: { x: (high.x - low.x) / spanSq, y: (high.y - low.y) / spanSq } };
++}
+diff --git a/src/shape-study/relief-facets.ts b/src/shape-study/relief-facets.ts
+new file mode 100644
+index 0000000..4ffdaf2
+--- /dev/null
++++ b/src/shape-study/relief-facets.ts
+@@ -0,0 +1,25 @@
++export const reliefFacets = `
++uint facetHash(ivec2 node, uint seed) {
++  uint n = uint(node.x)*1597334677u ^ uint(node.y)*3812015801u ^ seed*747796405u;
++  n = (n^(n>>16u))*2246822519u;
++  return n^(n>>13u);
++}
++vec2 facetOffset(ivec2 node, uint seed) {
++  uint key = facetHash(node,seed+0x9e3779b9u);
++  // Shared corners get the same offset; staying below a quarter cell keeps quads convex.
++  return (vec2(key & 65535u,key>>16u)/65535.0-0.5)*0.44;
++}
++float facetCross(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
++vec2 facetCrossing(vec2 a, vec2 b, vec2 c, vec2 d) {
++  vec2 ad = d-a, bc = c-b;
++  return vec2(facetCross(b-a,bc),facetCross(b-a,ad))/facetCross(ad,bc);
++}
++bool facetUsesAD(vec2 t, vec4 z, float target, bool tie) {
++  float errorAD = abs(mix(z.x,z.w,t.x)-target);
++  float errorBC = abs(mix(z.y,z.z,t.y)-target);
++  return abs(errorAD-errorBC) < 0.00005 ? tie : errorAD < errorBC;
++}
++float facetPlane(vec2 a, vec2 b, vec2 c, vec3 z, vec2 p) {
++  vec2 ab = b-a, ac = c-a, ap = p-a;
++  return z.x+dot(z.yz-z.xx,vec2(facetCross(ap,ac),facetCross(ab,ap)))/facetCross(ab,ac);
++}`;
+diff --git a/src/shape-study/relief-mesh.ts b/src/shape-study/relief-mesh.ts
+new file mode 100644
+index 0000000..d95000d
+--- /dev/null
++++ b/src/shape-study/relief-mesh.ts
+@@ -0,0 +1,55 @@
++import { reliefFacets } from './relief-facets';
++
++export const reliefMeshSteps = [0, 4, 6, 8, 12, 16, 24, 32] as const;
++
++export function reliefMeshLayout(width: number, height: number, step: number) {
++  const columns = Math.ceil(width / step), rows = Math.ceil(height / step);
++  return { columns, rows, triangles: columns * rows * 2 };
++}
++
++export const reliefMeshVertex = `#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D field;
++uniform ivec2 cells;
++uniform uint islandSeed;
++out vec2 at;
++out float heightValue;
++
++${reliefFacets}
++vec2 vertexAt(ivec2 node) {
++  vec2 delta = any(equal(node,ivec2(0))) || any(equal(node,cells)) ? vec2(0.0) : facetOffset(node,islandSeed);
++  return vec2(node)+delta;
++}
++float heightAt(vec2 point) {
++  return dot(texture(field,point/vec2(cells)).rg,vec2(65280.0,255.0))/65535.0;
++}
++void main() {
++  const int ad[6] = int[6](0,1,3,0,3,2);
++  const int bc[6] = int[6](0,1,2,1,3,2);
++  int quad = gl_VertexID / 6;
++  ivec2 cell = ivec2(quad % cells.x, quad / cells.x);
++  vec2 a = vertexAt(cell), b = vertexAt(cell+ivec2(1,0)), c = vertexAt(cell+ivec2(0,1)), d = vertexAt(cell+ivec2(1));
++  vec2 points[4] = vec2[4](a,b,c,d);
++  vec4 z = vec4(heightAt(a),heightAt(b),heightAt(c),heightAt(d));
++  vec2 t = facetCrossing(a,b,c,d);
++  bool useAD = facetUsesAD(t,z,heightAt(mix(a,d,t.x)),(facetHash(cell,islandSeed)&1u)!=0u);
++  int corner = useAD ? ad[gl_VertexID%6] : bc[gl_VertexID%6];
++  at = points[corner]/vec2(cells);
++  heightValue = z[corner];
++  gl_Position = vec4(at*2.0-1.0,0.0,1.0);
++}`;
++
++export const reliefMeshFragment = `#version 300 es
++precision highp float;
++uniform sampler2D field;
++in vec2 at;
++in float heightValue;
++out vec4 color;
++
++void main() {
++  // Keep the original beach ceiling even when a large triangle straddles the shore.
++  float z = min(heightValue,texture(field,at).b);
++  float encoded = floor(z*65535.0+0.5), hi = floor(encoded/256.0);
++  color = vec4(hi/255.0,(encoded-hi*256.0)/255.0,0.0,1.0);
++}`;
+diff --git a/src/shape-study/seabed-cleanup.ts b/src/shape-study/seabed-cleanup.ts
+new file mode 100644
+index 0000000..4342f3b
+--- /dev/null
++++ b/src/shape-study/seabed-cleanup.ts
+@@ -0,0 +1,59 @@
++export const reefLevel = 9; // Shelf levels occupy 1–8.
++export const minSeabedArea = 12;
++
++// Each field texel represents one square world unit. Green marks the shoreline lip.
++export function cleanSeabed(raw: Uint8Array, width: number, height: number, gap: number): Uint8Array {
++  const field = new Uint8Array(width * height);
++  for (let i = 0; i < field.length; i++) field[i] = raw[i * 4];
++  const shelf = (level: number) => level > 0 && level < reefLevel;
++  const reef = (level: number) => level === reefLevel;
++  const seen = new Uint8Array(field.length);
++  const component = new Int32Array(field.length);
++
++  function removeSmall(matches: (level: number) => boolean, preserveLip: boolean) {
++    let tail = 0;
++    function visit(i: number) {
++      if (seen[i] || !matches(field[i])) return;
++      seen[i] = 1;
++      component[tail++] = i;
++    }
++
++    // The interpolator does not join shapes at diagonal-only contacts.
++    for (let root = 0; root < field.length; root++) {
++      tail = 0;
++      visit(root);
++      let touchesLip = false;
++      for (let head = 0; head < tail; head++) {
++        const i = component[head], x = i % width;
++        if (preserveLip && raw[i * 4 + 1] !== 0) touchesLip = true;
++        if (x > 0) visit(i - 1);
++        if (x + 1 < width) visit(i + 1);
++        if (i >= width) visit(i - width);
++        if (i + width < field.length) visit(i + width);
++      }
++      if (!touchesLip && tail < minSeabedArea) {
++        for (let i = 0; i < tail; i++) field[component[i]] = 0;
++      }
++    }
++  }
++
++  removeSmall(shelf, true);
++  // Both interpolated edges can extend half a texel diagonally past their sample centers.
++  const radius = gap + Math.SQRT2;
++  const reach = Math.floor(radius);
++  const spans = Array.from({ length: reach + 1 }, (_, dy) => Math.floor(Math.sqrt(radius ** 2 - dy ** 2)));
++  for (let i = 0; i < field.length; i++) {
++    if (!reef(field[i])) continue;
++    const x = i % width, y = Math.floor(i / width);
++    checkGap: for (let row = Math.max(0, y - reach); row <= Math.min(height - 1, y + reach); row++) {
++      const span = spans[Math.abs(row - y)], start = row * width;
++      for (let col = Math.max(0, x - span); col <= Math.min(width - 1, x + span); col++) {
++        if (!shelf(field[start + col])) continue;
++        field[i] = 0;
++        break checkGap;
++      }
++    }
++  }
++  removeSmall(reef, false);
++  return field;
++}
+diff --git a/src/shape-study/ui-kit/coastal.css b/src/shape-study/ui-kit/coastal.css
+new file mode 100644
+index 0000000..5ab766d
+--- /dev/null
++++ b/src/shape-study/ui-kit/coastal.css
+@@ -0,0 +1,76 @@
++.alt-ui {
++  --alt-theme-surface: #182f33;
++  --alt-theme-text: #f4ecd8;
++  --coast-deep: #102629;
++  --coast-seam: #4a6963;
++  --coast-edge: #7e9b90;
++  --coast-selection: #a8c5b5;
++  --coast-selected-face: #2b4947;
++  --coast-sand: #e3c184;
++  --coast-sand-hover: #efd39e;
++  --coast-sand-active: #cfaa6b;
++  --ui-glint: #dce5cc;
++  --game-ink: var(--alt-theme-surface);
++  --game-deep: var(--coast-deep);
++  --game-paper: var(--alt-theme-text);
++  --game-muted: #baccc3;
++  --game-edge: var(--coast-seam);
++  --game-active: var(--coast-selection);
++  --game-error: #f2bfaa;
++}
++
++@media (forced-colors: none) {
++  .alt-ui .pixel-frame::before { box-shadow: inset 0 0 0 1px var(--coast-seam); }
++  .alt-ui .pixel-frame::after { filter: none; }
++  .alt-ui :is(.key, .ui-button):enabled > .control-surface,
++  .alt-ui .seed-input:has(:enabled) > .control-surface { background: var(--coast-edge); }
++  .alt-ui .seed-input { --control-face: var(--coast-deep); }
++  .alt-ui :is(.key, .ui-button)[aria-pressed="true"]:enabled {
++    --control-face: var(--coast-selected-face);
++  }
++  .alt-ui :is(.key, .ui-button)[aria-pressed="true"]:enabled > .control-surface {
++    background: var(--coast-selection);
++  }
++  .alt-ui :is(.key, .ui-button):enabled:hover > .control-surface,
++  .alt-ui .seed-input:has(:enabled:hover) > .control-surface { background: var(--coast-selection); }
++  .alt-ui :is(.key, .ui-button):enabled:active,
++  .alt-ui .seed-input:has(:enabled:active) { --control-face: var(--coast-selection); }
++
++  .alt-ui .generate:enabled { --control-face: var(--coast-sand); }
++  .alt-ui .generate:enabled:hover { --control-face: var(--coast-sand-hover); }
++  .alt-ui .generate:enabled:active { --control-face: var(--coast-sand-active); color: var(--coast-deep); }
++  .alt-ui .generate:enabled > .control-surface { background: var(--control-face); }
++
++  .alt-ui details + details:not([open]),
++  .alt-ui .ui-disclosures--divided > details:first-child:not([open]) { border-top-color: var(--coast-seam); }
++  .alt-ui details[open] > summary .surface,
++  .alt-ui summary:active .surface { background: var(--coast-selection); }
++  .alt-ui details[open] > summary .surface::before { background: var(--coast-selected-face); }
++  .alt-ui details[open] > summary:active .surface::before { background: var(--coast-selection); }
++
++  @media (hover: hover) {
++    .alt-ui details > summary:hover { text-decoration: none; }
++    .alt-ui details:not([open]) > summary:hover:not(:active) > .surface {
++      clip-path: var(--step-shape);
++      background: color-mix(in srgb, var(--ui-black), var(--ui-white) 13%);
++    }
++    .alt-ui details[open] > summary:hover:not(:active) > .surface::before {
++      background: color-mix(in srgb, var(--coast-selected-face), var(--ui-white) 18%);
++    }
++  }
++
++  .alt-ui .ui-check-mark { border-color: var(--coast-edge); }
++  .alt-ui .ui-check input:checked + .ui-check-mark,
++  .alt-ui .ui-check input:enabled:hover + .ui-check-mark { color: var(--coast-selection); }
++  .alt-ui .ui-check input:enabled:active + .ui-check-mark {
++    background: var(--coast-selection);
++    color: var(--coast-deep);
++  }
++  .alt-ui input[type="range"] { --thumb-face: var(--coast-selection); }
++  .alt-ui input[type="range"]:enabled:active { --track-face: var(--coast-selection); }
++  .alt-ui input[type="range"]::-webkit-slider-runnable-track,
++  .alt-ui input[type="range"]::-webkit-slider-thumb { border-color: var(--coast-edge); }
++  .alt-ui input[type="range"]::-moz-range-track { border-color: var(--coast-edge); }
++  .alt-ui input[type="range"]::-moz-range-thumb { border-color: var(--coast-edge); }
++  .alt-ui .ui-loader { color: var(--coast-selection); }
++}
+diff --git a/src/shape-study/ui-kit/light-sweep.d.ts b/src/shape-study/ui-kit/light-sweep.d.ts
+new file mode 100644
+index 0000000..1bac3e4
+--- /dev/null
++++ b/src/shape-study/ui-kit/light-sweep.d.ts
+@@ -0,0 +1,5 @@
++export function lightSweep(options?: {
++  signal?: AbortSignal;
++  onAvailability?: (state: 'ready' | 'static' | 'unavailable') => void;
++}): (surface?: Element | null) => void;
++export function bindLightSweep(root: HTMLElement, signal?: AbortSignal): void;
+diff --git a/src/shape-study/ui-kit/light-sweep.js b/src/shape-study/ui-kit/light-sweep.js
+new file mode 100644
+index 0000000..3827f0f
+--- /dev/null
++++ b/src/shape-study/ui-kit/light-sweep.js
+@@ -0,0 +1,149 @@
++import { element } from './ui-kit.js';
++
++const fragmentSource = `
++  precision mediump float;
++  uniform vec2 size;
++  uniform float pixel;
++  uniform float progress;
++  uniform vec3 tint;
++
++  float bayer2(vec2 cell) {
++    vec2 p = mod(cell, 2.);
++    return 2. * p.x + 3. * p.y - 4. * p.x * p.y;
++  }
++
++  void main() {
++    vec2 cells = size / pixel;
++    vec2 grid = floor(vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / pixel);
++    vec2 cell = grid + .5;
++    float radius = min(16., cells.x * .42);
++    float lean = (cell.y - cells.y * .5) * .24;
++    float pad = radius + cells.y * .12;
++    float center = mix(-pad, cells.x + pad, progress);
++    float intensity = 1. - clamp(abs(cell.x + lean - center) / radius, 0., 1.);
++    intensity *= mix(1., .62, cell.y / cells.y);
++    float rank = 4. * bayer2(grid) + bayer2(floor(grid * .5));
++    float edge = 1. - step(2., min(cell.y, cells.y - cell.y));
++    float speck = edge * step((rank + .5) / 16., intensity * .43);
++    gl_FragColor = vec4(tint, speck);
++  }
++`;
++
++function createRenderer(canvas) {
++  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: false });
++  if (!gl) return null;
++  const program = gl.createProgram();
++  const shaders = [];
++  let buffer;
++  try {
++    for (const [kind, source] of [
++      [gl.VERTEX_SHADER, 'attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}'],
++      [gl.FRAGMENT_SHADER, fragmentSource],
++    ]) {
++      const shader = gl.createShader(kind);
++      shaders.push(shader);
++      gl.shaderSource(shader, source);
++      gl.compileShader(shader);
++      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
++      gl.attachShader(program, shader);
++    }
++    gl.linkProgram(program);
++    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
++    gl.useProgram(program);
++    buffer = gl.createBuffer();
++    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
++    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
++    const position = gl.getAttribLocation(program, 'p');
++    gl.enableVertexAttribArray(position);
++    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
++    const size = gl.getUniformLocation(program, 'size');
++    const pixel = gl.getUniformLocation(program, 'pixel');
++    const progress = gl.getUniformLocation(program, 'progress');
++    const tint = gl.getUniformLocation(program, 'tint');
++    return {
++      setup(width, height, scale, color) {
++        gl.viewport(0, 0, width, height);
++        gl.uniform2f(size, width, height);
++        gl.uniform1f(pixel, 2 * scale);
++        gl.uniform3fv(tint, color);
++      },
++      draw(time) {
++        gl.uniform1f(progress, time);
++        gl.drawArrays(gl.TRIANGLES, 0, 3);
++      },
++      destroy() { gl.deleteBuffer(buffer); gl.deleteProgram(program); },
++    };
++  } catch (error) {
++    gl.deleteBuffer(buffer);
++    gl.deleteProgram(program);
++    throw error;
++  } finally {
++    for (const shader of shaders) gl.deleteShader(shader);
++  }
++}
++
++export function lightSweep({ signal, onAvailability } = {}) {
++  const canvas = element('canvas', 'ui-light-sweep');
++  canvas.setAttribute('aria-hidden', 'true');
++  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
++  const forced = matchMedia('(forced-colors: active)');
++  let renderer, animation, unavailable = false;
++  const blocked = () => signal?.aborted || reduced.matches || forced.matches;
++  function stop() {
++    cancelAnimationFrame(animation);
++    canvas.remove();
++  }
++  function update() {
++    stop();
++    onAvailability?.(blocked() ? 'static' : unavailable ? 'unavailable' : 'ready');
++  }
++  reduced.addEventListener('change', update, { signal });
++  forced.addEventListener('change', update, { signal });
++  canvas.addEventListener('webglcontextlost', () => { unavailable = true; update(); }, { signal });
++  signal?.addEventListener('abort', () => { stop(); renderer?.destroy(); }, { once: true });
++  update();
++
++  return surface => {
++    stop();
++    if (!surface?.isConnected || blocked() || unavailable) return;
++    const { width, height } = surface.getBoundingClientRect();
++    if (width < 1 || height < 1) return;
++    if (!renderer) {
++      try { renderer = createRenderer(canvas); }
++      catch (error) { console.warn('[UI light sweep] Using the static control style.', error); }
++      if (!renderer) { unavailable = true; update(); return; }
++    }
++    const scale = Math.min(devicePixelRatio || 1, 2);
++    canvas.width = Math.round(width * scale);
++    canvas.height = Math.round(height * scale);
++    surface.append(canvas);
++    const color = getComputedStyle(canvas).color.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255);
++    renderer.setup(canvas.width, canvas.height, scale, color);
++    const start = performance.now();
++    function frame(now) {
++      const time = Math.max(0, (now - start) / 380);
++      if (time >= 1 || !canvas.isConnected) { stop(); return; }
++      renderer.draw(time);
++      animation = requestAnimationFrame(frame);
++    }
++    animation = requestAnimationFrame(frame);
++  };
++}
++
++export function bindLightSweep(root, signal) {
++  const sweep = lightSweep({ signal });
++  let pending;
++  root.addEventListener('click', event => {
++    const control = event.target instanceof Element && event.target.closest('button[aria-pressed], details > summary');
++    if (!control || !root.contains(control)) return;
++    const details = control.matches('summary') ? control.parentElement : null;
++    const selected = () => details ? details.open : control.getAttribute('aria-pressed') === 'true';
++    const before = selected();
++    cancelAnimationFrame(pending);
++    pending = requestAnimationFrame(() => {
++      if (before === selected()) return;
++      sweep(selected() ? control.querySelector(':scope > .surface') : null);
++    });
++  }, { capture: true, signal });
++  signal?.addEventListener('abort', () => cancelAnimationFrame(pending), { once: true });
++}
+diff --git a/src/shape-study/ui-kit/pixel-frame.svg b/src/shape-study/ui-kit/pixel-frame.svg
+new file mode 100644
+index 0000000..8d01a35
+--- /dev/null
++++ b/src/shape-study/ui-kit/pixel-frame.svg
+@@ -0,0 +1,13 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" shape-rendering="crispEdges">
++  <defs>
++    <g id="corner">
++      <path fill="#81918a" d="M0 16V8H4V4H8V0H16V1H9V5H5V9H1V16Z"/>
++      <path fill="#cbbd91" d="M0 13V8H4V4H8V0H13V2H10V6H6V10H2V13Z"/>
++    </g>
++  </defs>
++  <path fill="#81918a" d="M16 0h4v1h-4zM16 35h4v1h-4zM0 16h1v4H0zM35 16h1v4h-1z"/>
++  <use href="#corner"/>
++  <use href="#corner" transform="translate(36 0) scale(-1 1)"/>
++  <use href="#corner" transform="translate(0 36) scale(1 -1)"/>
++  <use href="#corner" transform="rotate(180 18 18)"/>
++</svg>
+diff --git a/src/shape-study/ui-kit/ui-kit.css b/src/shape-study/ui-kit/ui-kit.css
+new file mode 100644
+index 0000000..6a9e306
+--- /dev/null
++++ b/src/shape-study/ui-kit/ui-kit.css
+@@ -0,0 +1,269 @@
++@scope (.alt-ui) {
++    :scope, :scope * { box-sizing: border-box; }
++    :scope {
++      --ui-black: var(--alt-theme-surface, #000);
++      --ui-white: var(--alt-theme-text, #fff);
++      --step-shape: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%, 0 100%, 0 4px, 2px 4px, 2px 2px, 4px 2px);
++      background: var(--ui-black);
++      color: var(--ui-white);
++      color-scheme: dark;
++      scrollbar-color: var(--ui-white) var(--ui-black);
++      font: 15px/1.4 "Trebuchet MS", "Avenir Next", sans-serif;
++      font-synthesis: none;
++    }
++    .pixel-frame {
++      --frame-corner: 12px;
++      --frame-step: calc(var(--frame-corner) / 4);
++      --frame-cut: calc(2 * var(--frame-step));
++      position: relative;
++      isolation: isolate;
++      border: 1px solid transparent;
++    }
++    /* Clip the artwork, not the controls or their focus outlines. */
++    .pixel-frame::before, .pixel-frame::after {
++      content: "";
++      position: absolute;
++      inset: -1px;
++      z-index: -1;
++      pointer-events: none;
++    }
++    .pixel-frame::before, .pixel-frame::after, .control-surface, .control-surface::before {
++      clip-path: polygon(
++        var(--frame-cut) 0, calc(100% - var(--frame-cut)) 0,
++        calc(100% - var(--frame-cut)) var(--frame-step), calc(100% - var(--frame-step)) var(--frame-step),
++        calc(100% - var(--frame-step)) var(--frame-cut), 100% var(--frame-cut),
++        100% calc(100% - var(--frame-cut)), calc(100% - var(--frame-step)) calc(100% - var(--frame-cut)),
++        calc(100% - var(--frame-step)) calc(100% - var(--frame-step)), calc(100% - var(--frame-cut)) calc(100% - var(--frame-step)),
++        calc(100% - var(--frame-cut)) 100%, var(--frame-cut) 100%,
++        var(--frame-cut) calc(100% - var(--frame-step)), var(--frame-step) calc(100% - var(--frame-step)),
++        var(--frame-step) calc(100% - var(--frame-cut)), 0 calc(100% - var(--frame-cut)),
++        0 var(--frame-cut), var(--frame-step) var(--frame-cut),
++        var(--frame-step) var(--frame-step), var(--frame-cut) var(--frame-step)
++      );
++    }
++    .pixel-frame::before {
++      background: var(--ui-black);
++      box-shadow: inset 0 0 0 1px var(--ui-white);
++    }
++    .pixel-frame::after {
++      border: 1px solid transparent;
++      border-image: url("./pixel-frame.svg") 16 / var(--frame-corner);
++      filter: brightness(0) invert(1);
++    }
++    .view-bar { display: flex; gap: 4px; padding: 4px; }
++    button, summary, input, select { font: inherit; }
++    button, summary, select, input[type="range"] { cursor: pointer; }
++    :is(button, summary, input, select, a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; z-index: 1; }
++    .key, .ui-button, summary { position: relative; isolation: isolate; color: var(--ui-white); }
++    .key {
++      min-width: 44px;
++      min-height: 44px;
++      padding: 0;
++      border: 0;
++      background: none;
++      display: grid;
++      place-items: center;
++    }
++    .surface {
++      position: absolute;
++      inset: 0;
++      z-index: -1;
++      pointer-events: none;
++    }
++    .ui-light-sweep {
++      position: absolute;
++      inset: 0;
++      width: 100%;
++      height: 100%;
++      color: var(--ui-glint, var(--ui-white));
++      pointer-events: none;
++    }
++    .control-surface {
++      --frame-step: 2px;
++      --frame-cut: calc(2 * var(--frame-step));
++      background: var(--ui-white);
++    }
++    .control-surface::before {
++      --frame-cut: 3px;
++      --frame-step: 1px;
++      content: "";
++      position: absolute;
++      inset: 1px;
++      background: var(--control-face, var(--ui-black));
++    }
++    details[open] > summary .surface {
++      clip-path: var(--step-shape);
++      background: var(--ui-white);
++    }
++    details[open] > summary .surface::before {
++      content: "";
++      position: absolute;
++      inset: 2px;
++      clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 1px) calc(100% - 3px), calc(100% - 1px) calc(100% - 1px), calc(100% - 3px) calc(100% - 1px), calc(100% - 3px) 100%, 0 100%, 0 3px, 1px 3px, 1px 1px, 3px 1px);
++      background: var(--ui-black);
++    }
++    .key svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
++    .side-panel { --frame-corner: 16px; padding: 7px; }
++    .ui-disclosures--divided { row-gap: 0; }
++    details + details:not([open]),
++    .ui-disclosures--divided > details:first-child:not([open]) { border-top: 1px solid var(--ui-white); }
++    details + details[open],
++    .ui-disclosures--divided > details:first-child[open] { padding-top: 1px; }
++    summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; font-size: 13px; font-weight: 700; list-style: none; }
++    summary::-webkit-details-marker { display: none; }
++    summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateX(-2px) rotate(-45deg); flex: none; }
++    details[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
++    .field { display: grid; gap: 5px; padding: 12px; font-size: 13px; }
++    .field span { display: flex; justify-content: space-between; gap: 8px; }
++    output { font-variant-numeric: tabular-nums; }
++    input[type="range"] { width: 100%; margin: 0; }
++    .seed-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 360px; align-items: end; }
++    .ui-field { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
++    .seed-input, .generate { position: relative; isolation: isolate; min-width: 0; }
++    .seed-input { display: grid; }
++    .ui-input, .ui-select, .ui-button, .generate { min-width: 0; min-height: 44px; border: 0; padding: 8px 12px; background: transparent; }
++    .ui-input, .ui-select { color: var(--ui-white); width: 100%; font-variant-numeric: tabular-nums; }
++    .ui-select option { background: var(--ui-black); color: var(--ui-white); }
++    .ui-input[type="color"] { padding: 8px; }
++    .ui-group { display: flex; flex-wrap: wrap; gap: 8px; }
++    .ui-hint { font-size: 12px; }
++    .generate { --control-face: var(--ui-white); color: var(--ui-black); font-weight: 700; }
++    .generate:focus-visible { outline-color: var(--ui-white); }
++    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
++    @media (forced-colors: none) {
++      :is(.key[aria-pressed="true"], .ui-button[aria-pressed="true"], .seed-input:has(:enabled:hover)) > .control-surface::before { inset: 2px; }
++      .key:enabled:hover svg { stroke-width: 2.5; }
++      :is(.key, .ui-button):enabled:active { --control-face: var(--ui-white); color: var(--ui-black); }
++      summary:hover,
++      :is(.generate, .ui-button):enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
++      summary:active { color: var(--ui-black); }
++      summary:active .surface { clip-path: var(--step-shape); background: var(--ui-white); }
++      details[open] > summary:active .surface::before { background: var(--ui-white); }
++      .seed-input:has(:enabled:active) { --control-face: var(--ui-white); }
++      .seed-input :enabled:active { color: var(--ui-black); }
++      .seed-input input::selection { color: var(--ui-black); background: var(--ui-white); }
++      .generate:enabled:active { --control-face: var(--ui-black); color: var(--ui-white); }
++      input[type="range"] {
++        --thumb-face: var(--ui-white);
++        --thumb-stroke: 2px;
++        --track-face: var(--ui-black);
++        appearance: none;
++        height: 24px;
++        background: transparent;
++      }
++      input[type="range"]:enabled:hover { --thumb-face: var(--ui-black); }
++      input[type="range"]:enabled:active { --thumb-stroke: 4px; --track-face: var(--ui-white); }
++      input[type="range"]::-webkit-slider-runnable-track {
++        box-sizing: border-box;
++        height: 4px;
++        border: 1px solid var(--ui-white);
++        background: var(--track-face);
++      }
++      input[type="range"]::-moz-range-track {
++        box-sizing: border-box;
++        height: 4px;
++        border: 1px solid var(--ui-white);
++        background: var(--track-face);
++      }
++      input[type="range"]::-webkit-slider-thumb {
++        box-sizing: border-box;
++        width: 14px;
++        height: 14px;
++        border: var(--thumb-stroke) solid var(--ui-white);
++        border-radius: 0;
++        background: var(--thumb-face);
++        appearance: none;
++        margin-top: -6px;
++      }
++      input[type="range"]::-moz-range-thumb {
++        box-sizing: border-box;
++        width: 14px;
++        height: 14px;
++        border: var(--thumb-stroke) solid var(--ui-white);
++        border-radius: 0;
++        background: var(--thumb-face);
++      }
++      input[type="range"]:disabled { --thumb-face: var(--ui-black); --thumb-stroke: 1px; }
++      input[type="range"]:disabled::-webkit-slider-runnable-track { border-style: dashed; }
++      input[type="range"]:disabled::-moz-range-track { border-style: dashed; }
++      :is(button:disabled, .seed-input:has(:disabled)) > .control-surface {
++        clip-path: none;
++        background: var(--ui-black);
++        border: 1px dashed var(--ui-white);
++      }
++      :is(button:disabled, .seed-input:has(:disabled)) > .control-surface::before { display: none; }
++      .generate:disabled { color: var(--ui-white); }
++      .ui-select-field .seed-input::after {
++        content: "";
++        position: absolute;
++        inset-inline-end: 14px;
++        inset-block-start: 17px;
++        width: 7px;
++        height: 7px;
++        border: solid var(--ui-white);
++        border-width: 0 1px 1px 0;
++        transform: rotate(45deg);
++        pointer-events: none;
++      }
++      .ui-select-field .seed-input:has(select:enabled:active)::after { border-color: var(--ui-black); }
++      .ui-select { appearance: none; padding-inline-end: 30px; }
++      .ui-input:disabled { -webkit-text-fill-color: currentColor; }
++    }
++    :disabled { cursor: not-allowed; }
++    .ui-check { display: flex; align-items: center; gap: 8px; position: relative; min-height: 28px; font-size: 13px; }
++    .ui-check:has(input:enabled) { cursor: pointer; }
++    .ui-check:has(input:disabled) { cursor: not-allowed; }
++    .ui-check input { flex: none; margin: 0; }
++    .ui-check-mark { display: none; }
++    .ui-link { color: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
++    .ui-link:hover { text-decoration-thickness: 2px; }
++    .ui-link[aria-current]:not(:focus-visible) { outline: 1px solid currentColor; }
++    .ui-link:active { background: var(--ui-white); color: var(--ui-black); }
++    .ui-status { padding: 8px 12px; border-inline-start: 2px solid currentColor; }
++    .ui-status[role="alert"] { border: 2px solid currentColor; }
++    .ui-loader { display: flex; align-items: center; gap: 10px; }
++    .ui-loading-mark { display: flex; gap: 3px; flex: none; }
++    .ui-loading-mark i { width: 6px; height: 6px; border: 1px solid currentColor; }
++    .ui-loading-mark i:first-child { background: currentColor; }
++    .ui-progress { width: 100%; height: 12px; }
++    @media (forced-colors: none) {
++      .ui-check input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
++      .ui-check-mark { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1px solid var(--ui-white); }
++      .ui-check input:enabled:hover + .ui-check-mark { box-shadow: inset 0 0 0 1px currentColor; }
++      .ui-check input:enabled:active + .ui-check-mark { background: var(--ui-white); color: var(--ui-black); }
++      .ui-check input:checked + .ui-check-mark::before {
++        content: "";
++        width: 8px;
++        height: 5px;
++        border: solid currentColor;
++        border-width: 0 0 2px 2px;
++        transform: translateY(-1px) rotate(-45deg);
++      }
++      .ui-check input:focus-visible + .ui-check-mark { outline: 2px solid currentColor; outline-offset: 2px; }
++      .ui-check input:disabled + .ui-check-mark { border-style: dashed; }
++      .ui-progress[value] { appearance: none; border: 1px solid var(--ui-white); background: var(--ui-black); }
++      .ui-progress[value]::-webkit-progress-bar { background: var(--ui-black); }
++      .ui-progress[value]::-webkit-progress-value { background: var(--ui-white); }
++      .ui-progress[value]::-moz-progress-bar { background: var(--ui-white); }
++    }
++    @media (prefers-reduced-motion: no-preference) {
++      .ui-loading-mark i { animation: alt-ui-loading 1.05s steps(1, end) infinite; }
++      .ui-loading-mark i:nth-child(2) { animation-delay: .35s; }
++      .ui-loading-mark i:nth-child(3) { animation-delay: .7s; }
++    }
++    @media (forced-colors: active) {
++      .pixel-frame { border-color: CanvasText; background: Canvas; }
++      .pixel-frame::before, .pixel-frame::after { display: none; }
++      .control-surface { clip-path: none; border: 1px solid currentColor; }
++      .control-surface::before { display: none; }
++      :is(.key[aria-pressed="true"], .ui-button[aria-pressed="true"], details[open] > summary) .surface { clip-path: none; border: 2px solid Highlight; }
++      :is(button:enabled, summary, .seed-input:has(:enabled)):hover > .surface { outline: 1px dashed Highlight; outline-offset: -3px; }
++      :is(button:enabled, summary, .seed-input:has(:enabled)):active > .surface { outline: 2px solid Highlight; outline-offset: -4px; }
++      input[type="range"]:hover:not(:focus-visible) { outline: 1px dashed Highlight; }
++      input[type="range"]:active:not(:focus-visible) { outline: 2px solid Highlight; }
++    }
++    @keyframes alt-ui-loading {
++      0% { background: currentColor; }
++      33.333%, 100% { background: transparent; }
++    }
++}
+diff --git a/src/shape-study/ui-kit/ui-kit.d.ts b/src/shape-study/ui-kit/ui-kit.d.ts
+new file mode 100644
+index 0000000..9961371
+--- /dev/null
++++ b/src/shape-study/ui-kit/ui-kit.d.ts
+@@ -0,0 +1,46 @@
++type ListenerOptions = { signal?: AbortSignal };
++type Wrapped<T extends HTMLElement> = { root: HTMLLabelElement; input: T };
++
++export function element<K extends keyof HTMLElementTagNameMap>(
++  tag: K, className?: string, text?: string,
++): HTMLElementTagNameMap[K];
++export function face(target: HTMLElement, framed?: boolean): HTMLSpanElement;
++export function button(label: string, options?: ListenerOptions & {
++  type?: 'button' | 'submit' | 'reset'; primary?: boolean; icon?: string;
++  pressed?: boolean; disabled?: boolean; onClick?: (event: MouseEvent) => void;
++}): HTMLButtonElement;
++export function setPressed(node: HTMLButtonElement, pressed?: boolean): void;
++export function group(label: string, options?: { toolbar?: boolean }): HTMLDivElement;
++export function panel(label?: string): HTMLElement;
++export function panel<K extends keyof HTMLElementTagNameMap>(label: string | undefined, options: { tag: K }): HTMLElementTagNameMap[K];
++export function accordion(label: string, options?: { open?: boolean }): {
++  root: HTMLDetailsElement; summary: HTMLElement; surface: HTMLSpanElement;
++};
++export function slider(label: string, options?: ListenerOptions & {
++  min?: number; max?: number; step?: number; value?: number; disabled?: boolean;
++  accessibleLabel?: string; format?: (value: number) => string; onInput?: (value: number) => void;
++}): Wrapped<HTMLInputElement> & { setValue: (value: number) => void };
++export function checkbox(label: string, options?: ListenerOptions & {
++  checked?: boolean; disabled?: boolean; name?: string; onChange?: (checked: boolean) => void;
++}): Wrapped<HTMLInputElement>;
++export function inputField(label: string, options?: ListenerOptions & {
++  type?: 'text' | 'number' | 'color'; value?: string | number; name?: string;
++  min?: number; max?: number; step?: number; pattern?: string; inputMode?: string;
++  required?: boolean; disabled?: boolean; onInput?: (value: string) => void;
++} & ({ hint?: never; hintId?: never } | { hint: string; hintId: string })): Wrapped<HTMLInputElement>;
++export function selectField(label: string, options: readonly (readonly [string, string])[], config?: ListenerOptions & {
++  value?: string; disabled?: boolean; onChange?: (value: string) => void;
++}): Wrapped<HTMLSelectElement>;
++export function routeLink(label: string, href: string, options?: { current?: boolean }): HTMLAnchorElement;
++export function status(text?: string, options?: { error?: boolean; visuallyHidden?: boolean }): HTMLDivElement;
++export function loader(label: string): HTMLDivElement;
++export function setBusy(region: HTMLElement, busy: boolean): void;
++export function progress(label: string, options?: { value?: number; max?: number }): {
++  root: HTMLLabelElement; control: HTMLProgressElement;
++};
++export function seedForm(options: ListenerOptions & {
++  value: number; onSubmit?: (requestedSeed: number | undefined) => void;
++}): {
++  root: HTMLFormElement; input: HTMLInputElement; action: HTMLButtonElement;
++  setSeed: (seed: number) => void; setPending: (pending: boolean) => void;
++};
+diff --git a/src/shape-study/ui-kit/ui-kit.js b/src/shape-study/ui-kit/ui-kit.js
+new file mode 100644
+index 0000000..e0f03c9
+--- /dev/null
++++ b/src/shape-study/ui-kit/ui-kit.js
+@@ -0,0 +1,214 @@
++// Native elements retain keyboard, focus, form, and assistive-technology behavior.
++export function element(tag, className = '', text = '') {
++  const node = document.createElement(tag);
++  if (className) node.className = className;
++  if (text) node.textContent = text;
++  return node;
++}
++
++function listen(node, event, handler, signal) {
++  if (handler) node.addEventListener(event, handler, { signal });
++}
++
++export function face(target, framed = false) {
++  const surface = element('span', framed ? 'surface control-surface' : 'surface');
++  surface.setAttribute('aria-hidden', 'true');
++  target.prepend(surface);
++  return surface;
++}
++
++export function button(label, {
++  type = 'button', primary = false, icon, pressed, disabled = false, onClick, signal,
++} = {}) {
++  const node = element('button', primary ? 'generate' : icon ? 'key' : 'ui-button');
++  node.type = type;
++  node.disabled = disabled;
++  setPressed(node, pressed);
++  face(node, true);
++  if (icon) {
++    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
++    const path = document.createElementNS(svg.namespaceURI, 'path');
++    svg.setAttribute('viewBox', '0 0 20 20');
++    svg.setAttribute('aria-hidden', 'true');
++    path.setAttribute('d', icon);
++    svg.append(path);
++    node.append(svg);
++    node.setAttribute('aria-label', label);
++    node.title = label;
++  } else node.append(element('span', 'ui-button-label', label));
++  listen(node, 'click', onClick, signal);
++  return node;
++}
++
++export function setPressed(node, pressed) {
++  if (pressed === undefined) node.removeAttribute('aria-pressed');
++  else node.setAttribute('aria-pressed', String(pressed));
++}
++
++export function group(label, { toolbar = false } = {}) {
++  const node = element('div', toolbar ? 'view-bar pixel-frame' : 'ui-group');
++  node.setAttribute('role', 'group');
++  node.setAttribute('aria-label', label);
++  return node;
++}
++
++export function panel(label, { tag = 'aside' } = {}) {
++  const node = element(tag, 'side-panel pixel-frame');
++  if (label) node.setAttribute('aria-label', label);
++  return node;
++}
++
++export function accordion(label, { open = false } = {}) {
++  const root = element('details');
++  const summary = element('summary', '', label);
++  const surface = face(summary);
++  root.open = open;
++  root.append(summary);
++  return { root, summary, surface };
++}
++
++export function slider(label, {
++  min = 0, max = 100, step = 1, value = min, disabled = false,
++  accessibleLabel, format = String, onInput, signal,
++} = {}) {
++  const root = element('label', 'field');
++  const heading = element('span');
++  const valueLabel = element('output');
++  valueLabel.setAttribute('aria-hidden', 'true');
++  heading.append(element('b', '', label), valueLabel);
++  const input = element('input');
++  input.type = 'range';
++  Object.assign(input, { min: String(min), max: String(max), step: String(step), disabled });
++  input.setAttribute('aria-label', accessibleLabel ?? label);
++  const setValue = next => {
++    input.value = String(next);
++    valueLabel.value = format(input.valueAsNumber);
++  };
++  setValue(value);
++  listen(input, 'input', () => {
++    setValue(input.valueAsNumber);
++    onInput?.(input.valueAsNumber);
++  }, signal);
++  root.append(heading, input);
++  return { root, input, setValue };
++}
++
++export function checkbox(label, { checked = false, disabled = false, name, onChange, signal } = {}) {
++  const root = element('label', 'ui-check');
++  const input = element('input');
++  Object.assign(input, { type: 'checkbox', checked, disabled });
++  if (name) input.name = name;
++  const mark = element('span', 'ui-check-mark');
++  mark.setAttribute('aria-hidden', 'true');
++  root.append(input, mark, element('span', '', label));
++  listen(input, 'change', () => onChange?.(input.checked), signal);
++  return { root, input };
++}
++
++function wrapField(label, input, { className = '', hint, hintId } = {}) {
++  const root = element('label', `ui-field${className ? ` ${className}` : ''}`);
++  const control = element('span', 'seed-input');
++  face(control, true);
++  control.append(input);
++  root.append(element('span', '', label), control);
++  if (hint !== undefined) {
++    if (!hintId) throw new TypeError('A hint needs a unique hintId.');
++    const description = element('small', 'ui-hint', hint);
++    description.id = hintId;
++    root.append(description);
++    input.setAttribute('aria-describedby', hintId);
++  }
++  return { root, input };
++}
++
++export function inputField(label, {
++  type = 'text', value, name, min, max, step, pattern, inputMode, required = false,
++  disabled = false, hint, hintId, onInput, signal,
++} = {}) {
++  const input = element('input', 'ui-input');
++  input.type = type;
++  for (const [key, val] of Object.entries({ value, name, min, max, step, pattern, inputMode })) {
++    if (val !== undefined) input[key] = String(val);
++  }
++  Object.assign(input, { required, disabled });
++  listen(input, 'input', () => onInput?.(input.value), signal);
++  return wrapField(label, input, { hint, hintId });
++}
++
++export function selectField(label, options, { value, disabled = false, onChange, signal } = {}) {
++  const input = element('select', 'ui-select');
++  input.disabled = disabled;
++  for (const [key, text] of options) {
++    const option = element('option', '', text);
++    option.value = key;
++    input.append(option);
++  }
++  if (value !== undefined) input.value = value;
++  listen(input, 'change', () => onChange?.(input.value), signal);
++  return wrapField(label, input, { className: 'ui-select-field' });
++}
++
++export function routeLink(label, href, { current = false } = {}) {
++  const node = element('a', 'ui-link', label);
++  node.href = href;
++  if (current) node.setAttribute('aria-current', 'location');
++  return node;
++}
++
++export function status(text = '', { error = false, visuallyHidden = false } = {}) {
++  const node = element('div', visuallyHidden ? 'sr-only' : 'ui-status', text);
++  node.setAttribute('role', error ? 'alert' : 'status');
++  return node;
++}
++
++export function loader(label) {
++  const node = status();
++  node.classList.add('ui-loader');
++  const mark = element('span', 'ui-loading-mark');
++  mark.setAttribute('aria-hidden', 'true');
++  for (let i = 0; i < 3; i++) mark.append(element('i'));
++  node.append(mark, element('span', '', label));
++  return node;
++}
++
++export function setBusy(region, busy) {
++  region.setAttribute('aria-busy', String(busy));
++}
++
++export function progress(label, { value, max = 100 } = {}) {
++  const root = element('label', 'ui-field');
++  const control = element('progress', 'ui-progress');
++  control.max = max;
++  if (value !== undefined) control.value = value;
++  root.append(element('span', '', label), control);
++  return { root, control };
++}
++
++export function seedForm({ value, onSubmit, signal }) {
++  const root = element('form', 'seed-row');
++  const field = inputField('Seed', {
++    name: 'seed', value, inputMode: 'numeric', pattern: '[0-9]{1,6}', required: true,
++  });
++  field.input.title = 'Enter a whole number from 0 to 999999.';
++  const action = button('Random', { type: 'submit', primary: true });
++  const label = action.querySelector('.ui-button-label');
++  let current = value;
++  const edited = () => field.input.value !== '' && Number(field.input.value) !== current;
++  const sync = () => { label.textContent = edited() ? 'Generate' : 'Random'; };
++  listen(field.input, 'input', sync, signal);
++  listen(root, 'submit', event => {
++    event.preventDefault();
++    if (!action.disabled && root.reportValidity()) onSubmit?.(edited() ? Number(field.input.value) : undefined);
++  }, signal);
++  const setSeed = next => {
++    current = next;
++    field.input.value = String(next);
++    sync();
++  };
++  const setPending = pending => {
++    field.input.disabled = action.disabled = pending;
++    setBusy(root, pending);
++  };
++  root.append(field.root, action);
++  return { root, input: field.input, action, setSeed, setPending };
++}
+diff --git a/src/world-family/render/island-sun.ts b/src/world-family/render/island-sun.ts
+index e8a7c98..6c7b525 100644
+--- a/src/world-family/render/island-sun.ts
++++ b/src/world-family/render/island-sun.ts
+@@ -71,6 +71,18 @@ export function sunParameters(settings: SunSettings): URLSearchParams {
+ }
+ 
+ interface Normal { x: number; y: number; z: number }
++export const SUN_SKY_COLOR = [0.92, 0.98, 1.08] as const;
++
++export function sunLighting(settings: SunSettings) {
++  const azimuth = settings.azimuth * Math.PI / 180, elevation = settings.elevation * Math.PI / 180;
++  const ca = Math.cos(azimuth), sa = Math.sin(azimuth), ce = Math.cos(elevation), se = Math.sin(elevation);
++  return {
++    direction: { x: ca * ce, y: sa * ce, z: se },
++    axis: { ca, sa, ce, se },
++    directColor: [1 + settings.warmth * 0.12, 1 - settings.warmth * 0.04, 1 - settings.warmth * 0.22] as const,
++  };
++}
++
+ export interface IslandSun {
+   readonly settings: Readonly<SunSettings>;
+   /** Unit vector towards the sun; azimuth runs from +X towards +Y, Z is up. */
+@@ -89,9 +101,9 @@ export interface IslandSun {
+  */
+ export function createIslandSun(triangles: readonly LandTriangle[], settings: SunSettings = DEFAULT_SUN): IslandSun {
+   const valid = Object.freeze(validateSunSettings(settings));
+-  const azimuth = valid.azimuth * Math.PI / 180, elevation = valid.elevation * Math.PI / 180;
+-  const ca = Math.cos(azimuth), sa = Math.sin(azimuth), ce = Math.cos(elevation), se = Math.sin(elevation);
+-  const direction = Object.freeze({ x: ca * ce, y: sa * ce, z: se });
++  const light = sunLighting(valid);
++  const direction = Object.freeze(light.direction);
++  const { ca, sa, ce, se } = light.axis;
+   const ux = -sa, uy = ca, vx = -ca * se, vy = -sa * se, vz = ce;
+   let minX = Infinity, minY = Infinity, minZ = Infinity;
+   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity, front = -Infinity;
+@@ -246,9 +258,9 @@ export function createIslandSun(triangles: readonly LandTriangle[], settings: Su
+     const visible = Number.isFinite(rawVisibility) ? Math.max(0, Math.min(1, rawVisibility)) : 1;
+     const direct = valid.intensity * cosine * (1 - valid.shadowStrength * (1 - visible)) * cloudTransmission;
+     const sky = valid.skyFill * (0.8 + 0.2 * Math.max(0, normal.z)) * skyFillScale;
+-    const red = direct * (1 + valid.warmth * 0.12) + sky * 0.92;
+-    const green = direct * (1 - valid.warmth * 0.04) + sky * 0.98;
+-    const blue = direct * (1 - valid.warmth * 0.22) + sky * 1.08;
++    const red = direct * light.directColor[0] + sky * SUN_SKY_COLOR[0];
++    const green = direct * light.directColor[1] + sky * SUN_SKY_COLOR[1];
++    const blue = direct * light.directColor[2] + sky * SUN_SKY_COLOR[2];
+     return [channel(color[0], red), channel(color[1], green), channel(color[2], blue)];
+   }
+   return Object.freeze({ settings: valid, direction, visibility, shade });
+diff --git a/src/world-family/sun-controls.ts b/src/world-family/sun-controls.ts
+new file mode 100644
+index 0000000..6b270eb
+--- /dev/null
++++ b/src/world-family/sun-controls.ts
+@@ -0,0 +1,91 @@
++import { action, el, section } from '../pilot/ui';
++import { DEFAULT_SUN, type SunSettings } from './render/island-sun';
++
++const lightFields = [
++  ['azimuth', 'Sun direction', 0, 360, 1],
++  ['elevation', 'Sun elevation', 10, 85, 1],
++  ['intensity', 'Sun intensity', 0, 2, 0.05],
++  ['skyFill', 'Sky fill', 0, 1, 0.05],
++  ['warmth', 'Sun warmth', 0, 1, 0.05],
++] as const;
++const shadowFields = [
++  ['shadowStrength', 'Shadow strength', 0, 1, 0.05],
++  ['softness', 'Shadow softness', 0, 8, 0.1],
++] as const;
++
++export function createSunControls(
++  initial: SunSettings, change: (next: SunSettings) => void, signal: AbortSignal,
++  options: {
++    shadows?: boolean; help?: string;
++    uiKit?: {
++      slider(label: string, min: number, max: number, step: number, change: (value: number) => void): HTMLLabelElement;
++      button(label: string, change: () => void): HTMLButtonElement;
++    };
++  } = {},
++) {
++  let settings = initial;
++  const element = section(options.shadows ? 'Sun and shadows' : 'Sun');
++  const stack = el('div', 'p-world-stack');
++  const inputs = new Map<keyof SunSettings, HTMLInputElement | HTMLSelectElement>();
++  const readouts = new Map<keyof SunSettings, HTMLOutputElement>();
++  for (const [key, label, min, max, step] of options.shadows ? [...lightFields, ...shadowFields] : lightFields) {
++    if (options.uiKit) {
++      const row = options.uiKit.slider(label, min, max, step, value => change({ ...settings, [key]: value }));
++      inputs.set(key, row.querySelector('input')!);
++      readouts.set(key, row.querySelector('output')!);
++      stack.append(row);
++      continue;
++    }
++    const row = el('label', 'p-slider');
++    const heading = el('span', 'p-slider-heading');
++    const input = el('input');
++    input.type = 'range';
++    input.min = String(min);
++    input.max = String(max);
++    input.step = String(step);
++    input.setAttribute('aria-label', label);
++    const readout = el('output');
++    inputs.set(key, input);
++    readouts.set(key, readout);
++    heading.append(el('span', '', label), readout);
++    row.append(heading, input);
++    input.addEventListener('input', () => change({ ...settings, [key]: input.valueAsNumber }), { signal });
++    stack.append(row);
++  }
++  if (options.shadows) for (const [key, label, choices] of [
++    ['shadowMode', 'Shadow mode', [['hard', 'Hard'], ['filtered', 'Filtered'], ['contact', 'Contact hardening']]],
++    ['mapSize', 'Shadow quality', [['512', '512'], ['1024', '1024'], ['2048', '2048']]],
++  ] as const) {
++    const row = el('label', 'p-world-seed', label);
++    const input = el('select');
++    input.setAttribute('aria-label', label);
++    for (const [value, text] of choices) {
++      const option = el('option', '', text);
++      option.value = value;
++      input.append(option);
++    }
++    inputs.set(key, input);
++    input.addEventListener('change', () => change(key === 'mapSize'
++      ? { ...settings, mapSize: Number(input.value) as SunSettings['mapSize'] }
++      : { ...settings, shadowMode: input.value as SunSettings['shadowMode'] }), { signal });
++    row.append(input);
++    stack.append(row);
++  }
++  const resetSun = () => change({ ...DEFAULT_SUN });
++  const reset = options.uiKit?.button('Reset sun', resetSun) ?? action('Reset sun', resetSun, signal);
++  stack.append(reset);
++  if (options.help) stack.append(el('p', 'landform-help', options.help));
++  element.append(stack);
++  function update(next: SunSettings, disabled = false) {
++    settings = next;
++    for (const [key, input] of inputs) {
++      input.value = String(settings[key]);
++      input.disabled = disabled || (key === 'softness' && settings.shadowMode === 'hard');
++      const readout = readouts.get(key);
++      if (readout) readout.value = `${settings[key]}${key === 'azimuth' || key === 'elevation' || (key === 'softness' && settings.shadowMode === 'contact') ? '°' : ''}`;
++    }
++    reset.disabled = disabled;
++  }
++  update(initial);
++  return { element, content: stack, update };
++}

@@ -25,6 +25,7 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
 import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
 import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
+import { settlementOverlayColor } from './island-settlement-overlay';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
@@ -709,18 +710,20 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
                   y: face.a.y+face.u.y*u+face.v.y*v,
                   z: face.a.z+face.u.z*u+face.v.z*v,
                 };
-                const color = canShadeLayer
+                const baseColor = canShadeLayer
                   ? (projection === 'plan' && layerState.materials && !layerState.uvChecker && !layerState.normals && !diagnostics.checker && !diagnostics.regions
                     ? environment.surface.shadeLayer(face.triangle, point, { ...layerState, textures: false, lighting: false }, diagnostics, resolution)
                     : environment.surface.shadeLayer(face.triangle, point, layerState, diagnostics, resolution))
                   : defaultShade(face.triangle,point);
+                const color = settlementOverlayColor(environment.surface.settlements, face.triangle, point, baseColor, diagnostics, environment.settlementCandidates);
                 const offset = ((face.y+y)*ATLAS_SIZE+face.x+x)*4;
                 pixels[offset] = color[0]; pixels[offset+1] = color[1]; pixels[offset+2] = color[2];
                 if (ambient) {
-                  const sky = canShadeLayer
+                  const skyBase = canShadeLayer
                     ? environment.surface.shadeLayer(face.triangle,point,layerState,diagnostics,resolution,0)
                     : projection === 'plan' || diagnostics.checker || diagnostics.regions || diagnostics.groundMask
-                      ? color : environment.surface.shade(face.triangle,point,0);
+                      ? baseColor : environment.surface.shade(face.triangle,point,0);
+                  const sky = settlementOverlayColor(environment.surface.settlements, face.triangle, point, skyBase, diagnostics, environment.settlementCandidates);
                   ambient.set([sky[0],sky[1],sky[2],255],offset);
                 }
                 const material = washSurface ? environment.surface.material(point.x,point.y) : undefined;

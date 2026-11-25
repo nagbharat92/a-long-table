@@ -1,0 +1,2 @@
+# Unified diff context lines can intentionally contain trailing spaces.
+*.patch text eol=lf whitespace=-blank-at-eol

@@ -1,0 +1,69 @@
+export const demoGroups = [
+  { id: 'v3', title: 'V3', description: 'Sculptable polygon terrain.' },
+  { id: 'v2', title: 'V2', description: 'Procedural islands and studies of terrain, materials, and water.' },
+  { id: 'v1', title: 'V1', description: 'The original island.' },
+  { id: 'shared', title: 'Shared', description: 'Gameplay, explorers, and UI tools.' },
+] as const;
+
+export type DemoGroup = (typeof demoGroups)[number]['id'];
+
+interface Destination {
+  route?: string;
+  app?: 'sculpting' | 'terrain' | 'textures' | 'benches' | 'style';
+}
+
+export interface Demo extends Destination {
+  id: string;
+  title: string;
+  description: string;
+  group: DemoGroup;
+  image: string;
+  variations?: readonly (Destination & { title: string })[];
+}
+
+export const homeDemos: readonly Demo[] = [
+  { id: 'base-shapes-v3', title: 'Base Shapes V3', description: 'Raise and carve terrain on a polygon grid.', group: 'v3', app: 'sculpting', image: 'base-shapes-v3' },
+  { id: 'island', title: 'Island Explorer', description: 'Explore procedural coasts, roads, settlements, clouds, and water.', group: 'v2', route: 'island', image: 'island', variations: [
+    { title: 'Open Settlements view', route: 'island?seed=902484&mainRoad=1&settlements=1&water=still' },
+  ] },
+  { id: 'base-shapes', title: 'Base Shapes and Water', description: 'Study the Lowlands foundation, offshore wave arcs, beach run-up, and raised terrain.', group: 'v2', app: 'terrain', route: 'base', image: 'base-shapes', variations: [
+    { title: 'Open Upland Shapes', app: 'terrain', route: 'uplands' },
+  ] },
+  { id: 'textures', title: 'Textures', description: 'Tune Lowlands surfaces and compare cliff materials.', group: 'v2', app: 'textures', route: 'textures', image: 'textures', variations: [
+    { title: 'Open Uplands Materials', app: 'terrain', route: 'uplands-material' },
+  ] },
+  { id: 'benches', title: 'Benches', description: 'Raised shelves and cliff faces on the Lowlands, including the opposing cliffs layout.', group: 'v2', app: 'benches', route: 'benches', image: 'benches', variations: [
+    { title: 'Open Opposing Cliffs', app: 'benches', route: 'benches?benchLayout=opposing' },
+  ] },
+  { id: 'paths', title: 'Paths', description: 'A cliff descent that switches from a ledge to a switchback as the cliff gets taller.', group: 'v2', app: 'benches', route: 'paths', image: 'paths' },
+  { id: 'style', title: 'Style', description: 'Compare four visual treatments on the same island.', group: 'v2', app: 'style', route: 'style', image: 'style' },
+  { id: 'island-v1', title: 'Original Island', description: 'The preserved V1 terrain and landform renderer.', group: 'v1', route: 'island?version=v1&seed=902479&paused=1', image: 'island-v1' },
+  { id: 'play', title: 'Play', description: 'Explore the island and gather berries.', group: 'shared', route: 'play?seed=42', image: 'play' },
+  { id: 'navigation', title: 'Navigation Explorer', description: 'Movement, terrain costs, and route inspection.', group: 'shared', route: 'navigation', image: 'navigation' },
+  { id: 'character', title: 'Character Explorer', description: 'Create, animate, and customize Bunny, Bear, and Cat.', group: 'shared', route: 'character', image: 'character' },
+  { id: 'foliage', title: 'Foliage Explorer', description: 'Plants, trees, ground assets, and the bush patch study.', group: 'shared', route: 'foliage', image: 'foliage' },
+  { id: 'ui', title: 'UI Explorer', description: 'Shared controls, foundations, and interaction states.', group: 'shared', route: 'ui', image: 'ui' },
+];
+
+const consolidated: Readonly<Record<string, string>> = {
+  'settlements': 'island', 'main-road': 'island', 'beach-harmony': 'island', 'cloud-shadows': 'island',
+  'cloud-reflections': 'island', 'water-optics': 'island',
+  'water': 'base-shapes', 'water-depth-study': 'base-shapes', 'base-shapes-water-trial': 'base-shapes',
+  'upland-shapes': 'base-shapes', 'uplands-materials': 'textures', 'opposing-cliffs': 'benches',
+  'bush-patch': 'foliage', 'ui-showcase': 'ui',
+};
+
+export function getDemo(id: string | null): Demo | undefined {
+  if (!id) return undefined;
+  const canonical = Object.hasOwn(consolidated, id) ? consolidated[id] : id;
+  return homeDemos.find(demo => demo.id === canonical);
+}
+
+export function demoHref(id: string): string {
+  return `#/demo?id=${encodeURIComponent(id)}`;
+}
+
+export function launchHref(destination: Destination, base: string): string {
+  const hash = destination.route ? `#/${destination.route}` : '';
+  return destination.app ? `${base}studies/${destination.app}/index.html${hash}` : hash;
+}

@@ -72,6 +72,11 @@ physically exact rough-surface transport.
 
 ## Run
 
+The demo library is ordered V3, V2, V1, then Shared. Related variations use one
+catalog entry in `src/pilot/demo-catalog.ts`. The production build packages the
+standalone studies in `dist/studies/`; `npm run build && npm run preview` serves
+them with the gallery, without individual preview servers.
+
 Requires Node.js 22.12 or newer.
 
 ```sh

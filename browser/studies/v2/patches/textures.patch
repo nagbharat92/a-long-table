@@ -1,0 +1,3599 @@
+diff --git a/src/pilot/ui.ts b/src/pilot/ui.ts
+index 0f5d62b..c5c9503 100644
+--- a/src/pilot/ui.ts
++++ b/src/pilot/ui.ts
+@@ -136,13 +136,16 @@ export function createShell(route: string, signal: AbortSignal): PilotShell {
+   };
+   const settings = el('details', 'p-settings');
+   settings.append(el('summary', '', 'Preview settings'));
+-  const notes = el('p', 'p-muted', 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');
++  const notes = el('p', 'p-muted', route === 'water' || route === 'textures'
++    ? 'Study settings and rotation stay in the URL. Reloading or applying an update resets zoom and animation clocks.'
++    : 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');
+   const look = section('Frame study');
+   const skin = choices('Frame study', [{ value: 'ink', label: 'Ink / solid' }, { value: 'line', label: 'Line / outlined' }], 'ink', value => {
+     root.dataset.skin = value;
+   }, signal);
+   look.append(skin.element);
+-  settings.append(look, notes, previewControls);
++  if (route !== 'water' && route !== 'textures') settings.append(look);
++  settings.append(notes, previewControls);
+   header.append(navigation, subject, primary);
+   scroll.append(error, sessionControls, tray, toolsContent, settings);
+   panel.append(header, scroll);
+diff --git a/src/pilot/world-family.css b/src/pilot/world-family.css
+index 150170a..ade8123 100644
+--- a/src/pilot/world-family.css
++++ b/src/pilot/world-family.css
+@@ -36,6 +36,15 @@
+ .p-world-family .landform-notes p + p { margin-top: 12px; }
+ .p-world-family .landform-status { display: block; margin-top: 12px; }
+ .p-world-family .landform-generation-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
++.p-world-family .water-recipe { display: grid; gap: 24px; min-width: 0; }
++.p-world-family .water-recipe-stage + .water-recipe-stage { margin-top: 0; border-top: 1px solid var(--game-edge); padding-top: 24px; }
++.p-world-family .water-recipe-stage > .landform-help { margin: 8px 0 16px; }
++.p-world-family .water-recipe-group { min-width: 0; margin: 0; padding: 0 0 0 12px; border: 0; border-left: 1px solid var(--game-edge); }
++.p-world-family .water-recipe-group + .water-recipe-group { margin-top: 20px; }
++.p-world-family .water-recipe-group legend { padding: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--game-paper); }
++.p-world-family .water-recipe .p-world-stack > label + label { margin-top: 0; }
++.p-world-family .water-recipe .p-slider-heading { gap: 8px; }
++.p-world-family .water-recipe output { flex-shrink: 0; }
+ .p-world-journal { font-size: 13px; }
+ .p-world-journal summary { color: var(--game-active); }
+ .p-world-journal section { margin-top: 16px; }
+diff --git a/src/texture-study/beach-settings.ts b/src/texture-study/beach-settings.ts
+new file mode 100644
+index 0000000..3f86d6e
+--- /dev/null
++++ b/src/texture-study/beach-settings.ts
+@@ -0,0 +1,87 @@
++import { BEACH_PALETTE } from './palettes';
++
++export const BEACH_COLORS = [
++  ['beachWet', 'Wet sand'],
++  ['beachDamp', 'Damp sand'],
++  ['beachMid', 'Middle sand'],
++  ['beachColor', 'Dry sand'],
++  ['beachPale', 'Inland sand'],
++  ['beachSand', 'Sand color'],
++] as const;
++export const SIMPLE_SAND_INDEX = BEACH_COLORS.length - 1;
++export const SIMPLE_SAND_COLOR = '#E5C99D';
++export const BEACH_STYLES = [['simple', 'One color'], ['banded', 'Original bands']] as const;
++export type BeachStyle = typeof BEACH_STYLES[number][0];
++export const BEACH_FIELDS = [
++  ['reach', 'Reach (%)', 'beachReach', 0, 100],
++] as const;
++
++export type BeachSettings = Record<typeof BEACH_FIELDS[number][0], number> & { colors: readonly string[] };
++export const DEFAULT_BEACH_SETTINGS: Readonly<BeachSettings> = Object.freeze({
++  colors: Object.freeze([...BEACH_PALETTE, SIMPLE_SAND_COLOR]), reach: 75,
++});
++
++function readParameter(params: URLSearchParams, key: string): string | undefined {
++  const [value, ...duplicates] = params.getAll(key);
++  if (duplicates.length) throw new Error(`Duplicate ${key}.`);
++  return value;
++}
++
++export function beachStyleFromParameters(params: URLSearchParams): BeachStyle {
++  const style = readParameter(params, 'beachStyle');
++  if (style === 'simple' || style === 'banded') return style;
++  if (style !== undefined) throw new Error('Invalid beachStyle.');
++  return BEACH_COLORS.slice(0, SIMPLE_SAND_INDEX).some(([key]) => params.has(key)) ? 'banded' : 'simple';
++}
++
++export function beachColorVisible(style: BeachStyle, index: number): boolean {
++  return (index === SIMPLE_SAND_INDEX) === (style === 'simple');
++}
++
++export function beachSettingsFromParameters(params: URLSearchParams): BeachSettings {
++  const settings = {
++    ...DEFAULT_BEACH_SETTINGS,
++    colors: BEACH_COLORS.map(([key], index) => {
++      const color = readParameter(params, key) ?? DEFAULT_BEACH_SETTINGS.colors[index];
++      if (!/^#[a-f\d]{6}$/i.test(color)) throw new Error(`Invalid ${key}.`);
++      return color.toUpperCase();
++    }),
++  };
++  const [field, , key, min, max] = BEACH_FIELDS[0];
++  function readReach(key: string): number | undefined {
++    const value = readParameter(params, key);
++    if (value === undefined) return undefined;
++    const number = Number(value);
++    if (!/^\d+$/.test(value) || number < min || number > max) {
++      throw new Error(`Invalid ${key}.`);
++    }
++    return number;
++  }
++  let reach = readReach(key);
++  if (reach === undefined) {
++    const legacyMin = readReach('beachMinReach');
++    const legacyMax = readReach('beachMaxReach');
++    if (legacyMin !== undefined && legacyMax !== undefined && legacyMin > legacyMax) {
++      throw new Error('Beach min reach cannot exceed max reach.');
++    }
++    reach = legacyMax ?? legacyMin;
++  }
++  settings[field] = reach ?? DEFAULT_BEACH_SETTINGS[field];
++  return settings;
++}
++
++export function persistBeachSettings(params: URLSearchParams, settings: Readonly<BeachSettings>, style: BeachStyle): void {
++  params.delete('beachMinReach');
++  params.delete('beachMaxReach');
++  BEACH_COLORS.forEach(([key], index) => {
++    const color = settings.colors[index];
++    if (color !== DEFAULT_BEACH_SETTINGS.colors[index]) params.set(key, color);
++    else params.delete(key);
++  });
++  for (const [field, , key] of BEACH_FIELDS) {
++    if (settings[field] !== DEFAULT_BEACH_SETTINGS[field]) params.set(key, String(settings[field]));
++    else params.delete(key);
++  }
++  params.delete('beachStyle');
++  if (style === 'banded' || beachStyleFromParameters(params) !== style) params.set('beachStyle', style);
++}
+diff --git a/src/texture-study/cliff-material.ts b/src/texture-study/cliff-material.ts
+new file mode 100644
+index 0000000..5a6e2de
+--- /dev/null
++++ b/src/texture-study/cliff-material.ts
+@@ -0,0 +1,263 @@
++import { CLIFF_FIELDS, CLIFF_LAYER_RANGES, CLIFF_MULTIPLY_COLOR, MAX_CLIFF_BANDS, cliffBands, type CliffSettings } from './cliff-settings';
++import { CLIFF_PALETTE } from './palettes';
++import { groundColorRgb } from './settings';
++
++export const CLIFF_TILE_RESOLUTION = 256;
++
++const fieldKeys = CLIFF_FIELDS.map(([key]) => key);
++type FieldKey = (typeof fieldKeys)[number];
++const tileKeys = [
++  'patternSeed', 'scale', 'stretch', 'warp', 'fractures', 'crackWidth', 'erosion', 'detail',
++] as const satisfies readonly FieldKey[];
++const uniformNames = [
++  ...fieldKeys.map(key => `u_rock_${key}`), 'u_rock_mode',
++  'u_rock_layerColors[0]', 'u_rock_bandBounds[0]', 'u_rock_bandCount', 'u_rock_layerProfile', 'u_rock_bandNoise',
++];
++const locations = new WeakMap<WebGLProgram, (WebGLUniformLocation | null)[]>();
++const referenceBase = groundColorRgb(CLIFF_PALETTE[3]);
++const multiplyGLSL = groundColorRgb(CLIFF_MULTIPLY_COLOR).map(value => `${value}.0`).join(',');
++
++export function cliffTileSignature(settings: Readonly<CliffSettings>): string {
++  return tileKeys.map(key => settings[key]).join(':');
++}
++
++/** Binds settings to the current program; the caller owns the tile sampler and texture. */
++export function bindCliffUniforms(gl: WebGL2RenderingContext, program: WebGLProgram, settings: Readonly<CliffSettings>): void {
++  let uniforms = locations.get(program);
++  if (!uniforms) {
++    uniforms = uniformNames.map(name => gl.getUniformLocation(program, name));
++    locations.set(program, uniforms);
++  }
++  fieldKeys.forEach((key, index) => {
++    const location = uniforms[index];
++    if (location != null) gl.uniform1f(location, settings[key]);
++  });
++  const mode = uniforms[fieldKeys.length];
++  if (mode != null) gl.uniform1f(mode, Number(settings.mode === 'tile'));
++  if (settings.mode === 'layers') {
++    const [colors, bounds, count, profile, noise] = uniforms.slice(fieldKeys.length + 1);
++    const { layers } = settings;
++    const bands = cliffBands(layers);
++    const base = groundColorRgb(layers.baseColor);
++    if (colors != null) gl.uniform3fv(colors, [...base, ...bands.flatMap(({ color }) =>
++      groundColorRgb(color).map((value, i) => base[i] + (value - referenceBase[i]) * layers.contrast / 100))]);
++    if (bounds != null && bands.length) gl.uniform2fv(bounds, bands.flatMap(band => band.bounds));
++    if (count != null) gl.uniform1i(count, bands.length);
++    if (profile != null) gl.uniform4f(profile, layers.seed % 256, Math.floor(layers.seed / 256),
++      layers.darkeningHeight, layers.darkeningOpacity / 100);
++    if (noise != null) gl.uniform1f(noise, layers.bandNoise / 100);
++  }
++}
++
++const uniformGLSL = (keys: readonly FieldKey[]) => keys.map(key => `uniform float u_rock_${key};`).join('\n');
++const paletteGLSL = CLIFF_PALETTE.map(hex => {
++  const rgb = Number.parseInt(hex.slice(1), 16);
++  return `vec3(${rgb >> 16}.0,${(rgb >> 8) & 255}.0,${rgb & 255}.0)`;
++}).join(',');
++
++const fieldGLSL = `
++float rockHash(vec3 p) {
++  return fract(sin(dot(p,vec3(127.1,311.7,74.7))+u_rock_patternSeed*0.1237)*43758.5453);
++}
++vec3 rockRandom(vec3 p) {
++  return vec3(rockHash(p),rockHash(p+19.19),rockHash(p+47.47));
++}
++float rockJoint(float a, float b) {
++  return smoothstep(0.12,0.6,rockHash(vec3(min(a,b)*31.0,max(a,b)*31.0,7.0)));
++}
++// R: relief, G: fracture, B: stone identity/grain, A: worn edge.
++vec4 rockChannels(float edge, float identity, float grain, float joint) {
++  float crack=(1.0-smoothstep(u_rock_crackWidth*0.3,u_rock_crackWidth,edge))*joint;
++  float worn=(1.0-smoothstep(u_rock_crackWidth,u_rock_crackWidth+0.22,edge))*joint;
++  float relief=0.66-u_rock_fractures*crack*0.35-u_rock_erosion*worn*0.08
++    +(grain-0.5)*u_rock_detail*0.02+(identity-0.5)*0.045;
++  return vec4(clamp(relief,0.0,1.0),crack,mix(identity,grain,0.3),worn);
++}`;
++
++/** Appended after sunlit(); positions, depth below the crest and wall drop are in world units. */
++export const CLIFF_SURFACE_GLSL = `
++${uniformGLSL(fieldKeys)}
++uniform float u_rock_mode;
++uniform sampler2D u_rock_tile;
++uniform vec3 u_rock_layerColors[${MAX_CLIFF_BANDS + 1}];
++uniform vec2 u_rock_bandBounds[${MAX_CLIFF_BANDS}];
++uniform int u_rock_bandCount;
++uniform vec4 u_rock_layerProfile;
++uniform float u_rock_bandNoise;
++${fieldGLSL}
++float rockNoise(vec3 p) {
++  vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
++  return mix(mix(mix(rockHash(i),rockHash(i+vec3(1,0,0)),f.x),
++                 mix(rockHash(i+vec3(0,1,0)),rockHash(i+vec3(1,1,0)),f.x),f.y),
++             mix(mix(rockHash(i+vec3(0,0,1)),rockHash(i+vec3(1,0,1)),f.x),
++                 mix(rockHash(i+vec3(0,1,1)),rockHash(i+vec3(1,1,1)),f.x),f.y),f.z);
++}
++vec4 rockVolume(vec3 p) {
++  p/=u_rock_scale;
++  p.z/=u_rock_stretch;
++  if (u_rock_warp>0.0) {
++    p+=u_rock_warp*vec3(rockNoise(p*0.47+13.0),rockNoise(p*0.47+29.0),rockNoise(p*0.47+53.0));
++  }
++  vec3 cell=floor(p), f=fract(p);
++  float first=10.0, second=10.0, identity=0.0, neighbor=0.0;
++  vec3 faceOffset=vec3(0.0), faceLean=vec3(0.0);
++  for (int z=-1;z<=1;z++) for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
++    vec3 n=vec3(x,y,z), random=rockRandom(cell+n), r=n+0.2+0.6*random-f;
++    float d=dot(r,r);
++    if (d<first) {
++      second=first; neighbor=identity; first=d; identity=random.x;
++      faceOffset=r; faceLean=(random-0.5)*0.12;
++    } else if (d<second) { second=d; neighbor=random.x; }
++  }
++  vec4 field=rockChannels(sqrt(second)-sqrt(first),identity,rockNoise(p*9.0),rockJoint(identity,neighbor));
++  field.r+=dot(faceOffset,faceLean);
++  return field;
++}
++vec4 rockField(vec3 p, vec3 weights) {
++  if (u_rock_mode<0.5) return rockVolume(p);
++  p/=u_rock_tileSize;
++  // The wall hit is a divergent ray branch; implicit texture gradients are undefined here.
++  return textureLod(u_rock_tile,p.yz,0.0)*weights.x
++    +textureLod(u_rock_tile,p.xz,0.0)*weights.y
++    +textureLod(u_rock_tile,p.xy,0.0)*weights.z;
++}
++const vec3 rockPalette[5]=vec3[5](${paletteGLSL});
++vec3 rockWarmth() {
++  vec3 warmth=rockPalette[2]-rockPalette[1];
++  return warmth-dot(warmth,vec3(0.2126,0.7152,0.0722));
++}
++vec3 rockAlbedo(float tone) {
++  float at=clamp(tone,0.0,1.0)*4.0;
++  int i=min(int(at),3);
++  return mix(rockPalette[i],rockPalette[i+1],at-float(i))+u_rock_warmth*rockWarmth()*1.25;
++}
++float layerHash(vec2 p) {
++  return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
++}
++float layerNoise(vec2 p) {
++  vec2 i=floor(p), f=fract(p);
++  f=f*f*(3.0-2.0*f);
++  return 2.0*mix(mix(layerHash(i),layerHash(i+vec2(1,0)),f.x),
++                 mix(layerHash(i+vec2(0,1)),layerHash(i+vec2(1,1)),f.x),f.y)-1.0;
++}
++vec3 wetRockTone(vec3 stone, float heightFromEdge, float strength) {
++  float opacity = strength * (1.0 - smoothstep(-0.09,0.09,heightFromEdge));
++  return stone * mix(vec3(1.0), vec3(${multiplyGLSL})/255.0, opacity);
++}
++vec3 volumeWaterline(vec3 stone, vec2 world, float heightFromWater) {
++  if (u_rock_waterlineOpacity <= 0.0) return stone;
++  float height = u_rock_waterlineHeight;
++  float ceiling = height < 0.0 ? 0.0 : ${CLIFF_LAYER_RANGES.darkeningHeight[1].toFixed(1)};
++  float rise = min(2.4,min(height-(${CLIFF_LAYER_RANGES.darkeningHeight[0].toFixed(1)}),ceiling-height));
++  float edge = height;
++  if (u_rock_waterlineDistortion > 0.0 && rise > 0.0) {
++    vec2 seed = vec2(mod(u_rock_patternSeed,256.0),floor(u_rock_patternSeed/256.0));
++    float swell = 0.5 + 0.5*mix(layerNoise(world/10.0+seed+83.0),layerNoise(world/5.0+seed+117.0),0.22);
++    // Lift the wet edge without cutting dry gaps down to the sea.
++    edge += rise * (u_rock_waterlineDistortion/100.0) * clamp(swell,0.0,1.0);
++  }
++  return wetRockTone(stone,heightFromWater-edge-0.09,u_rock_waterlineOpacity/100.0);
++}
++vec3 layeredCliffTone(vec2 world, float strataHeight, float heightFromWater, vec3 normal) {
++  vec2 seed = u_rock_layerProfile.xy*vec2(0.73,0.91);
++  float heightVariation = 0.65*layerNoise(world/24.0+seed);
++  float coverage = 1.0;
++  if (u_rock_bandNoise > 0.0) {
++    heightVariation += u_rock_bandNoise*(1.9*layerNoise(world/11.0+seed+17.0)
++      +0.55*layerNoise(world/4.5+seed+41.0));
++    float cut = layerNoise(world/8.0+seed+67.0);
++    coverage -= u_rock_bandNoise*smoothstep(-0.02,0.58,cut);
++  }
++  float bandHeight = strataHeight - heightVariation;
++  vec3 stone = u_rock_layerColors[0];
++  for (int i=0; i<u_rock_bandCount; i++) {
++    vec2 band = u_rock_bandBounds[i];
++    if (bandHeight >= band.x && bandHeight < band.y) {
++      stone = mix(stone,u_rock_layerColors[i+1],coverage);
++      break;
++    }
++  }
++  stone = clamp(stone + u_rock_warmth*rockWarmth()*1.25, 0.0, 255.0);
++  // Follow the strata without shifting the water-level setting or either end of the slider.
++  float height = u_rock_layerProfile.z;
++  float travel = min(height-(${CLIFF_LAYER_RANGES.darkeningHeight[0].toFixed(1)}),
++    ${CLIFF_LAYER_RANGES.darkeningHeight[1].toFixed(1)}-height);
++  float limit = max(0.0,min(travel,0.75*abs(height)));
++  float edge = height + clamp(heightVariation,-limit,limit);
++  return sunlit(wetRockTone(stone,heightFromWater-edge,u_rock_layerProfile.w),normal);
++}
++vec3 cliffMaterial(vec3 worldPosition, vec3 normal, float belowTop, float drop) {
++  vec3 n=normalize(normal), p=worldPosition;
++  if (u_rock_pixelSize>0.001) p=(floor(p/u_rock_pixelSize)+0.5)*u_rock_pixelSize;
++  float a=radians(u_rock_rotation), c=cos(a), s=sin(a);
++  mat2 rotate=mat2(c,s,-s,c);
++  p.xy=rotate*p.xy+vec2(u_rock_offsetX,u_rock_offsetY);
++  vec3 weights=vec3(0.0);
++  if (u_rock_mode>=0.5) {
++    weights=pow(abs(vec3(rotate*n.xy,n.z)),vec3(u_rock_blendSharpness));
++    weights/=dot(weights,vec3(1.0));
++  }
++  vec4 field=rockField(p,weights);
++  if (u_rock_height>0.0) {
++    vec3 t=normalize(cross(n,abs(n.z)<0.9 ? vec3(0,0,1) : vec3(0,1,0)));
++    vec3 b=cross(n,t);
++    float e=max(0.08,u_rock_scale*0.025);
++    float dx=rockField(p+vec3(rotate*t.xy,t.z)*e,weights).r-field.r;
++    float dy=rockField(p+vec3(rotate*b.xy,b.z)*e,weights).r-field.r;
++    vec3 slope=u_rock_height*3.0/e*(dx*t+dy*b);
++    n=normalize(n-slope*min(1.0,0.85/max(length(slope),0.0001)));
++  }
++  float below=max(0.0,belowTop);
++  float cap=min(u_rock_capDepth,max(0.0,drop)*0.45);
++  float soil=cap>0.0 ? (1.0-smoothstep(0.0,cap,below))*u_rock_capOpacity/100.0 : 0.0;
++  float stain=0.0;
++  if (u_rock_stain>0.0) {
++    float runoff=rockNoise(vec3(p.xy/u_rock_scale*2.0,0.5));
++    stain=u_rock_stain*smoothstep(0.42,0.75,runoff)*exp(-below/max(1.0,drop*0.7));
++  }
++  float cavity=field.g*u_rock_fractures;
++  float tone=0.76+(field.b-0.5)*u_rock_colorVariation-cavity*(0.52+0.22*u_rock_dirt)
++    -u_rock_erosion*field.a*0.18-soil*0.6-stain*0.34;
++  return sunlit(rockAlbedo(tone),n);
++}`;
++
++/** Standalone 256² RGBA material bake. The field, warp and grain are all periodic. */
++export const CLIFF_TILE_FRAGMENT = `#version 300 es
++precision highp float;
++precision highp int;
++out vec4 color;
++${uniformGLSL(tileKeys)}
++${fieldGLSL}
++vec4 rockTile(vec2 uv, float period, float grain) {
++  vec2 p=uv*period+u_rock_warp*0.35*sin(6.28318530718*uv.yx);
++  vec2 cell=floor(p), f=fract(p);
++  float first=100.0, second=100.0, identity=0.0, neighbor=0.0;
++  vec2 faceOffset=vec2(0.0), faceLean=vec2(0.0);
++  // Bound the search by the central site and the closer axial neighbor, even at extreme stretch.
++  float sy=u_rock_stretch, invSy2=1.0/(sy*sy);
++  vec2 span=vec2(1.0,sy)*sqrt(min(1.69+0.64*invSy2,0.64+1.69*invSy2));
++  ivec2 lo=ivec2(ceil(f-span-0.8001)), hi=ivec2(floor(f+span-0.1999));
++  for (int y=lo.y;y<=hi.y;y++) for (int x=lo.x;x<=hi.x;x++) {
++    vec2 n=vec2(x,y);
++    vec3 random=rockRandom(vec3(mod(cell+n,period),0.0));
++    vec2 r=n+0.2+0.6*random.xy-f;
++    r.y/=sy;
++    float d=dot(r,r);
++    if (d<first) {
++      second=first; neighbor=identity; first=d; identity=random.x;
++      faceOffset=r; faceLean=(random.xy-0.5)*0.12;
++    } else if (d<second) { second=d; neighbor=random.x; }
++  }
++  vec4 field=rockChannels(sqrt(second)-sqrt(first),identity,grain,rockJoint(identity,neighbor));
++  field.r+=dot(faceOffset,faceLean);
++  return field;
++}
++void main() {
++  vec2 uv=gl_FragCoord.xy/${CLIFF_TILE_RESOLUTION}.0;
++  float tau=6.28318530718;
++  float grain=0.5+0.25*sin(tau*uv.x*32.0)*sin(tau*uv.y*32.0)
++    +0.125*sin(tau*(uv.x+uv.y)*61.0);
++  // Blending two integer periods keeps repeat boundaries seamless while scale changes continuously.
++  float density=32.0/u_rock_scale, period=floor(density);
++  color=mix(rockTile(uv,period,grain),rockTile(uv,period+1.0,grain),smoothstep(0.0,1.0,fract(density)));
++}`;
+diff --git a/src/texture-study/cliff-settings.ts b/src/texture-study/cliff-settings.ts
+new file mode 100644
+index 0000000..315f2eb
+--- /dev/null
++++ b/src/texture-study/cliff-settings.ts
+@@ -0,0 +1,246 @@
++import { CLIFF_PALETTE } from './palettes';
++
++interface CliffLayers {
++  readonly baseColor: string;
++  readonly count: number;
++  readonly seed: number;
++  readonly contrast: number;
++  readonly bandNoise: number;
++  readonly darkeningHeight: number;
++  readonly darkeningOpacity: number;
++}
++
++export const MAX_CLIFF_BANDS = 8;
++export const CLIFF_MULTIPLY_COLOR = '#4D382A';
++export const CLIFF_LAYER_RANGES = {
++  count: [0, MAX_CLIFF_BANDS, 1],
++  seed: [0, 65535, 1],
++  contrast: [0, 100, 1],
++  bandNoise: [0, 100, 1],
++  // The Lowlands wall spans -4 to at most 8 relative to beach level (z = 0).
++  darkeningHeight: [-5, 12, 0.1],
++  darkeningOpacity: [0, 100, 1],
++} as const;
++
++const DEFAULT_CLIFF_LAYERS: CliffLayers = Object.freeze({
++  baseColor: '#C8C2BC',
++  count: 2, seed: 74, contrast: 39, bandNoise: 0,
++  darkeningHeight: 1.1, darkeningOpacity: 16,
++});
++
++export interface CliffSettings {
++  mode: 'layers' | 'volume' | 'tile';
++  layers: CliffLayers;
++  patternSeed: number;
++  scale: number;
++  stretch: number;
++  warp: number;
++  height: number;
++  fractures: number;
++  crackWidth: number;
++  erosion: number;
++  detail: number;
++  dirt: number;
++  capDepth: number;
++  capOpacity: number;
++  stain: number;
++  waterlineHeight: number;
++  waterlineDistortion: number;
++  waterlineOpacity: number;
++  colorVariation: number;
++  warmth: number;
++  pixelSize: number;
++  tileSize: number;
++  blendSharpness: number;
++  rotation: number;
++  offsetX: number;
++  offsetY: number;
++  rimReach: number;
++  rimNoise: number;
++}
++
++type NumericKey = Exclude<keyof CliffSettings, 'mode' | 'layers'>;
++type Group = 'Cliff rim' | 'Structure' | 'Weathering' | 'Waterline' | 'Surface' | 'Wrapping';
++/** Bounds are also the public URL contract; scale, cap and pixels use world units. */
++export const CLIFF_FIELDS = [
++  ['rimReach', 'Rim reach (units)', 0, 12, 0.25, 'Cliff rim'],
++  ['rimNoise', 'Rim noise (%)', 0, 100, 1, 'Cliff rim'],
++  ['patternSeed', 'Pattern seed', 0, 65535, 1, 'Structure'],
++  ['scale', 'Block size', 1, 32, 0.25, 'Structure'],
++  ['stretch', 'Vertical stretch', 0.2, 4, 0.05, 'Structure'],
++  ['warp', 'Domain warp', 0, 1, 0.01, 'Structure'],
++  ['height', 'Relief height', 0, 3, 0.02, 'Structure'],
++  ['fractures', 'Fracture strength', 0, 1, 0.01, 'Structure'],
++  ['crackWidth', 'Crack width', 0.01, 0.3, 0.005, 'Structure'],
++  ['erosion', 'Edge erosion', 0, 1, 0.01, 'Weathering'],
++  ['detail', 'Fine grain', 0, 1, 0.01, 'Surface'],
++  ['dirt', 'Crevice dirt', 0, 1, 0.01, 'Weathering'],
++  ['capDepth', 'Soil cap depth', 0, 6, 0.1, 'Weathering'],
++  ['capOpacity', 'Soil cap opacity (%)', 0, 100, 1, 'Weathering'],
++  ['stain', 'Runoff staining', 0, 1, 0.01, 'Weathering'],
++  ['waterlineHeight', 'Darkening height', ...CLIFF_LAYER_RANGES.darkeningHeight, 'Waterline'],
++  ['waterlineDistortion', 'Waterline distortion (%)', 0, 100, 1, 'Waterline'],
++  ['waterlineOpacity', 'Darkening opacity (%)', ...CLIFF_LAYER_RANGES.darkeningOpacity, 'Waterline'],
++  ['colorVariation', 'Stone variation', 0, 1, 0.01, 'Surface'],
++  ['warmth', 'Stone warmth', -1, 1, 0.02, 'Surface'],
++  ['pixelSize', 'World pixel size', 0, 2, 0.05, 'Surface'],
++  ['tileSize', 'Tile repeat size', 4, 128, 1, 'Wrapping'],
++  ['blendSharpness', 'Projection sharpness', 1, 16, 0.25, 'Wrapping'],
++  ['rotation', 'Pattern rotation', -180, 180, 1, 'Wrapping'],
++  ['offsetX', 'Pattern offset X', -128, 128, 0.5, 'Wrapping'],
++  ['offsetY', 'Pattern offset Y', -128, 128, 0.5, 'Wrapping'],
++] as const satisfies readonly (readonly [NumericKey, string, number, number, number, Group])[];
++
++export const DEFAULT_CLIFF_SETTINGS: Readonly<CliffSettings> = Object.freeze({
++  mode: 'volume', layers: DEFAULT_CLIFF_LAYERS, patternSeed: 52788, scale: 8.75, stretch: 1.5, warp: 0,
++  height: 0.189076834862385, fractures: 0, crackWidth: 0.01, erosion: 0,
++  detail: 0, dirt: 0, capDepth: 3.6, capOpacity: 40, stain: 0.27,
++  waterlineHeight: 0.4, waterlineDistortion: 99, waterlineOpacity: 14,
++  colorVariation: 0.57, warmth: 0.38, pixelSize: 0,
++  tileSize: 32, blendSharpness: 4, rotation: -8, offsetX: 0, offsetY: 0,
++  rimReach: 1, rimNoise: 0,
++});
++
++export function validateCliffSettings(input: Readonly<CliffSettings>): CliffSettings {
++  if (!input || !['layers', 'volume', 'tile'].includes(input.mode)) throw new Error('Invalid rockMode.');
++  const result = { ...input, layers: mapCliffLayers(input.layers, checkedLayerValue) };
++  for (const [key, , min, max] of CLIFF_FIELDS) {
++    const value = input[key];
++    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
++      throw new Error(`Rock ${key} must be finite and between ${min} and ${max}.`);
++    }
++    result[key] = value;
++  }
++  if (!Number.isInteger(result.patternSeed)) throw new Error('Rock patternSeed must be an integer.');
++  return result;
++}
++
++const parameter = (key: NumericKey): string => `rock${key[0].toUpperCase()}${key.slice(1)}`;
++const numberPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
++type LayerRange = (typeof CLIFF_LAYER_RANGES)[keyof typeof CLIFF_LAYER_RANGES];
++interface LayerMapper {
++  (name: string, value: string): string;
++  (name: string, value: number, range: LayerRange): number;
++}
++
++function mapCliffLayers(layers: CliffLayers, map: LayerMapper): CliffLayers {
++  const { count, seed, contrast, bandNoise, darkeningHeight, darkeningOpacity } = CLIFF_LAYER_RANGES;
++  return {
++    baseColor: map('rockBaseColor', layers.baseColor),
++    count: map('rockBandCount', layers.count, count),
++    seed: map('rockBandSeed', layers.seed, seed),
++    contrast: map('rockBandContrast', layers.contrast, contrast),
++    bandNoise: map('rockBandNoise', layers.bandNoise, bandNoise),
++    darkeningHeight: map('rockDarkeningHeight', layers.darkeningHeight, darkeningHeight),
++    darkeningOpacity: map('rockDarkeningOpacity', layers.darkeningOpacity, darkeningOpacity),
++  };
++}
++
++function checkedLayerValue(name: string, value: string): string;
++function checkedLayerValue(name: string, value: number, range: LayerRange): number;
++function checkedLayerValue(name: string, value: string | number, range?: LayerRange): string | number {
++  if (range) {
++    const [min, max, step] = range;
++    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max
++      || (step === 1 && !Number.isInteger(value))) throw new Error(`Invalid ${name}.`);
++    return value;
++  }
++  if (typeof value !== 'string' || !/^#[a-f\d]{6}$/i.test(value)) throw new Error(`Invalid ${name}.`);
++  return value.toUpperCase();
++}
++
++function cliffLayersFromParameters(params: URLSearchParams): CliffLayers {
++  function read(name: string, fallback: string): string;
++  function read(name: string, fallback: number, range: LayerRange): number;
++  function read(name: string, fallback: string | number, range?: LayerRange): string | number {
++    const alias = name === 'rockDarkeningOpacity' ? 'rockUnderwaterDarkening'
++      : name === 'rockDarkeningHeight' ? 'rockDarkeningOffset' : name;
++    const key = params.has(name) ? name : alias;
++    const [value, ...duplicates] = params.getAll(key);
++    if (duplicates.length) throw new Error(`Duplicate ${name}.`);
++    if (value === undefined) return fallback;
++    if (!range) return checkedLayerValue(name, value);
++    if (!numberPattern.test(value)) throw new Error(`Invalid ${name}.`);
++    const number = Number(value);
++    if (key === 'rockDarkeningOffset') {
++      if (number < -6 || number > 6) throw new Error(`Invalid ${key}.`);
++      return Math.max(range[0], number);
++    }
++    return checkedLayerValue(name, number, range);
++  }
++  return mapCliffLayers(DEFAULT_CLIFF_LAYERS, read);
++}
++
++export function cliffBands(layers: CliffLayers): { bounds: [number, number]; color: string }[] {
++  const { count, seed } = layers;
++  const weight = (index: number) => {
++    let value = seed ^ Math.imul(index + 1, 0x9e3779b9);
++    value = Math.imul(value ^ (value >>> 16), 0x21f0aaad);
++    value = Math.imul(value ^ (value >>> 15), 0x735a2d97);
++    return ((value ^ (value >>> 15)) >>> 0) / 0x100000000;
++  };
++  if (count === 1) {
++    const halfWidth = 2 + weight(0) * 1.5;
++    return [{ bounds: [2 - halfWidth, 2 + halfWidth], color: CLIFF_PALETTE[4] }];
++  }
++  // Fit every recipe into the same height range so changing count adds bands, not height.
++  const widths = Array.from({ length: count }, (_, i) => 0.85 + weight(i * 2) * 1.2);
++  const gaps = widths.map((_, i) => i === 0 ? 0 : 0.5 + weight(i * 2 + 1) * 0.85);
++  const total = widths.reduce((sum, width, i) => sum + width + gaps[i], 0);
++  const stones = [CLIFF_PALETTE[1], CLIFF_PALETTE[4], CLIFF_PALETTE[2], CLIFF_PALETTE[4]];
++  let end = -3.2;
++  return widths.map((width, i) => {
++    const start = end + 14 * gaps[i] / total;
++    end = start + 14 * width / total;
++    const color = i === count - 1 ? CLIFF_PALETTE[4]
++      : i === Math.floor((count - 1) / 2) ? '#9E8A7F' : stones[i % stones.length];
++    return { bounds: [start, end], color };
++  });
++}
++
++export function cliffEdgeAccentsFromParameters(params: URLSearchParams): boolean {
++  const [value = '0', ...duplicates] = params.getAll('rockEdgeAccents');
++  if (duplicates.length) throw new Error('Duplicate rockEdgeAccents.');
++  if (value !== '0' && value !== '1') throw new Error('Invalid rockEdgeAccents.');
++  return value === '1';
++}
++
++export function implicitCliffMode(params: URLSearchParams): CliffSettings['mode'] {
++  if (params.get('rockEdgeAccents') === '1') return 'volume';
++  // Saved layer recipes once omitted rockMode because layers was the default.
++  return ['rockBaseColor', 'rockBandCount', 'rockBandSeed', 'rockBandContrast', 'rockBandNoise',
++    'rockDarkeningHeight', 'rockDarkeningOpacity', 'rockDarkeningOffset', 'rockUnderwaterDarkening']
++    .some(key => params.has(key)) ? 'layers' : DEFAULT_CLIFF_SETTINGS.mode;
++}
++
++export function cliffSettingsFromParameters(params: URLSearchParams): CliffSettings {
++  const settings = { ...DEFAULT_CLIFF_SETTINGS, layers: cliffLayersFromParameters(params) };
++  for (const name of ['rockMode', ...CLIFF_FIELDS.map(([key]) => parameter(key))]) {
++    if (params.getAll(name).length > 1) throw new Error(`Duplicate ${name}.`);
++  }
++  settings.mode = (params.get('rockMode') ?? implicitCliffMode(params)) as CliffSettings['mode'];
++  for (const [key] of CLIFF_FIELDS) {
++    const name = parameter(key), value = params.get(name);
++    if (value !== null) {
++      if (!numberPattern.test(value)) throw new Error(`Invalid ${name}.`);
++      settings[key] = Number(value);
++    }
++  }
++  if (!params.has('rockRimNoise') && params.get('rockRimCoverage') === '0') {
++    validateCliffSettings(settings);
++    settings.rimReach = 0;
++  }
++  return validateCliffSettings(settings);
++}
++
++export function cliffParameters(settings: Readonly<CliffSettings>): URLSearchParams {
++  const valid = validateCliffSettings(settings), params = new URLSearchParams();
++  params.set('rockMode', valid.mode);
++  for (const [key] of CLIFF_FIELDS) params.set(parameter(key), String(valid[key]));
++  function write<T extends string | number>(name: string, value: T): T {
++    params.set(name, String(value));
++    return value;
++  }
++  mapCliffLayers(valid.layers, write);
++  return params;
++}
+diff --git a/src/texture-study/explorer.ts b/src/texture-study/explorer.ts
+new file mode 100644
+index 0000000..c59c515
+--- /dev/null
++++ b/src/texture-study/explorer.ts
+@@ -0,0 +1,510 @@
++import '../pilot/world-family.css';
++import './scene.css';
++import { action, el, slider, type PilotController, type PilotShell } from '../pilot/ui';
++import { BEACH_COLORS, BEACH_FIELDS, BEACH_STYLES, DEFAULT_BEACH_SETTINGS, beachColorVisible, beachSettingsFromParameters, beachStyleFromParameters, persistBeachSettings } from './beach-settings';
++import { CLIFF_FIELDS, CLIFF_LAYER_RANGES, DEFAULT_CLIFF_SETTINGS, cliffEdgeAccentsFromParameters, cliffParameters, cliffSettingsFromParameters, implicitCliffMode, type CliffSettings } from './cliff-settings';
++import { TEXTURE_PALETTES } from './palettes';
++import { mountTextureScene } from './scene';
++import { DEFAULT_SEABED_SETTINGS, SEABED_COLORS, SEABED_FIELDS, persistSeabedSettings, seabedSettingsFromParameters } from './seabed-settings';
++import { TEXTURE_LIGHTING, ditherFromParameters, groundColorFromParameters, groundColorRgb, lightingFromParameters } from './settings';
++import { persistWaterPlane, waterPlaneFromParameters } from './water-plane';
++
++function paletteReference() {
++  const section = el('section', 'texture-palettes');
++  const liveSwatches = { 'Sea bed': [], Beach: [] } as Record<'Sea bed' | 'Beach', { swatch: HTMLElement; chip: HTMLElement; code: HTMLElement }[]>;
++  const heading = el('h2', 'p-label', 'Palettes');
++  heading.id = 'texture-palettes-heading';
++  section.setAttribute('aria-labelledby', heading.id);
++  section.append(heading);
++  for (const { name, colors } of TEXTURE_PALETTES) {
++    const group = el('div', 'texture-palette');
++    const row = el('ol', 'texture-palette-row');
++    row.setAttribute('role', 'list');
++    row.setAttribute('aria-label', name);
++    for (const hex of name === 'Beach' ? DEFAULT_BEACH_SETTINGS.colors : colors) {
++      const swatch = el('li', 'texture-swatch');
++      const chip = el('span', 'texture-swatch-chip');
++      chip.style.backgroundColor = hex;
++      chip.setAttribute('aria-hidden', 'true');
++      const code = el('code', '', hex);
++      swatch.append(chip, code);
++      if (name === 'Sea bed' || name === 'Beach') liveSwatches[name].push({ swatch, chip, code });
++      row.append(swatch);
++    }
++    group.append(el('h3', '', name), row);
++    section.append(group);
++  }
++  return {
++    section,
++    setColors(name: keyof typeof liveSwatches, colors: readonly string[], visible?: (index: number) => boolean) {
++      liveSwatches[name].forEach(({ swatch, chip, code }, index) => {
++        swatch.hidden = visible ? !visible(index) : false;
++        chip.style.backgroundColor = colors[index];
++        code.textContent = colors[index];
++      });
++    },
++  };
++}
++
++type PaletteMaterial<Field extends string> = Record<Field, number> & { colors: readonly string[] };
++function presetSelect<Key extends string>(name: string, choices: readonly (readonly [Key, string])[], initial: Key,
++  changed: (key: Key) => void, signal: AbortSignal) {
++  const label = el('label', 'texture-preset', name);
++  const input = el('select');
++  for (const [key, name] of choices) {
++    const option = el('option', '', name);
++    option.value = key;
++    input.append(option);
++  }
++  input.value = initial;
++  input.addEventListener('change', () => {
++    const option = choices.find(([key]) => key === input.value);
++    if (option) changed(option[0]);
++  }, { signal });
++  label.append(input);
++  return { label, input };
++}
++
++function paletteControls<Field extends string>(shell: PilotShell, options: {
++  title: string;
++  reset: string;
++  colorLegend: string | (() => string);
++  colorNames: readonly (readonly [string, string])[];
++  preset?: ReturnType<typeof presetSelect>;
++  colorVisible?: (index: number) => boolean;
++  groups: readonly {
++    name: string;
++    description?: string;
++    fields: readonly (readonly [Field, string, number, number])[];
++  }[];
++  initial: PaletteMaterial<Field>;
++  defaults: Readonly<PaletteMaterial<Field>>;
++  ditherEnabled: () => boolean;
++  changed: () => void;
++}) {
++  let settings = options.initial;
++  const { signal } = shell;
++  const panel = el('details', 'texture-cliff-controls');
++  const body = el('div', 'texture-cliff-body');
++  const colors = el('fieldset');
++  colors.className = 'texture-material-fields';
++  const legend = el('legend');
++  colors.append(legend);
++  const inputs = options.colorNames.map(([, name], index) => {
++    const label = el('label', 'texture-material-color');
++    const input = el('input');
++    input.type = 'color';
++    label.append(el('span', '', name), input);
++    colors.append(label);
++    input.addEventListener('input', () => {
++      settings.colors = settings.colors.map((color, i) => i === index ? input.value.toUpperCase() : color);
++      options.changed();
++    }, { signal });
++    return { label, input };
++  });
++  if (options.preset) body.append(options.preset.label);
++  body.append(colors);
++  const sliders = options.groups.flatMap(group => {
++    const fields = el('fieldset');
++    fields.className = 'texture-material-fields';
++    fields.append(el('legend', '', group.name));
++    if (group.description) fields.append(el('p', 'p-muted', group.description));
++    body.append(fields);
++    return group.fields.map(([field, name, min, max]) => {
++      const row = slider(name, min, max, 1, settings[field], value => {
++        settings = { ...settings, [field]: value };
++        sync();
++        options.changed();
++      }, signal);
++      fields.append(row);
++      return { field, input: row.querySelector('input')!, output: row.querySelector('output')! };
++    });
++  });
++  const reset = action(options.reset, () => {
++    settings = { ...options.defaults };
++    sync();
++    options.changed();
++  }, signal);
++  let unavailable = false;
++  function sync() {
++    legend.textContent = typeof options.colorLegend === 'function' ? options.colorLegend() : options.colorLegend;
++    if (options.preset) options.preset.input.disabled = unavailable;
++    inputs.forEach(({ label, input }, index) => {
++      label.hidden = options.colorVisible ? !options.colorVisible(index) : false;
++      input.value = settings.colors[index];
++      input.disabled = unavailable || label.hidden;
++    });
++    for (const { field, input, output } of sliders) {
++      input.value = String(settings[field]);
++      output.value = input.value;
++      input.disabled = unavailable || (field === 'dither' && !options.ditherEnabled());
++    }
++    reset.disabled = unavailable;
++  }
++  body.append(reset);
++  panel.append(el('summary', 'p-label', options.title), body);
++  sync();
++  return {
++    panel,
++    current: () => settings,
++    sync,
++    disable() { unavailable = true; sync(); },
++  };
++}
++
++function darkeningHeightText(value: number): string {
++  const distance = Math.abs(value);
++  return distance === 0 ? 'Beach level' : `${distance} ${distance === 1 ? 'unit' : 'units'} ${value < 0 ? 'below' : 'above'} beach level`;
++}
++
++function cliffLayerControls(body: HTMLElement, current: () => CliffSettings['layers'],
++  change: (layers: CliffSettings['layers']) => void, signal: AbortSignal) {
++  const groups: HTMLFieldSetElement[] = [];
++  const syncFields: (() => void)[] = [];
++  const fieldset = (name: string) => {
++    const group = el('fieldset');
++    group.append(el('legend', '', name));
++    body.append(group);
++    groups.push(group);
++    return group;
++  };
++  function color(group: HTMLElement, name: string, value: () => string, onInput: (color: string) => void) {
++    const label = el('label', 'texture-material-color');
++    const input = el('input');
++    input.type = 'color';
++    label.append(el('span', '', name), input);
++    group.append(label);
++    input.addEventListener('input', () => onInput(input.value.toUpperCase()), { signal });
++    syncFields.push(() => { input.value = value(); });
++  }
++  function range(group: HTMLElement, name: string, bounds: readonly [number, number, number],
++    value: () => number, onInput: (value: number) => void, valueText?: (value: number) => string) {
++    const [min, max, step] = bounds;
++    const row = slider(name, min, max, step, value(), newValue => {
++      describeValue(newValue);
++      onInput(newValue);
++    }, signal);
++    const input = row.querySelector('input')!, output = row.querySelector('output')!;
++    function describeValue(value: number) {
++      if (!valueText) return;
++      output.value = valueText(value);
++      input.setAttribute('aria-valuetext', output.value);
++    }
++    group.append(row);
++    syncFields.push(() => {
++      const steps = (value() - min) / step;
++      input.step = Math.abs(steps - Math.round(steps)) < 1e-6 ? String(step) : 'any';
++      input.value = String(value());
++      output.value = input.value;
++      describeValue(input.valueAsNumber);
++    });
++  }
++  const { count, seed, contrast, bandNoise, darkeningHeight, darkeningOpacity } = CLIFF_LAYER_RANGES;
++  const stone = fieldset('Rock bands');
++  color(stone, 'Base rock color', () => current().baseColor, baseColor => change({ ...current(), baseColor }));
++  range(stone, 'Band count', count, () => current().count, count => change({ ...current(), count }));
++  const seedLabel = el('label', 'texture-material-color');
++  const seedInput = el('input');
++  seedInput.type = 'number';
++  [seedInput.min, seedInput.max, seedInput.step] = seed.map(String);
++  seedLabel.append(el('span', '', 'Band seed'), seedInput);
++  stone.append(seedLabel);
++  const syncSeed = () => { seedInput.value = String(current().seed); };
++  syncFields.push(syncSeed);
++  seedInput.addEventListener('input', () => {
++    if (seedInput.value && seedInput.validity.valid) change({ ...current(), seed: seedInput.valueAsNumber });
++  }, { signal });
++  seedInput.addEventListener('blur', syncSeed, { signal });
++  range(stone, 'Band contrast (%)', contrast, () => current().contrast, contrast => change({ ...current(), contrast }));
++  range(stone, 'Band noise (%)', bandNoise, () => current().bandNoise, bandNoise => change({ ...current(), bandNoise }));
++
++  const waterline = fieldset('Waterline');
++  range(waterline, 'Darkening height', darkeningHeight, () => current().darkeningHeight,
++    darkeningHeight => change({ ...current(), darkeningHeight }), darkeningHeightText);
++  range(waterline, 'Darkening opacity (%)', darkeningOpacity, () => current().darkeningOpacity,
++    darkeningOpacity => change({ ...current(), darkeningOpacity }));
++  return {
++    sync(visible: boolean, disabled: boolean) {
++      groups.forEach(group => { group.hidden = !visible; group.disabled = disabled || !visible; });
++      syncFields.forEach(sync => sync());
++    },
++  };
++}
++
++function cliffControls(shell: PilotShell, parameters: URLSearchParams, changed: () => void) {
++  let settings = cliffSettingsFromParameters(parameters);
++  const defaults = cliffParameters(DEFAULT_CLIFF_SETTINGS);
++  const panel = el('details', 'texture-cliff-controls');
++  panel.append(el('summary', 'p-label', 'Cliff material'));
++  const body = el('div', 'texture-cliff-body');
++  const description = el('p', 'p-muted', 'Relief height changes the shading, not the cliff shape.');
++  const toggleLabel = el('label', 'landform-checkbox');
++  const toggle = el('input');
++  toggle.type = 'checkbox';
++  const enabled = parameters.getAll('textureCliffs');
++  if (enabled.length > 1 || (enabled[0] !== undefined && !['0', '1'].includes(enabled[0]))) {
++    throw new Error('Invalid textureCliffs. Use 0 or 1.');
++  }
++  toggle.checked = enabled[0] !== '0';
++  toggleLabel.append(toggle, el('span', '', 'Procedural cliff material'));
++  const accentsLabel = el('label', 'landform-checkbox');
++  const accents = el('input');
++  accents.type = 'checkbox';
++  accents.checked = cliffEdgeAccentsFromParameters(parameters);
++  accentsLabel.append(accents, el('span', '', 'Lit ledge accents'));
++  const techniqueLabel = el('label', '', 'Technique');
++  const technique = el('select');
++  for (const [value, name] of [['layers', 'Horizontal layers'], ['volume', 'World-space volume'], ['tile', 'Repeating square tile']]) {
++    const option = el('option', '', name);
++    option.value = value;
++    technique.append(option);
++  }
++  techniqueLabel.append(technique);
++  body.append(toggleLabel, accentsLabel, techniqueLabel, description);
++  let unavailable = false;
++  const rows = new Map<string, { row: HTMLLabelElement; input: HTMLInputElement; output: HTMLOutputElement }>();
++  const groups = new Map<string, HTMLFieldSetElement>();
++  const { signal } = shell;
++  const layers = cliffLayerControls(body, () => settings.layers, next => {
++    settings.layers = next;
++    changed();
++  }, signal);
++  for (const group of ['Cliff rim', 'Structure', 'Weathering', 'Waterline', 'Surface', 'Wrapping']) {
++    const fieldset = el('fieldset');
++    fieldset.append(el('legend', '', group));
++    groups.set(group, fieldset);
++    for (const [key, name, min, max, step, fieldGroup] of CLIFF_FIELDS) {
++      if (fieldGroup !== group) continue;
++      const row = slider(name, min, max, step, settings[key], value => {
++        settings[key] = value;
++        if (key === 'waterlineHeight') describeWaterlineHeight(value);
++        changed();
++      }, signal);
++      rows.set(key, { row, input: row.querySelector('input')!, output: row.querySelector('output')! });
++      fieldset.append(row);
++    }
++    body.append(fieldset);
++  }
++  const reset = action('Reset material', () => {
++    settings = { ...DEFAULT_CLIFF_SETTINGS, mode: settings.mode };
++    accents.checked = false;
++    sync();
++    changed();
++  }, signal);
++  body.append(reset);
++  panel.append(body);
++
++  function describeWaterlineHeight(value: number): void {
++    const { input, output } = rows.get('waterlineHeight')!;
++    output.value = darkeningHeightText(value);
++    input.setAttribute('aria-valuetext', output.value);
++  }
++
++  function sync(): void {
++    const disabled = unavailable || !toggle.checked;
++    const layered = settings.mode === 'layers';
++    toggle.disabled = unavailable;
++    technique.value = settings.mode;
++    accentsLabel.hidden = description.hidden = layered;
++    accents.disabled = disabled || layered;
++    technique.disabled = reset.disabled = disabled;
++    layers.sync(layered, disabled);
++    for (const [group, fieldset] of groups) {
++      fieldset.hidden = layered && group !== 'Cliff rim';
++    }
++    for (const [key, , min, , step, group] of CLIFF_FIELDS) {
++      const { row, input, output } = rows.get(key)!;
++      const steps = (settings[key] - min) / step;
++      input.step = Math.abs(steps - Math.round(steps)) < 1e-6 ? String(step) : 'any';
++      input.value = String(settings[key]);
++      output.value = input.value;
++      if (key === 'waterlineHeight') describeWaterlineHeight(input.valueAsNumber);
++      row.hidden = layered
++        ? group !== 'Cliff rim'
++        : settings.mode !== 'tile' && (key === 'tileSize' || key === 'blendSharpness');
++      input.disabled = disabled || row.hidden;
++    }
++  }
++  technique.addEventListener('change', () => {
++    settings.mode = technique.value === 'tile' ? 'tile' : technique.value === 'volume' ? 'volume' : 'layers';
++    sync();
++    changed();
++  }, { signal });
++  toggle.addEventListener('change', () => { sync(); changed(); }, { signal });
++  accents.addEventListener('change', changed, { signal });
++  sync();
++  return {
++    panel,
++    current: (): Readonly<CliffSettings> | undefined => toggle.checked ? settings : undefined,
++    edgeAccents: () => accents.checked,
++    snapshot: () => ({ ...settings, enabled: toggle.checked, edgeAccents: accents.checked }),
++    disable() { unavailable = true; sync(); },
++    persist(next: URLSearchParams) {
++      if (!toggle.checked) next.set('textureCliffs', '0');
++      if (accents.checked && settings.mode !== 'layers') next.set('rockEdgeAccents', '1');
++      for (const [key, value] of cliffParameters(settings)) {
++        if (key !== 'rockMode' && value !== defaults.get(key)) next.set(key, value);
++      }
++      if (settings.mode !== implicitCliffMode(next)) next.set('rockMode', settings.mode);
++    },
++  };
++}
++
++function waterControls(shell: PilotShell, parameters: URLSearchParams, changed: () => void) {
++  const settings = waterPlaneFromParameters(parameters);
++  const { signal } = shell;
++  const panel = el('details', 'texture-cliff-controls');
++  const body = el('div', 'texture-cliff-body');
++  let unavailable = false;
++  function toggle(field: 'plane' | 'shadows' | 'reflections' | 'animate', name: string) {
++    const label = el('label', 'landform-checkbox');
++    const input = el('input');
++    input.type = 'checkbox';
++    input.checked = settings[field];
++    input.addEventListener('change', () => {
++      settings[field] = input.checked;
++      sync();
++      changed();
++    }, { signal });
++    label.append(input, el('span', '', name));
++    return { label, input };
++  }
++  const plane = toggle('plane', 'Show water plane');
++  const tint = el('input');
++  tint.type = 'color';
++  tint.value = settings.color;
++  tint.addEventListener('input', () => { settings.color = tint.value.toUpperCase(); changed(); }, { signal });
++  const tintLabel = el('label', 'texture-material-color');
++  tintLabel.append(el('span', '', 'Surface color'), tint);
++  const opacity = slider('Opacity (%)', 0, 100, 1, settings.opacity, value => {
++    settings.opacity = value;
++    sync();
++    changed();
++  }, signal);
++  const shadows = toggle('shadows', 'Cloud shadows');
++  const reflections = toggle('reflections', 'Cloud reflections');
++  const animate = toggle('animate', 'Animate clouds');
++  function sync() {
++    plane.input.disabled = shadows.input.disabled = unavailable;
++    tint.disabled = opacity.querySelector('input')!.disabled = unavailable || !settings.plane;
++    reflections.input.disabled = unavailable || !settings.plane || settings.opacity === 0;
++    animate.input.disabled = unavailable || !settings.shadows && (reflections.input.disabled || !settings.reflections);
++  }
++  const surface = el('fieldset', 'texture-material-fields');
++  surface.append(el('legend', '', 'Surface'), plane.label, tintLabel, opacity);
++  const clouds = el('fieldset', 'texture-material-fields');
++  clouds.append(el('legend', '', 'Clouds'), shadows.label, reflections.label, animate.label);
++  body.append(surface, clouds);
++  panel.append(el('summary', 'p-label', 'Water and clouds'), body);
++  sync();
++  return { panel, current: () => settings, disable() { unavailable = true; sync(); } };
++}
++
++export async function mountTextureStudy(shell: PilotShell, parameters: URLSearchParams): Promise<PilotController> {
++  shell.root.classList.add('p-world-family');
++  shell.root.dataset.textureStudy = 'true';
++  shell.subject.append(el('h1', '', 'Island textures'),
++    el('p', 'p-muted', 'Ground, cliff, beach, and seabed materials.'));
++  let color = groundColorFromParameters(parameters);
++  let rgb = groundColorRgb(color);
++  let view = parameters.get('view') ?? '0';
++  let lighting = lightingFromParameters(parameters);
++  let beachStyle = beachStyleFromParameters(parameters);
++  let pending = 0;
++  const label = el('label', 'p-slider');
++  const input = el('input');
++  input.type = 'color';
++  input.value = color;
++  input.dataset.textureSetting = 'color';
++  label.append(el('span', '', 'Ground color'), input);
++  const ditherLabel = el('label', 'landform-checkbox texture-dither');
++  const dither = el('input');
++  dither.type = 'checkbox';
++  dither.checked = ditherFromParameters(parameters);
++  ditherLabel.append(dither, el('span', '', 'Dither'));
++  const lightingSelect = presetSelect('Lighting', TEXTURE_LIGHTING, lighting, next => {
++    lighting = next;
++    updateMaterial();
++  }, shell.signal);
++  const controls = el('div');
++  controls.append(label, ditherLabel, lightingSelect.label);
++  const cliffs = cliffControls(shell, parameters, updateMaterial);
++  const palettes = paletteReference();
++  const ditherEnabled = () => dither.checked;
++  const seabed = paletteControls(shell, {
++    title: 'Seabed material', reset: 'Reset seabed', colorLegend: 'Layer colors',
++    colorNames: SEABED_COLORS, groups: [{ name: 'Shading (%)', fields: SEABED_FIELDS.map(([field, name, , max]) => [field, name, 0, max]) }],
++    initial: seabedSettingsFromParameters(parameters), defaults: DEFAULT_SEABED_SETTINGS, ditherEnabled,
++    changed() { palettes.setColors('Sea bed', seabed.current().colors); updateMaterial(); },
++  });
++  const sandVisible = (index: number) => beachColorVisible(beachStyle, index);
++  const beachSelect = presetSelect('Sand style', BEACH_STYLES, beachStyle, next => {
++    beachStyle = next;
++    beach.sync();
++    refreshBeach();
++  }, shell.signal);
++  const beach = paletteControls(shell, {
++    title: 'Beach material', reset: 'Reset beach', colorLegend: () => beachStyle === 'simple' ? 'Color' : 'Wet-to-dry colors',
++    preset: beachSelect, colorVisible: sandVisible,
++    colorNames: BEACH_COLORS, groups: [
++      { name: 'Shape', description: '0% removes sand. 100% fills each beach to its original depth.',
++        fields: BEACH_FIELDS.map(([field, name, , min, max]) => [field, name, min, max]) },
++    ],
++    initial: beachSettingsFromParameters(parameters), defaults: DEFAULT_BEACH_SETTINGS, ditherEnabled,
++    changed: refreshBeach,
++  });
++  function refreshBeach() {
++    palettes.setColors('Beach', beach.current().colors, sandVisible);
++    updateMaterial();
++  }
++  const water = waterControls(shell, parameters, updateMaterial);
++  palettes.setColors('Sea bed', seabed.current().colors);
++  palettes.setColors('Beach', beach.current().colors, sandVisible);
++  shell.toolsContent.append(controls, cliffs.panel, seabed.panel, beach.panel, water.panel, palettes.section);
++
++  function persist(): void {
++    const next = new URLSearchParams({ textureColor: color, view });
++    if (dither.checked) next.set('textureDither', '1');
++    if (lighting !== 'current') next.set('textureLighting', lighting);
++    cliffs.persist(next);
++    persistSeabedSettings(next, seabed.current());
++    persistBeachSettings(next, beach.current(), beachStyle);
++    persistWaterPlane(next, water.current());
++    history.replaceState(null, '', `#/textures?${next}`);
++  }
++
++  const scene = mountTextureScene(shell, parameters, () => rgb, ditherEnabled, cliffs.current, seabed.current, beach.current, water.current,
++    () => ({ lighting, beachStyle, edgeAccents: cliffs.edgeAccents() }), next => {
++    view = String(next);
++    persist();
++  }, () => {
++    input.disabled = true;
++    dither.disabled = true;
++    lightingSelect.input.disabled = true;
++    cliffs.disable();
++    seabed.disable();
++    beach.disable();
++    water.disable();
++  });
++  function updateMaterial(): void {
++    persist();
++    if (pending) return;
++    pending = requestAnimationFrame(() => {
++      pending = 0;
++      scene.redraw();
++    });
++  }
++  input.addEventListener('input', () => {
++    color = input.value;
++    rgb = groundColorRgb(color);
++    updateMaterial();
++  }, { signal: shell.signal });
++  dither.addEventListener('change', () => { seabed.sync(); beach.sync(); updateMaterial(); }, { signal: shell.signal });
++  shell.signal.addEventListener('abort', () => cancelAnimationFrame(pending), { once: true });
++  return {
++    destroy() { cancelAnimationFrame(pending); scene.destroy(); },
++    snapshot: () => ({ ...scene.snapshot(), textureColor: color, textureDither: dither.checked, textureLighting: lighting, cliffMaterial: cliffs.snapshot(),
++      seabedMaterial: { ...seabed.current(), colors: [...seabed.current().colors] },
++      beachMaterial: { ...beach.current(), style: beachStyle, colors: [...beach.current().colors] }, waterPlane: { ...water.current() } }),
++  };
++}
+diff --git a/src/texture-study/lowlands/base-coast.ts b/src/texture-study/lowlands/base-coast.ts
+new file mode 100644
+index 0000000..6d98c21
+--- /dev/null
++++ b/src/texture-study/lowlands/base-coast.ts
+@@ -0,0 +1,65 @@
++import type { Point, World } from '../../world-family/core/contracts';
++import { seededRandom } from '../../world-family/core/random';
++import { coastCharacter, coastDirections, footprintDistance, footprintRegions } from './coast-footprint';
++
++export function carveBaseCoast(world: Pick<World, 'width' | 'height' | 'seed' | 'cells'>) {
++  const { width, height, seed } = world;
++  const land = Uint8Array.from(world.cells, cell => Number(Boolean(cell)));
++  const indexAt = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
++  const isLand = (x: number, y: number) => Boolean(land[indexAt(x, y)]);
++  const cells: number[] = [], edge: number[] = [], shore: Point[] = [];
++  for (let i = 0; i < land.length; i++) {
++    if (!land[i]) continue;
++    cells.push(i);
++    const x = i % width, y = Math.floor(i / width);
++    if (coastDirections.some(d => !isLand(x + d.x, y + d.y))) {
++      edge.push(i);
++      shore.push({ x, y });
++    }
++  }
++  const distance = footprintDistance(width, height, edge);
++  const character = coastCharacter(width, height, cells, shore, distance, isLand);
++  const inlets: { shore: Point; depth: number; halfWidth: number; removed: number }[] = [];
++  if (character !== 'quiet') return { land, inlets, character };
++
++  const random = seededRandom(seed ^ 0x6ba32cd);
++  const scale = Math.sqrt(cells.length);
++  const depth = Math.max(4, Math.round(scale * (0.13 + random() * 0.04)));
++  const halfWidth = Math.max(5, Math.round(depth * (1.05 + random() * 0.6)));
++  const bend = 0.22 * (random() < 0.5 ? -1 : 1);
++  const candidates = shore.map(p => ({ p, order: random() })).sort((a, b) => a.order - b.order);
++  const reach = 2 * (depth + halfWidth);
++  const remainingCore = (i: number) => distance[i] >= 2;
++  const originalCore = footprintRegions(width, cells, remainingCore);
++
++  for (const { p } of candidates) {
++    let nx = 0, ny = 0;
++    const sample = Math.max(4, Math.round(depth * 0.7));
++    for (let y = -sample; y <= sample; y++) for (let x = -sample; x <= sample; x++) {
++      if (x * x + y * y <= sample * sample && isLand(p.x + x, p.y + y)) { nx += x; ny += y; }
++    }
++    const length = Math.hypot(nx, ny);
++    if (length === 0) continue;
++    nx /= length;
++    ny /= length;
++    const cut = new Set<number>();
++    for (let y = -reach; y <= reach; y++) for (let x = -reach; x <= reach; x++) {
++      const i = indexAt(p.x + x, p.y + y);
++      if (!land[i]) continue;
++      const inward = (x * nx + y * ny) / depth;
++      const across = (y * nx - x * ny) / halfWidth - bend * inward * inward;
++      if (inward > -0.65 && across ** 2 + inward ** 2 < 1) cut.add(i);
++    }
++    if (cut.size < cells.length * 0.022 || cut.size > cells.length * 0.08
++        || !cut.has(indexAt(p.x, p.y)) || footprintRegions(width, [...cut], i => cut.has(i)).length !== 1) continue;
++    if (footprintRegions(width, cells, i => Boolean(land[i]) && !cut.has(i)).length !== 1) continue;
++    // Recheck with the shore stripped away so a thin bridge cannot pass as a sound connection.
++    const cutDistance = footprintDistance(width, height, [...cut]);
++    const wide = footprintRegions(width, cells, i => remainingCore(i) && cutDistance[i] >= 2);
++    if ((wide[1] ?? 0) > Math.max(originalCore[1] ?? 0, cells.length * 0.02)) continue;
++    for (const i of cut) land[i] = 0;
++    inlets.push({ shore: p, depth, halfWidth, removed: cut.size });
++    break;
++  }
++  return { land, inlets, character: inlets.length ? 'carved-bay' : character };
++}
+diff --git a/src/texture-study/lowlands/coast-beaches.ts b/src/texture-study/lowlands/coast-beaches.ts
+new file mode 100644
+index 0000000..6e50f81
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-beaches.ts
+@@ -0,0 +1,97 @@
++import { ISLAND_WATER_HEIGHT } from '../../world-family/core/island-water-level';
++import { pixelMaskDistances } from '../../world-family/render/pixel-mask';
++
++/** Bake each shore-connected beach's terrain depth once per outline. */
++export function createBeachFrontage(outline: Uint8Array, width: number, height: number, grid: number) {
++  const land = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && outline[4 * (y * width + x)] >= 128;
++  const sand = (x: number, y: number) => land(x, y) && outline[4 * (y * width + x) + 1] >= 105;
++  const shoreSand: number[] = [];
++  const stride = width + 2;
++  const water = new Uint8Array(stride * (height + 2)).fill(1);
++  const dry = new Uint8Array(width * height);
++  const connected = new Uint8Array(width * height);
++  const reachLimit = Math.hypot(width, height);
++  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
++    if (!land(x, y)) continue;
++    water[(y + 1) * stride + x + 1] = 0;
++    if (!sand(x, y)) dry[y * width + x] = 1;
++    else if (!land(x, y - 1) || !land(x + 1, y) || !land(x, y + 1) || !land(x - 1, y)) {
++      shoreSand.push(y * width + x);
++    }
++  }
++  const clearance = pixelMaskDistances(stride, height + 2, water, reachLimit);
++  const inland = pixelMaskDistances(width, height, dry, reachLimit);
++  const depth = new Float32Array(width * height);
++  let maxDepth = grid;
++  for (const cell of shoreSand) {
++    if (connected[cell]) continue;
++    const patch = [cell];
++    connected[cell] = 1;
++    let patchDepth = 1, hasDryEdge = false;
++    for (let i = 0; i < patch.length; i++) {
++      const index = patch[i], x = index % width, y = Math.floor(index / width);
++      const coast = clearance[(y + 1) * stride + x + 1];
++      depth[index] = coast;
++      patchDepth = Math.max(patchDepth, coast);
++      hasDryEdge ||= inland[index] === 1;
++      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
++        const next = ny * width + nx;
++        if (sand(nx, ny) && !connected[next]) {
++          connected[next] = 1;
++          patch.push(next);
++        }
++      }
++    }
++    for (const index of patch) {
++      // A fully sandy island has no inland grass edge. Use its deepest point instead.
++      if (!hasDryEdge) inland[index] = patchDepth - depth[index] + 1;
++      maxDepth = Math.max(maxDepth, (depth[index] + inland[index] - 1) * grid);
++    }
++  }
++  const range = maxDepth + grid;
++  const encode = (value: number) => Math.round(255 * Math.max(0, Math.min(1, value / range)));
++  const result = new Uint8Array(width * height * 4);
++  for (let i = 0; i < connected.length; i++) {
++    if (connected[i]) {
++      result[i * 4] = encode(depth[i] * grid);
++      result[i * 4 + 1] = encode((inland[i] - 0.5) * grid);
++      result[i * 4 + 3] = 255;
++    } else if (outline[i * 4] >= 128) {
++      result[i * 4] = encode(clearance[(Math.floor(i / width) + 1) * stride + i % width + 1] * grid);
++    }
++  }
++  return { pixels: result, range };
++}
++
++export const beachBoundary = `
++uniform sampler2D beachFrontage;
++uniform float sandReach;
++uniform float beachRange;
++// x: coverage; y: wet-to-dry position within the painted width.
++vec2 beachSample(vec2 point) {
++  if (sandReach <= 0.0) return vec2(0.0);
++  vec4 shore = texture(beachFrontage,point/vec2(textureSize(beachFrontage,0)));
++  float footprint = smoothstep(0.5,0.8,shore.a);
++  if (footprint <= 0.0) return vec2(0.0);
++  float fromWater = max(0.0,shore.r*beachRange-grid*0.5);
++  float toGrass = shore.g*beachRange;
++  float paintedDepth = sandReach*(fromWater+toGrass);
++  float fade = max(0.001,min(0.8,toGrass));
++  float reachMask = sandReach >= 1.0 ? 1.0 : smoothstep(0.0,fade,paintedDepth-fromWater);
++  return vec2(footprint*reachMask,clamp(fromWater/max(0.001,paintedDepth),0.0,1.0));
++}`;
++
++export const beachSurface = `
++const float beachWaterline = ${ISLAND_WATER_HEIGHT.toFixed(2)};
++
++float beachElevation(vec2 point, float ground) {
++  if (beachWidth == 0.0) return ground;
++  vec2 uv = point/vec2(textureSize(land,0));
++  float sand = smoothstep(0.12,0.70,texture(land,uv).g);
++  if (sand == 0.0) return ground;
++  vec2 distanceUv = point*grid/vec2(textureSize(cliffField,0));
++  float inland = texture(cliffField,distanceUv).g*18.0;
++  // The half-cell shelf holds the sandy rim at the waterline despite distance sampling.
++  float weight = sand*(1.0-smoothstep(0.65,0.65+beachWidth,inland));
++  return mix(ground,beachWaterline,weight);
++}`;
+diff --git a/src/texture-study/lowlands/coast-cliffs.ts b/src/texture-study/lowlands/coast-cliffs.ts
+new file mode 100644
+index 0000000..09ceaf8
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-cliffs.ts
+@@ -0,0 +1,122 @@
++// Cache the distance to the rendered contour's land samples, not the original square island.
++export const cliffDistancePass = `#version 300 es
++precision highp float;
++uniform sampler2D field;
++uniform bool horizontal;
++uniform bool measureInland;
++uniform bool measureSeabed;
++uniform vec2 resolution;
++out vec4 color;
++
++void main() {
++  ivec2 at = ivec2(gl_FragCoord.xy), size = ivec2(textureSize(field,0));
++  if (horizontal) {
++    vec2 uv = gl_FragCoord.xy/resolution;
++    vec2 nearest = vec2(40.0), water = vec2(40.0);
++    int reach = measureSeabed ? 32 : measureInland ? 18 : 9;
++    for (int i=0; i<=reach; i++) {
++      float d = float(i);
++      bool left = texture(field,uv-vec2(d/resolution.x,0.0)).r > 0.5;
++      bool right = texture(field,uv+vec2(d/resolution.x,0.0)).r > 0.5;
++      if (left) nearest.x = min(nearest.x,d); else water.x = min(water.x,d);
++      if (right) nearest.y = min(nearest.y,d); else water.y = min(water.y,d);
++      if (max(nearest.x,nearest.y) < 40.0 && (!measureInland || max(water.x,water.y) < 40.0)) break;
++    }
++    color = vec4(nearest,water)/40.0;
++  } else {
++    float nearest = 9.0, water = 18.0, offshore = 32.0;
++    int reach = measureSeabed ? 32 : measureInland ? 18 : 9;
++    for (int y=-reach; y<=reach; y++) {
++      int row = clamp(at.y+y,0,size.y-1);
++      vec4 p = round(texelFetch(field,ivec2(at.x,row),0)*40.0);
++      float toLand = length(vec2(min(p.x,p.y),float(y)));
++      if (abs(y) <= 9) nearest = min(nearest,toLand);
++      if (measureInland && abs(y) <= 18) water = min(water,length(vec2(min(p.z,p.w),float(y))));
++      if (measureSeabed) offshore = min(offshore,toLand);
++    }
++    color = vec4(max(vec3(0.0),vec3(nearest,water,offshore)-0.5)/vec3(9.0,18.0,32.0),1.0);
++  }
++}`;
++
++export const cliffProfileFunctions = `
++float distanceToCliff(sampler2D field, vec2 point) {
++  return texture(field,point/vec2(textureSize(field,0))).r*9.0;
++}
++
++vec2 cliffProfileShape(sampler2D field, vec2 point, vec2 world, float dist, vec2 normal, float grade,
++                       float taper, float ledge, uint seed) {
++  float section = noise(world/44.0,seed+719u);
++  float gap = clamp(grade*0.7,0.0,1.0);
++  // In a narrow channel the distance gradient falls off or runs into the opposite bank.
++  if (distanceToCliff(field,point+normal*3.0) < dist+0.8) gap *= 0.3;
++  return vec2(taper*smoothstep(-0.3,0.7,section),ledge*smoothstep(0.02,0.63,section))*gap;
++}
++
++float profileOffset(vec2 profile, float fraction) {
++  return profile.x*fraction + profile.y*smoothstep(0.58,0.72,fraction);
++}`;
++
++export const cliffSurface = `
++${cliffProfileFunctions}
++float cliffDistance(vec2 p) {
++  return distanceToCliff(cliffField,p*grid);
++}
++
++vec2 cliffProfile(vec2 point, vec2 rim, float dist, vec2 normal, float grade) {
++  vec2 world = rim*grid+minPoint;
++  vec2 warped = warpCoast(world,edgeWarp.x,edgeWarp.y,shoreSeed);
++  vec2 bounds = vec2(textureSize(cliffShore,0));
++  vec2 shore = texture(cliffShore,(warped/sourceTile+1.0)/bounds).rg;
++  float rocky = smoothstep(4.0,23.0,shore.g*32.0)*(1.0-smoothstep(4.0,8.0,(shore.r-0.5)*64.0));
++  return cliffProfileShape(cliffField,point*grid,world,dist,normal,grade,cliffTaper,cliffLedge,shoreSeed)*rocky;
++}
++
++float profiledCliffHit(vec2 start, vec2 ray, float top, float stop, out vec3 face, out float accent) {
++  accent = 0.0;
++  float previous = 0.0, along = 0.0;
++  float reach = cliffTaper+cliffLedge;
++  vec2 stepX = vec2(1.0/grid,0.0);
++  for (int i=0;i<78;i++) {
++    if (along >= stop) break;
++    vec2 point = start+ray*along;
++    float dist = cliffDistance(point);
++    if (dist < reach && along > 0.0) {
++      vec2 grad = vec2(cliffDistance(point+stepX)-cliffDistance(point-stepX),
++                       cliffDistance(point+stepX.yx)-cliffDistance(point-stepX.yx));
++      vec2 normal = grad/max(0.05,length(grad));
++      vec2 rim = point-normal*dist/grid;
++      float rimHeight = elevationAt(rim);
++      float fraction = (rimHeight-top+along)/max(4.0,rimHeight+4.0);
++      if (fraction > 0.0) {
++        vec2 profile = cliffProfile(point,rim,dist,normal,length(grad));
++        float offset = profileOffset(profile,fraction);
++        if (offset > 0.02 && dist < offset) {
++          float low = previous, high = along;
++          for (int j=0;j<5;j++) {
++            float t = (low+high)*0.5;
++            float f = max(0.0,(rimHeight-top+t)/(rimHeight+4.0));
++            if (cliffDistance(start+ray*t) < profileOffset(profile,f)) high = t; else low = t;
++          }
++          float slope = profileOffset(profile,fraction+0.01)-profileOffset(profile,fraction-0.01);
++          face = normalize(vec3(normal,slope/(0.02*(rimHeight+4.0))));
++          if (litLedgeAccents && rockMaterialEnabled && top-high >= beachWaterline) {
++            // Compare the normals across the actual ledge instead of highlighting the rock's bump texture.
++            float height = rimHeight+4.0;
++            float at = (rimHeight-top+high)/height;
++            float stepDown = 1.0/height;
++            vec3 lip = normalize(vec3(normal,(profileOffset(profile,at+0.01)-profileOffset(profile,at-0.01))/(0.02*height)));
++            vec3 lower = normalize(vec3(normal,(profileOffset(profile,at+stepDown+0.01)-profileOffset(profile,at+stepDown-0.01))/(0.02*height)));
++            float direct = max(0.0,dot(lip,sunDirection));
++            float falloff = direct-max(0.0,dot(lower,sunDirection));
++            accent = smoothstep(0.12,0.40,profile.y)*smoothstep(0.08,0.29,lip.z)
++              *smoothstep(0.31,0.70,direct)*smoothstep(0.02,0.13,falloff);
++          }
++          return high;
++        }
++      }
++    }
++    previous = along;
++    along += max(0.22,(dist-reach)*0.43);
++  }
++  return -1.0;
++}`;
+diff --git a/src/texture-study/lowlands/coast-contour.ts b/src/texture-study/lowlands/coast-contour.ts
+new file mode 100644
+index 0000000..3e05257
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-contour.ts
+@@ -0,0 +1,111 @@
++import { coastUnits, MAX_RELIEF_HEIGHT } from './coast-settings';
++
++const maxCoastSteps = 2 * Math.ceil((4 + MAX_RELIEF_HEIGHT) / (0.85 * Math.min(...coastUnits))) + 2;
++
++export const contourField = `#version 300 es
++precision highp float;
++uniform sampler2D mask;
++out vec4 color;
++
++float landAt(ivec2 cell) {
++  if (any(lessThan(cell,ivec2(0))) || any(greaterThanEqual(cell,textureSize(mask,0)))) return 0.0;
++  return texelFetch(mask,cell,0).r;
++}
++void main() {
++  ivec2 at = ivec2(gl_FragCoord.xy);
++  vec2 cell = texelFetch(mask,at,0).rg;
++  float density = cell.r;
++  if (landAt(at+ivec2(1,0)) != cell.r || landAt(at-ivec2(1,0)) != cell.r ||
++      landAt(at+ivec2(0,1)) != cell.r || landAt(at-ivec2(0,1)) != cell.r) {
++    density = 0.0;
++    for (int y=-1; y<=1; y++) for (int x=-1; x<=1; x++) {
++      density += landAt(at+ivec2(x,y))*float((2-abs(x))*(2-abs(y)))/16.0;
++    }
++    // Keep every sample on its original side of the coastline, including narrow passages.
++    density = cell.r > 0.5 ? max(0.57,density) : min(0.43,density);
++  }
++  color = vec4(density,cell.g,0.0,1.0);
++}`;
++
++export const contourSurface = `
++float contourSample(sampler2D field, sampler2D backing, ivec2 cell, int maxLevel) {
++  if (any(lessThan(cell,ivec2(0))) || any(greaterThanEqual(cell,textureSize(field,0)))) return -0.5;
++  float value = texelFetch(field,cell,0).r;
++  if (maxLevel == 0) return value-0.5;
++  int level = int(round(value*255.0));
++  if (maxLevel < 0) return level == -maxLevel ? 0.5 : -0.5;
++  // Extend the shelf beneath land so interpolation cannot open a seam at the beach.
++  bool underLand = level == 0 && texture(backing,(vec2(cell)+0.5)/vec2(textureSize(field,0))).r > 0.5;
++  return (underLand || (level > 0 && level <= maxLevel)) ? 0.5 : -0.5;
++}
++vec4 contourCorners(sampler2D field, sampler2D backing, ivec2 cell, int maxLevel) {
++  return vec4(contourSample(field,backing,cell,maxLevel),contourSample(field,backing,cell+ivec2(1,0),maxLevel),
++              contourSample(field,backing,cell+ivec2(0,1),maxLevel),contourSample(field,backing,cell+ivec2(1,1),maxLevel));
++}
++vec4 contourCorners(sampler2D field, ivec2 cell, int maxLevel) {
++  return contourCorners(field,land,cell,maxLevel);
++}
++vec4 coastCorners(ivec2 cell) {
++  return contourCorners(land,cell,0);
++}
++bool flipDiagonal(vec4 f) {
++  // Where corners alternate, put the diagonal through water so islands cannot join at a point.
++  return f.x > 0.0 && f.w > 0.0 && f.y < 0.0 && f.z < 0.0;
++}
++float coastValue(vec4 f, vec2 p, bool flip) {
++  if (flip) { p.x = 1.0-p.x; f = f.yxwz; }
++  return p.x >= p.y ? f.x*(1.0-p.x)+f.y*(p.x-p.y)+f.w*p.y
++                    : f.x*(1.0-p.y)+f.z*(p.y-p.x)+f.w*p.x;
++}
++float traceContour(sampler2D field, sampler2D backing, vec2 start, vec2 ray, float depth, int maxLevel, int steps) {
++  ivec2 cell = ivec2(floor(start));
++  ivec2 direction = ivec2(sign(ray));
++  vec2 limit = (vec2(cell)+step(vec2(0.0),ray)-start)/ray;
++  vec2 delta = abs(1.0/ray);
++  float enter = 0.0;
++  for (int i=0; i<steps; i++) {
++    float leave = min(depth,min(limit.x,limit.y));
++    vec4 f = contourCorners(field,backing,cell,maxLevel);
++    if (max(max(f.x,f.y),max(f.z,f.w)) > 0.0) {
++      bool flip = flipDiagonal(f);
++      vec2 a = start+ray*enter-vec2(cell), b = start+ray*leave-vec2(cell);
++      float fa = coastValue(f,a,flip), fb = coastValue(f,b,flip);
++      if (fa > 0.0) return enter;
++      float da = (flip ? 1.0-a.x : a.x)-a.y, db = (flip ? 1.0-b.x : b.x)-b.y;
++      // The field varies linearly on either side of the diagonal.
++      if (da*db < 0.0) {
++        float t = da/(da-db);
++        float fm = coastValue(f,mix(a,b,t),flip), middle = mix(enter,leave,t);
++        if (fm > 0.0) return mix(enter,middle,fa/(fa-fm));
++        enter = middle;
++        fa = fm;
++      }
++      if (fb > 0.0) return mix(enter,leave,fa/(fa-fb));
++    }
++    if (leave >= depth) break;
++    enter = leave;
++    if (limit.x < limit.y) { cell.x += direction.x; limit.x += delta.x; }
++    else { cell.y += direction.y; limit.y += delta.y; }
++  }
++  return -1.0;
++}
++float traceContour(sampler2D field, vec2 start, vec2 ray, float depth, int maxLevel, int steps) {
++  return traceContour(field,land,start,ray,depth,maxLevel,steps);
++}
++float contourHit(sampler2D field, vec2 start, vec2 ray, float depth, int maxLevel) {
++  return traceContour(field,start,ray,depth,maxLevel,${maxCoastSteps});
++}
++float coastHit(vec2 start, vec2 ray, float depth) {
++  return contourHit(land,start,ray,depth,0);
++}
++vec2 contourNormal(sampler2D field, vec2 point) {
++  vec2 texel = 1.0/vec2(textureSize(field,0));
++  vec2 p = (point+0.5)*texel;
++  vec2 x = vec2(1.3*texel.x,0.0), y = vec2(0.0,1.3*texel.y);
++  vec2 normal = vec2(texture(field,p-x).r-texture(field,p+x).r,
++                     texture(field,p-y).r-texture(field,p+y).r);
++  return normal/max(length(normal),0.03);
++}
++vec2 coastNormal(vec2 point) {
++  return contourNormal(land,point);
++}`;
+diff --git a/src/texture-study/lowlands/coast-footprint.ts b/src/texture-study/lowlands/coast-footprint.ts
+new file mode 100644
+index 0000000..893e686
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-footprint.ts
+@@ -0,0 +1,93 @@
++import type { Point } from '../../world-family/core/contracts';
++
++export const coastDirections = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
++
++export function footprintDistance(width: number, height: number, seeds: readonly number[]) {
++  const distance = new Int32Array(width * height).fill(-1);
++  const queue = [...seeds];
++  for (const i of seeds) distance[i] = 0;
++  for (let head = 0; head < queue.length; head++) {
++    const i = queue[head], x = i % width, y = Math.floor(i / width);
++    for (const d of coastDirections) {
++      const nx = x + d.x, ny = y + d.y, j = i + d.x + d.y * width;
++      if (nx < 0 || nx >= width || ny < 0 || ny >= height || distance[j] >= 0) continue;
++      distance[j] = distance[i] + 1;
++      queue.push(j);
++    }
++  }
++  return distance;
++}
++
++export function footprintComponents(width: number, cells: readonly number[], allows: (i: number) => boolean) {
++  const visited = new Set<number>();
++  const regions: number[][] = [];
++  for (const root of cells) {
++    if (visited.has(root) || !allows(root)) continue;
++    const region = [root];
++    visited.add(root);
++    for (let head = 0; head < region.length; head++) {
++      const i = region[head], x = i % width;
++      for (const d of coastDirections) {
++        const j = i + d.x + d.y * width;
++        if (x + d.x < 0 || x + d.x >= width || visited.has(j) || !allows(j)) continue;
++        visited.add(j);
++        region.push(j);
++      }
++    }
++    regions.push(region);
++  }
++  return regions.sort((a, b) => b.length - a.length);
++}
++
++export function footprintRegions(width: number, cells: readonly number[], allows: (i: number) => boolean) {
++  return footprintComponents(width, cells, allows).map(region => region.length);
++}
++
++function convexRim(points: Point[]) {
++  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
++  const cross = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
++  const half = (ordered: Point[]) => {
++    const chain: Point[] = [];
++    for (const p of ordered) {
++      while (chain.length >= 2 && cross(chain.at(-2)!, chain.at(-1)!, p) <= 0) chain.pop();
++      chain.push(p);
++    }
++    return chain.slice(0, -1);
++  };
++  return [...half(sorted), ...half(sorted.reverse())];
++}
++
++export function coastCharacter(
++  width: number, height: number, cells: number[], shore: Point[], distance: Int32Array,
++  isLand: (x: number, y: number) => boolean,
++) {
++  const scale = Math.sqrt(cells.length);
++  const coreDepth = Math.max(2, Math.round(scale * 0.09));
++  const inside = (i: number) => distance[i] >= coreDepth;
++  const core = cells.filter(inside);
++  const cores = footprintRegions(width, core, inside);
++  if ((cores[1] ?? 0) >= cells.length * 0.035) return 'neck';
++
++  const rim = convexRim(shore);
++  const depth = Math.max(3, Math.round(scale * 0.125));
++  for (let i = 0; i < rim.length; i++) {
++    const a = rim[i], b = rim[(i + 1) % rim.length];
++    const dx = b.x - a.x, dy = b.y - a.y, span = Math.hypot(dx, dy);
++    if (span < scale * 0.21) continue;
++    // A long hull edge spanning mostly open space is the mouth of an existing bay.
++    const open = [0.26, 0.38, 0.5, 0.62, 0.74].filter(t => {
++      for (let step = 0; step <= depth; step++) {
++        if (isLand(Math.round(a.x + dx * t - dy * step / span), Math.round(a.y + dy * t + dx * step / span))) return false;
++      }
++      return true;
++    });
++    if (open.length >= 3) return 'bay';
++  }
++
++  // An arm can be too slender to have a second core, yet long enough to define the outline.
++  if (core.length) {
++    const fromCore = footprintDistance(width, height, core);
++    if (cells.filter(i => fromCore[i] >= scale * 0.24).length >= cells.length * 0.025) return 'point';
++  }
++  return 'quiet';
++}
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+new file mode 100644
+index 0000000..8fb97ea
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -0,0 +1,918 @@
++import type { LandCamera } from '../../world-family/core/landform-study';
++import { DEFAULT_SUN, type SunSettings } from '../../world-family/render/island-sun';
++import { groundColorRgb, type GroundColorRgb, type TextureLighting } from '../settings';
++import { BEACH_COLORS, DEFAULT_BEACH_SETTINGS, SIMPLE_SAND_INDEX, type BeachSettings, type BeachStyle } from '../beach-settings';
++import { DEFAULT_SEABED_SETTINGS, SEABED_COLORS, type SeabedSettings } from '../seabed-settings';
++import type { CliffSettings } from '../cliff-settings';
++import { TEXTURE_WATER_HEIGHT, WATER_PLANE_GLSL, type WaterPlaneFrame } from '../water-plane';
++import { bindCliffUniforms, CLIFF_SURFACE_GLSL, CLIFF_TILE_FRAGMENT, CLIFF_TILE_RESOLUTION, cliffTileSignature } from '../cliff-material';
++import type { CoastSettings } from './coast-settings';
++import { contourField, contourSurface } from './coast-contour';
++import { cliffDistancePass, cliffSurface } from './coast-cliffs';
++import { beachBoundary, beachSurface, createBeachFrontage } from './coast-beaches';
++import { seabedField, seabedSurface, shelfDepthProfile } from './coast-seabed';
++import { cleanSeabed } from './seabed-cleanup';
++import { straitField, type Strait } from './coast-strait';
++import { coastNoise, reliefField, reliefSurface } from './coast-relief';
++import { chooseReliefAxis } from './relief-axis';
++import { reliefMeshFragment, reliefMeshLayout, reliefMeshSteps, reliefMeshVertex } from './relief-mesh';
++
++// The target shares SunSettings but does not export the source's GPU lighting coefficients.
++const SUN_SKY_COLOR = [0.92, 0.98, 1.08] as const;
++const DAYLIGHT_SKY_COLOR = [0.82, 0.94, 1.14] as const;
++function sunLighting(settings: SunSettings) {
++  const azimuth = settings.azimuth * Math.PI / 180, elevation = settings.elevation * Math.PI / 180;
++  const ca = Math.cos(azimuth), sa = Math.sin(azimuth), ce = Math.cos(elevation), se = Math.sin(elevation);
++  return {
++    direction: { x: ca * ce, y: sa * ce, z: se },
++    directColor: [1 + settings.warmth * 0.12, 1 - settings.warmth * 0.04, 1 - settings.warmth * 0.22] as const,
++  };
++}
++
++const vertex = `#version 300 es
++void main() {
++  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
++  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
++}`;
++
++const shoreDistance = `#version 300 es
++precision highp float;
++uniform sampler2D source;
++uniform float tile;
++out vec4 color;
++void main() {
++  ivec2 at = ivec2(gl_FragCoord.xy), size = textureSize(source,0);
++  float nearest = 32.0, nearestBeach = 32.0;
++  bool land = texelFetch(source,at,0).r > 0.5;
++  // Measure to the nearest opposite cell's edge, capped at 32 world units.
++  for (int y=-8; y<=8; y++) for (int x=-8; x<=8; x++) {
++    ivec2 q = at+ivec2(x,y);
++    if (any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
++    vec2 cell = texelFetch(source,q,0).rg;
++    bool opposite = (cell.r > 0.5) != land, beach = cell.g > 0.5;
++    if (!opposite && !beach) continue;
++    float d = length(max(abs(vec2(x,y))-0.5,0.0))*tile;
++    if (opposite) nearest = min(nearest,d);
++    if (beach) nearestBeach = min(nearestBeach,d);
++  }
++  color = vec4(0.5+(land ? -nearest : nearest)/64.0,nearestBeach/32.0,0.0,1.0);
++}`;
++
++const occupancy = `#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D source, shore;
++uniform float tile, grid, variation, feature, lobeSize, reach, channel, coverage, beachProtection;
++uniform uint seed;
++uniform vec2 minPoint;
++out vec4 color;
++
++${coastNoise}
++${straitField}
++vec2 uvAt(vec2 p) {
++  return (p/tile+1.0)/vec2(textureSize(source,0));
++}
++float distanceToShore(vec2 p) {
++  return (texture(shore,uvAt(p)).r-0.5)*64.0;
++}
++float breakup(vec2 p, float land) {
++  float d = distanceToShore(p);
++  if (d < -8.0 || d >= reach) return land;
++  vec2 grad = vec2(distanceToShore(p+vec2(3,0))-distanceToShore(p-vec2(3,0)),
++                   distanceToShore(p+vec2(0,3))-distanceToShore(p-vec2(0,3)));
++  vec2 along = p-d*grad/max(length(grad),1.0);
++  // Carry beach influence across the proposed shore in the same warped space as the land mask.
++  float beachDistance = texture(shore,uvAt(along)).g*32.0;
++  float beach = beachProtection*(1.0-smoothstep(2.0,20.0,beachDistance));
++  // Sample along the shore so a gentle retreat connects to open water instead of punching inland holes.
++  float patchSignal = noise(along/56.0,seed+407u);
++  float cluster = smoothstep(-0.1,0.45,patchSignal);
++  float inlet = smoothstep(0.0,0.65,noise(along/22.0,seed+149u));
++  float retreat = cluster*inlet*min(6.0,reach*0.28)*(1.0-beach);
++  if (land > 0.0) return float(retreat < 1.0 || d <= -retreat);
++  float eligibility = smoothstep(-0.1,0.45,patchSignal + (coverage-0.5)*1.5);
++  if (d < max(channel,grid) || eligibility < 0.12) return 0.0;
++
++  // One fixed noise landscape controls the lobe centers. Size changes its contour, not its coordinates.
++  float peak = noise(p/25.0,seed+281u)+0.21*noise(p/11.0,seed+193u);
++  float center = mix(max(channel,grid),reach,0.44);
++  float halfDepth = min(center-max(channel,grid),reach-center);
++  if (halfDepth <= 0.0) return 0.0;
++  float across = (d-center)/halfDepth;
++  float cap = mix(0.60,0.08,(lobeSize-8.0)/18.0);
++  // Above the original cutoff, relax the penalty only in quieter patches.
++  float patchPenalty = min((1.0-cluster)*0.55, mix(0.55,0.15,max(0.0,coverage*2.0-1.0)));
++  float beachPenalty = beach*(1.0-smoothstep(10.0,28.0,d))*1.15;
++  float shape = peak - cap - across*across*0.76 - patchPenalty - beachPenalty;
++  return shape > 0.0 ? 0.5 : 0.0;
++}
++void main() {
++  vec2 p = warpCoast(minPoint+gl_FragCoord.xy*grid,variation,feature,seed);
++  // The source has a one-cell water border. The same field is sampled at every resolution.
++  vec2 sourceCell = texture(source,uvAt(p)).rg;
++  float land = step(0.5,sourceCell.r);
++  float sand = smoothstep(0.15,0.75,sourceCell.g);
++  if (straitShape.x > 0.0) {
++    float clearance = straitClearance(p);
++    if (clearance < 5.0) {
++      color = vec4(clearance < 0.0 ? 0.0 : land,sand,0.0,1.0);
++      return;
++    }
++  }
++  if (channel > 0.0) land = breakup(p,land);
++  color = vec4(land,sand,0.0,1.0);
++}`;
++
++const openFragments = `#version 300 es
++precision highp float;
++uniform sampler2D raw, core;
++uniform float grid;
++uniform bool shrink;
++out vec4 color;
++void main() {
++  ivec2 at = ivec2(gl_FragCoord.xy), size = textureSize(raw,0);
++  vec4 surface = texelFetch(raw,at,0);
++  float land = surface.r;
++  bool mainland = land > 0.75;
++  bool fragment = land > 0.25 && !mainland;
++  if (fragment) {
++    float r = max(grid,2.5);
++    int radius = int(floor(r/grid));
++    bool keep = shrink;
++    for (int y=-radius; y<=radius && keep==shrink; y++) for (int x=-radius; x<=radius && keep==shrink; x++) {
++      if (length(vec2(x,y))*grid > r) continue;
++      ivec2 q = at+ivec2(x,y);
++      bool inside = all(greaterThanEqual(q,ivec2(0))) && all(lessThan(q,size));
++      float sampleLand = inside ? (shrink ? texelFetch(raw,q,0).r : texelFetch(core,q,0).r) : 0.0;
++      if (shrink) keep = sampleLand > 0.25 && sampleLand < 0.75;
++      else keep = sampleLand > 0.4;
++    }
++    fragment = keep;
++  }
++  // Close pinholes in the mainland only; never bridge the offshore channel.
++  if (grid <= 2.0 && !mainland && land < 0.25) {
++    ivec2 dx = ivec2(1,0), dy = ivec2(0,1);
++    if (all(greaterThan(at,ivec2(0))) && all(lessThan(at,size-1))) {
++      mainland = texelFetch(raw,at-dx,0).r > 0.75 && texelFetch(raw,at+dx,0).r > 0.75
++        && texelFetch(raw,at-dy,0).r > 0.75 && texelFetch(raw,at+dy,0).r > 0.75;
++    }
++  }
++  float result = shrink ? float(fragment)*0.5 : float(mainland || fragment);
++  color = vec4(result,surface.g,0.0,1.0);
++}`;
++
++const surface = (seabed = false) => `#version 300 es
++#define SEABED ${Number(seabed)}
++precision highp float;
++precision highp int;
++uniform sampler2D land, reliefMap, cliffField, cliffShore;
++#if SEABED
++uniform sampler2D seabedMap;
++#endif
++uniform float grid, bufferScale, reliefHeight, pixelStyle, ditherStrength;
++uniform float cliffTaper, cliffLedge, sourceTile, beachWidth;
++uniform vec2 edgeWarp;
++uniform uint shoreSeed;
++uniform vec2 minPoint, frameSize, origin, center, rotation;
++uniform vec3 groundColor, sunDirection, sunDirect, sunSky;
++uniform vec3 beachPalette[${BEACH_COLORS.length}];
++uniform bool plan, useContour, useSun, rockMaterialEnabled;
++uniform bool unlitMaterials, simpleSand, litLedgeAccents, layeredCliffs;
++out vec4 color;
++
++// The water plane is at the beach bench, above the sandy slope's -2.5 datum.
++const float waterSurfaceHeight = ${TEXTURE_WATER_HEIGHT.toFixed(1)};
++
++${contourSurface}
++${beachSurface}
++${reliefSurface}
++${coastNoise}
++${beachBoundary}
++${cliffSurface}
++${seabed ? shelfDepthProfile : ''}
++${seabed ? seabedSurface : ''}
++${seabed ? WATER_PLANE_GLSL : ''}
++
++#if SEABED
++uniform vec3 seabedPalette[${SEABED_COLORS.length}];
++uniform float seabedRiserShade, seabedDither;
++vec3 seabedTone(int level) {
++  if (level == reefLevel) return seabedPalette[1];
++  float index = 4.0-2.0*float(level-1)/float(max(1,shelfCount-1));
++  int low = int(index);
++  return mix(seabedPalette[low],seabedPalette[min(low+1,4)],fract(index));
++}
++#endif
++
++float pixelThreshold(vec2 point) {
++  const int bayer[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
++  ivec2 texel = ivec2(floor(point)) & ivec2(3);
++  return (float(bayer[texel.y*4+texel.x])+0.5)/16.0;
++}
++
++vec3 pixelTone(vec3 tone, vec2 point) {
++  float threshold = pixelThreshold(point);
++  float level = dot(tone,vec3(0.2126,0.7152,0.0722))/12.0;
++  float coverage = smoothstep(0.24,0.76,fract(level));
++  float delta = (floor(level)+step(threshold,coverage)-level)*12.0;
++  return tone+ditherStrength*delta;
++}
++
++vec3 sunlit(vec3 tone, vec3 normal) {
++  if (unlitMaterials) return tone;
++  vec3 srgb = tone/255.0;
++  vec3 linear = mix(pow((srgb+0.055)/1.055,vec3(2.4)),srgb/12.92,lessThanEqual(srgb,vec3(0.04045)));
++  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection)) + sunSky*(0.8+0.2*max(0.0,normal.z));
++  linear = clamp(linear*light,0.0,1.0);
++  return 255.0*mix(1.055*pow(linear,vec3(1.0/2.4))-0.055,12.92*linear,lessThanEqual(linear,vec3(0.0031308)));
++}
++
++vec3 beachTone(vec2 world, float inland, vec3 normal) {
++  if (simpleSand) {
++    vec3 sand = beachPalette[${SIMPLE_SAND_INDEX}];
++    return useSun ? sunlit(sand,normal) : sand;
++  }
++  // Break the color bands without moving the waterline or the sand mask.
++  float bends = 0.36*(noise(world/12.0,shoreSeed+1061u)-0.5)
++    + 0.14*(noise(world/3.0,shoreSeed+1063u)-0.5);
++  float last = float(${SIMPLE_SAND_INDEX - 1});
++  float band = clamp(inland*1.2+bends*4.0*inland*(1.0-inland),0.0,1.0)*last;
++  int low = int(band);
++  int high = min(low+1,int(last));
++  float fringe = smoothstep(0.18,0.82,fract(band));
++  fringe = mix(fringe,step(pixelThreshold(world),fringe),ditherStrength);
++  vec3 tone = mix(beachPalette[low],beachPalette[high],fringe);
++  if (useSun) tone = sunlit(tone,normal);
++  return ditherStrength > 0.0 ? pixelTone(tone,world+vec2(2.0,1.0)) : tone;
++}
++
++${CLIFF_SURFACE_GLSL}
++
++vec3 cliffRimTone(vec2 point, float z, vec3 normal, vec3 ground) {
++  if (!rockMaterialEnabled || plan || !useContour || u_rock_rimReach <= 0.0) return ground;
++  float inland = texture(cliffField,point*grid/vec2(textureSize(cliffField,0))).g*18.0;
++  if (inland >= u_rock_rimReach) return ground;
++  // Keep the rock off the authored beach mask, even when sand blend is zero.
++  float sand = texture(land,point/vec2(textureSize(land,0))).g;
++  float rocky = 1.0-smoothstep(0.02,0.12,sand);
++  if (rocky <= 0.0) return ground;
++  vec2 world = point*grid+minPoint;
++  float reach = u_rock_rimReach;
++  if (u_rock_rimNoise > 0.0) {
++    float cut = 0.5+0.38*noise(world/15.0,shoreSeed+1009u)+0.12*noise(world/4.0,shoreSeed+1021u);
++    // Cut into the inner edge without removing the band at the cliff lip.
++    reach *= 1.0-0.0075*u_rock_rimNoise*cut;
++  }
++  float weight = rocky*smoothstep(0.0,min(0.8,reach*0.5),reach-inland);
++  if (weight <= 0.0) return ground;
++  // The exposed top uses the same stone field, but not the wall's soil cap.
++  vec3 rock = cliffMaterial(vec3(world,z),normal,inland,0.0);
++  if (ditherStrength > 0.0) rock = pixelTone(rock,world);
++  return mix(ground,rock,weight);
++}
++
++vec3 cliffTone(vec3 normal) {
++  return useSun ? sunlit(groundColor,normal) : groundColor*(134.0-38.0*dot(normal,vec3(0.6,0.8,-0.65)))/192.0;
++}
++
++bool solid(ivec2 cell) {
++  if (any(lessThan(cell,ivec2(0))) || any(greaterThanEqual(cell,textureSize(land,0)))) return false;
++  return texelFetch(land,cell,0).r > 0.5;
++}
++vec2 unrotate(vec2 p) {
++  return vec2(rotation.x*p.x + rotation.y*p.y, -rotation.y*p.x + rotation.x*p.y);
++}
++void main() {
++  vec2 screen = vec2(gl_FragCoord.x,frameSize.y*bufferScale-gl_FragCoord.y)/bufferScale-origin;
++  vec2 flatPoint = plan ? screen : vec2(screen.y+0.5*screen.x,screen.y-0.5*screen.x)/0.85;
++  vec2 start = (center+unrotate(flatPoint-center)-minPoint)/grid;
++  vec2 ray = unrotate(vec2(-1.0/0.85))/grid;
++  ray = mix(ray,vec2(1e-7),lessThan(abs(ray),vec2(1e-7)));
++  bool hasElevation = reliefHeight > 0.0 || beachWidth > 0.0;
++  vec2 flatStart = start;
++  float z = hasElevation && !plan ? topElevation(start,ray) : 0.0;
++  start -= ray*z;
++  ivec2 cell = ivec2(floor(start));
++  #if SEABED
++  vec3 tone = seabedPalette[0];
++  float landHit = shelfFloor();
++  #else
++  vec3 tone = vec3(0.0);
++  float landHit = -4.0;
++  #endif
++  vec2 hitPoint = start;
++  float inside = 0.0;
++  if (useContour) {
++    vec2 p = start-0.5;
++    vec4 f = coastCorners(ivec2(floor(p)));
++    inside = coastValue(f,fract(p),flipDiagonal(f))+0.5;
++  } else if (all(greaterThanEqual(cell,ivec2(0))) && all(lessThan(cell,textureSize(land,0)))) {
++    inside = texelFetch(land,cell,0).r;
++  }
++  if (inside > 0.5) {
++    landHit = z;
++    tone = groundColor;
++    vec2 grade = hasElevation ? reliefGrade(start) : vec2(0.0);
++    vec3 normal = normalize(vec3(-grade*1.7,1.0));
++    if (useSun) tone = sunlit(tone,normal);
++    else if (hasElevation) {
++      vec3 light = normalize(vec3(-0.65,-0.85,0.8));
++      tone += 52.0*(dot(normalize(vec3(-grade*5.0,1.0)),light)-light.z);
++    }
++    if (ditherStrength > 0.0) tone = pixelTone(tone,start*grid+minPoint);
++    if (z >= beachWaterline) {
++      vec2 sand = beachSample(start);
++      tone = cliffRimTone(start,z,normal,tone);
++      if (sand.x > 0.0) {
++        vec2 world = start*grid+minPoint;
++        // Stipple only the existing transition; never paint outside the footprint.
++        float edge = mix(sand.x,step(pixelThreshold(world),sand.x),0.65*ditherStrength);
++        tone = mix(tone,beachTone(world,sand.y,normal),edge);
++      }
++    }
++  } else if (!plan) {
++    if (useContour) {
++        float hit = coastHit(start-0.5,ray,4.0+z);
++        vec3 face;
++        float accent = 0.0;
++        float profiled = cliffTaper+cliffLedge > 0.0
++          ? profiledCliffHit(start,ray,z,hit < 0.0 ? 4.0+z : hit,face,accent) : -1.0;
++        if (profiled >= 0.0) hit = profiled;
++        if (hit >= 0.0) {
++          landHit = z-hit;
++          vec2 point = start+ray*hit;
++          hitPoint = point;
++          vec3 normal = profiled >= 0.0 ? face : vec3(coastNormal(point-0.5),0.0);
++          vec2 wall = point*grid+minPoint;
++          tone = cliffTone(normal);
++          if (layeredCliffs) {
++            tone = layeredCliffTone(wall,landHit-beachWaterline,landHit-waterSurfaceHeight,normal);
++          } else if (rockMaterialEnabled) {
++            if (landHit >= beachWaterline) {
++              vec2 rim = profiled >= 0.0 ? point-normal.xy*(cliffDistance(point)/grid) : point;
++              float rimHeight = max(elevationAt(rim),landHit);
++              tone = cliffMaterial(vec3(wall,landHit),normal,rimHeight-landHit,max(0.02,rimHeight-beachWaterline));
++            }
++            tone = volumeWaterline(tone,wall,landHit-waterSurfaceHeight);
++          }
++          if (ditherStrength > 0.0) {
++            tone = pixelTone(tone,vec2(dot(wall,vec2(0.75,0.66)),landHit));
++          }
++          if (profiled >= 0.0 && accent > 0.0) tone += vec3(33.0,28.0,21.0)*accent;
++        }
++    } else {
++        // Trace only the four-unit height of the prism, front to back.
++        ivec2 direction = ivec2(sign(ray));
++        vec2 limit = (vec2(cell)+step(vec2(0.0),ray)-start)/ray;
++        vec2 delta = abs(1.0/ray);
++        for (int i=0; i<24; i++) {
++          bool crossX = limit.x < limit.y;
++          if (min(limit.x,limit.y) >= 4.0) break;
++          if (crossX) { cell.x += direction.x; limit.x += delta.x; }
++          else { cell.y += direction.y; limit.y += delta.y; }
++          if (solid(cell)) {
++            float shade = crossX ? -0.6*float(direction.x) : -0.8*float(direction.y);
++            tone = groundColor*(shade < -0.25 ? 0.9 : shade > 0.25 ? 0.5 : 0.69);
++            break;
++          }
++        }
++    }
++  }
++  #if SEABED
++  if (plan ? inside <= 0.5 : landHit < beachWaterline) {
++    int level = 0;
++    float riserShade = 0.0;
++    float surfaceZ = beachWaterline;
++    if (plan) level = shelfLevel(flatStart);
++    else surfaceZ = shelfHit(flatStart,ray,landHit,level,riserShade);
++    if (level != 0) {
++      tone = seabedTone(level)-riserShade*seabedRiserShade;
++      if (ditherStrength*seabedDither > 0.0) {
++        tone = mix(tone,pixelTone(tone,(flatStart-ray*surfaceZ)*grid+minPoint),seabedDither);
++      }
++    }
++  }
++  bool submerged = plan ? inside <= 0.5 : landHit < waterSurfaceHeight;
++  if (submerged && waterPlane && waterOpacity > 0.0) {
++    vec3 surface = vec3((flatStart-ray*waterSurfaceHeight)*grid+minPoint,waterSurfaceHeight);
++    tone = mix(tone,waterTint,waterOpacity);
++    // Let the moving effects meet the solid stage color when the canvas edge is in view.
++    vec2 inset = min(gl_FragCoord.xy,frameSize*bufferScale-gl_FragCoord.xy)/bufferScale;
++    float edge = smoothstep(0.0,42.0,min(inset.x,inset.y));
++    if (cloudShadows) tone = cloudShade(tone,surface,edge*waterOpacity);
++    if (cloudReflections) {
++      vec3 view = plan ? vec3(0.0,0.0,1.0) : normalize(vec3(unrotate(vec2(1.0/0.85)),1.0));
++      tone = mix(tone,255.0*reflectClouds(tone/255.0,surface,vec3(0.0,0.0,1.0),view,cloudSeconds,cloudSeed,cloudSkyFill),
++        edge*waterOpacity);
++    }
++  } else if (!submerged && cloudShadows) {
++    tone = cloudShade(tone,vec3(hitPoint*grid+minPoint,landHit),1.0);
++  }
++  #endif
++  color = vec4(tone/255.0,1.0);
++}`;
++
++type Frame = { width: number; height: number; origin: { x: number; y: number } };
++
++export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, erosion = false, interpolate = false) {
++  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
++  if (!gl) throw new Error('The coastline study requires WebGL 2.');
++
++  function program(fragment: string, vertexSource = vertex) {
++    const context = gl!;
++    const result = context.createProgram();
++    for (const [type, source] of [[context.VERTEX_SHADER, vertexSource], [context.FRAGMENT_SHADER, fragment]] as const) {
++      const shader = context.createShader(type)!;
++      context.shaderSource(shader, source);
++      context.compileShader(shader);
++      if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
++        const error = context.getShaderInfoLog(shader);
++        context.deleteShader(shader);
++        context.deleteProgram(result);
++        throw new Error(`Could not compile the coastline shader: ${error}`);
++      }
++      context.attachShader(result, shader);
++      context.deleteShader(shader);
++    }
++    context.linkProgram(result);
++    if (!context.getProgramParameter(result, context.LINK_STATUS)) {
++      const error = context.getProgramInfoLog(result);
++      context.deleteProgram(result);
++      throw new Error(`Could not link the coastline shader: ${error}`);
++    }
++    return result;
++  }
++
++  const build = program(occupancy);
++  const landProgram = program(surface());
++  const measure = erosion ? program(shoreDistance) : undefined;
++  const clean = erosion ? program(openFragments) : undefined;
++  const contour = interpolate ? program(contourField) : undefined;
++  const terrain = interpolate ? program(reliefField) : undefined;
++  const source = gl.createTexture();
++  const mask = gl.createTexture();
++  const outline = contour ? gl.createTexture() : mask;
++  const heightMap = terrain ? gl.createTexture() : undefined;
++  let meshProgram: WebGLProgram | undefined, meshMap: WebGLTexture | undefined;
++  let bakedMesh = 0, meshTriangles = 0;
++  let cliffProgram: WebGLProgram | undefined, cliffScratch: WebGLTexture | undefined, cliffDistance: WebGLTexture | undefined;
++  let cliffDirty = true, cliffHasInland = false;
++  let beachFrontage: WebGLTexture | undefined;
++  let beachRange = 0;
++  let shelfProgram: WebGLProgram | undefined, shelfMap: WebGLTexture | undefined;
++  let shelfViewProgram: WebGLProgram | undefined;
++  let rockTileProgram: WebGLProgram | undefined, rockTile: WebGLTexture | undefined;
++  let rockTileKey = '', rockTileBakes = 0;
++  let shelfDirty = true, cliffHasShelf = false;
++  let shelfShapeKey = '';
++  let shelfSamples: Uint8Array | undefined;
++  let appliedReefGap: number | undefined;
++  const raw = clean ? gl.createTexture() : mask;
++  const core = clean ? gl.createTexture() : mask;
++  const shore = measure ? gl.createTexture() : source;
++  const shoreFramebuffer = measure ? gl.createFramebuffer() : undefined;
++  const framebuffer = gl.createFramebuffer();
++  const min = -32;
++  const scale = 2;
++  let worldWidth = 0, worldHeight = 0, tile = 4;
++  let last: CoastSettings | undefined;
++  let lastStrait: Strait | undefined;
++  let islandSeed = 0, reliefKey = '';
++  let reliefAxis: ReturnType<typeof chooseReliefAxis> | undefined;
++  let terrainBakes = 0;
++  const lost = new AbortController();
++  canvas.addEventListener('webglcontextlost', onLost, { signal: lost.signal });
++  canvas.dataset.presentation = 'webgl2';
++  canvas.dataset.terrainBakes = '0';
++
++  function configureTexture(texture: WebGLTexture, filter: number) {
++    gl!.bindTexture(gl!.TEXTURE_2D, texture);
++    for (const name of [gl!.TEXTURE_MIN_FILTER, gl!.TEXTURE_MAG_FILTER]) gl!.texParameteri(gl!.TEXTURE_2D, name, filter);
++    for (const name of [gl!.TEXTURE_WRAP_S, gl!.TEXTURE_WRAP_T]) gl!.texParameteri(gl!.TEXTURE_2D, name, gl!.CLAMP_TO_EDGE);
++  }
++  function setStrait(program: WebGLProgram, strait?: Strait) {
++    gl!.uniform4f(gl!.getUniformLocation(program, 'straitFrame'),
++      strait?.origin.x ?? 0, strait?.origin.y ?? 0, strait?.axis.x ?? 0, strait?.axis.y ?? 0);
++    gl!.uniform2f(gl!.getUniformLocation(program, 'straitShape'), strait?.length ?? 0, strait?.bend ?? 0);
++  }
++  function bindInput(pass: WebGLProgram, unit: number, name: string, texture: WebGLTexture) {
++    gl!.activeTexture(gl!.TEXTURE0 + unit);
++    gl!.bindTexture(gl!.TEXTURE_2D, texture);
++    gl!.uniform1i(gl!.getUniformLocation(pass, name), unit);
++  }
++  function target(texture: WebGLTexture, w: number, h: number, format: 'R' | 'RG' | 'RGBA') {
++    const ctx = gl!;
++    ctx.bindTexture(ctx.TEXTURE_2D, texture);
++    ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx[`${format}8`], w, h, 0, ctx[format === 'R' ? 'RED' : format], ctx.UNSIGNED_BYTE, null);
++    ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, texture, 0);
++    if (ctx.checkFramebufferStatus(ctx.FRAMEBUFFER) !== ctx.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate a terrain edge field.');
++    ctx.viewport(0, 0, w, h);
++  }
++  function updateRockTile(settings: Readonly<CliffSettings>) {
++    const ctx = gl!;
++    const key = cliffTileSignature(settings);
++    if (key === rockTileKey) return;
++    const pass = rockTileProgram ??= program(CLIFF_TILE_FRAGMENT);
++    if (!rockTile) {
++      const texture = ctx.createTexture();
++      if (!texture) throw new Error('Could not allocate the cliff material tile.');
++      rockTile = texture;
++      ctx.bindTexture(ctx.TEXTURE_2D, texture);
++      ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.LINEAR);
++      ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.LINEAR);
++      ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.REPEAT);
++      ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.REPEAT);
++    }
++    ctx.bindFramebuffer(ctx.FRAMEBUFFER, framebuffer);
++    try {
++      target(rockTile, CLIFF_TILE_RESOLUTION, CLIFF_TILE_RESOLUTION, 'RGBA');
++      ctx.useProgram(pass);
++      bindCliffUniforms(ctx, pass, settings);
++      ctx.drawArrays(ctx.TRIANGLES, 0, 3);
++    } finally {
++      ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
++    }
++    rockTileKey = key;
++    canvas.dataset.cliffTileBakes = String(++rockTileBakes);
++  }
++  function measureContour(field: WebGLTexture, scratch: WebGLTexture, distance: WebGLTexture, w: number, h: number,
++    inland: boolean, shelves: boolean) {
++    const ctx = gl!;
++    const pass = cliffProgram ??= program(cliffDistancePass);
++    ctx.useProgram(pass);
++    ctx.uniform2f(ctx.getUniformLocation(pass, 'resolution'), w, h);
++    ctx.uniform1i(ctx.getUniformLocation(pass, 'measureInland'), Number(inland));
++    ctx.uniform1i(ctx.getUniformLocation(pass, 'measureSeabed'), Number(shelves));
++    for (const [horizontal, input, output] of [[true, field, scratch], [false, scratch, distance]] as const) {
++      target(output, w, h, horizontal || shelves ? 'RGBA' : 'RG');
++      bindInput(pass, 0, 'field', input);
++      ctx.uniform1i(ctx.getUniformLocation(pass, 'horizontal'), Number(horizontal));
++      ctx.drawArrays(ctx.TRIANGLES, 0, 3);
++    }
++  }
++  function bakeShelves(field: WebGLTexture, distance: WebGLTexture, output: WebGLTexture, w: number, h: number,
++    coast: CoastSettings) {
++    const ctx = gl!;
++    const pass = shelfProgram ??= program(seabedField);
++    target(output, w, h, 'RGBA');
++    ctx.useProgram(pass);
++    bindInput(pass, 2, 'distances', distance);
++    bindInput(pass, 3, 'sourceShore', shore);
++    bindInput(pass, 0, 'outline', field);
++    ctx.uniform2f(ctx.getUniformLocation(pass, 'minPoint'), min, min);
++    ctx.uniform2f(ctx.getUniformLocation(pass, 'edgeWarp'), coast.variation, coast.size);
++    ctx.uniform1f(ctx.getUniformLocation(pass, 'sourceTile'), tile);
++    ctx.uniform1f(ctx.getUniformLocation(pass, 'shelfWidth'), coast.shelfWidth);
++    ctx.uniform1i(ctx.getUniformLocation(pass, 'shelfCount'), coast.shelfCount);
++    ctx.uniform1f(ctx.getUniformLocation(pass, 'edgeBreakup'), coast.shelfBreakup / 50);
++    ctx.uniform1f(ctx.getUniformLocation(pass, 'shelfFlow'), coast.shelfFlow / 100);
++    ctx.uniform1f(ctx.getUniformLocation(pass, 'reefCoverage'), coast.reefCoverage / 100);
++    ctx.uniform1ui(ctx.getUniformLocation(pass, 'shoreSeed'), coast.seed);
++    ctx.uniform1ui(ctx.getUniformLocation(pass, 'islandSeed'), islandSeed >>> 0);
++    ctx.uniform1i(ctx.getUniformLocation(pass, 'inlandShelf'), 0);
++    ctx.drawArrays(ctx.TRIANGLES, 0, 3);
++  }
++  for (const [texture, filter] of [[source, gl.LINEAR], [mask, gl.NEAREST], [shore, gl.LINEAR],
++    [raw, gl.NEAREST], [core, gl.NEAREST], [outline, contour ? gl.LINEAR : gl.NEAREST],
++    [heightMap ?? shore, gl.LINEAR]] as const) {
++    configureTexture(texture, filter);
++  }
++  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mask, 0);
++  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
++  gl.disable(gl.DITHER);
++  return {
++    upload(land: Uint8Array, width: number, height: number, tileSize: number, beachCells?: Iterable<number>, seed = 0) {
++      const channels = measure ? 2 : 1;
++      const padded = new Uint8Array((width + 2) * (height + 2) * channels);
++      const cellOffset = (i: number) => ((Math.floor(i / width) + 1) * (width + 2) + i % width + 1) * channels;
++      land.forEach((value, i) => { if (value) padded[cellOffset(i)] = 255; });
++      const sandy = beachCells ? [...beachCells] : [];
++      if (measure) for (const i of sandy) padded[cellOffset(i) + 1] = 255;
++      if (terrain) {
++        reliefAxis = chooseReliefAxis(land, width, height, tileSize, sandy);
++      }
++      worldWidth = width * tileSize;
++      worldHeight = height * tileSize;
++      tile = tileSize;
++      islandSeed = seed;
++      reliefKey = '';
++      bakedMesh = 0;
++      gl.bindTexture(gl.TEXTURE_2D, source);
++      gl.texImage2D(gl.TEXTURE_2D, 0, measure ? gl.RG8 : gl.R8, width + 2, height + 2, 0,
++        measure ? gl.RG : gl.RED, gl.UNSIGNED_BYTE, padded);
++      if (measure && shoreFramebuffer) {
++        gl.bindTexture(gl.TEXTURE_2D, shore);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, width + 2, height + 2, 0, gl.RG, gl.UNSIGNED_BYTE, null);
++        gl.bindFramebuffer(gl.FRAMEBUFFER, shoreFramebuffer);
++        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shore, 0);
++        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate the GPU shore-distance field.');
++        gl.viewport(0, 0, width + 2, height + 2);
++        gl.useProgram(measure);
++        gl.bindTexture(gl.TEXTURE_2D, source);
++        gl.uniform1f(gl.getUniformLocation(measure, 'tile'), tile);
++        gl.drawArrays(gl.TRIANGLES, 0, 3);
++        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++      }
++      canvas.dataset.sourceUploads = String(Number(canvas.dataset.sourceUploads ?? 0) + 1);
++      last = undefined;
++      cliffDirty = true;
++    },
++    render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
++      strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
++      beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame,
++      look: { lighting: TextureLighting; beachStyle: BeachStyle; edgeAccents: boolean } = {
++        lighting: 'current', beachStyle: 'simple', edgeAccents: false,
++      }) {
++      if (gl.isContextLost()) return;
++      let terrainBaked = false;
++      const { grid, variation, size, seed, lobe, reach, channel, coverage, beach } = settings;
++      const width = Math.ceil((worldWidth - 2 * min) / grid);
++      const height = Math.ceil((worldHeight - 2 * min) / grid);
++      if (!last || grid !== last.grid || variation !== last.variation || size !== last.size || seed !== last.seed
++        || lobe !== last.lobe || reach !== last.reach || channel !== last.channel || coverage !== last.coverage || beach !== last.beach
++        || strait !== lastStrait) {
++        if (grid !== last?.grid) {
++          for (const texture of new Set([mask, raw, core, outline])) {
++            gl.bindTexture(gl.TEXTURE_2D, texture);
++            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, width, height, 0, gl.RG, gl.UNSIGNED_BYTE, null);
++          }
++        }
++        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, clean && channel > 0 ? raw : mask, 0);
++        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate the coastline grid on the GPU.');
++        gl.useProgram(build);
++        gl.viewport(0, 0, width, height);
++        gl.bindTexture(gl.TEXTURE_2D, source);
++        gl.activeTexture(gl.TEXTURE1);
++        gl.bindTexture(gl.TEXTURE_2D, shore);
++        gl.uniform1i(gl.getUniformLocation(build, 'shore'), 1);
++        gl.activeTexture(gl.TEXTURE0);
++        gl.uniform1f(gl.getUniformLocation(build, 'tile'), tile);
++        gl.uniform1f(gl.getUniformLocation(build, 'grid'), grid);
++        gl.uniform1f(gl.getUniformLocation(build, 'variation'), variation);
++        gl.uniform1f(gl.getUniformLocation(build, 'feature'), size);
++        gl.uniform1ui(gl.getUniformLocation(build, 'seed'), seed);
++        gl.uniform1f(gl.getUniformLocation(build, 'coverage'), coverage / 100);
++        gl.uniform1f(gl.getUniformLocation(build, 'lobeSize'), lobe);
++        gl.uniform1f(gl.getUniformLocation(build, 'reach'), reach);
++        gl.uniform1f(gl.getUniformLocation(build, 'channel'), erosion ? channel : 0);
++        gl.uniform1f(gl.getUniformLocation(build, 'beachProtection'), erosion ? beach / 100 : 0);
++        gl.uniform2f(gl.getUniformLocation(build, 'minPoint'), min, min);
++        setStrait(build, strait);
++        gl.drawArrays(gl.TRIANGLES, 0, 3);
++        if (clean && channel > 0) {
++          // Remove unroundable slivers with an opening on fragments only, leaving mainland untouched.
++          gl.useProgram(clean);
++          gl.uniform1f(gl.getUniformLocation(clean, 'grid'), grid);
++          gl.uniform1i(gl.getUniformLocation(clean, 'core'), 1);
++          gl.bindTexture(gl.TEXTURE_2D, raw);
++          for (const shrink of [true, false]) {
++            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shrink ? core : mask, 0);
++            gl.activeTexture(gl.TEXTURE1);
++            gl.bindTexture(gl.TEXTURE_2D, shrink ? raw : core);
++            gl.activeTexture(gl.TEXTURE0);
++            gl.uniform1i(gl.getUniformLocation(clean, 'shrink'), Number(shrink));
++            gl.drawArrays(gl.TRIANGLES, 0, 3);
++          }
++        }
++        if (contour) {
++          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, outline, 0);
++          gl.useProgram(contour);
++          gl.bindTexture(gl.TEXTURE_2D, mask);
++          gl.drawArrays(gl.TRIANGLES, 0, 3);
++          const samples = new Uint8Array(width * height * 4);
++          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, samples);
++          beachFrontage ??= gl.createTexture();
++          configureTexture(beachFrontage, gl.LINEAR);
++          const frontage = createBeachFrontage(samples, width, height, grid);
++          beachRange = frontage.range;
++          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, frontage.pixels);
++        }
++        last = { ...settings };
++        lastStrait = strait;
++        cliffDirty = true;
++        shelfDirty = true;
++        terrainBaked = true;
++      }
++      if (terrain && heightMap && reliefAxis && (settings.relief > 0 || settings.mesh > 0)) {
++        const key = `${variation}/${size}/${seed}/${settings.spread}/${settings.pixel}/${settings.heightScale}`;
++        const w = Math.ceil((worldWidth-2*min)/2), h = Math.ceil((worldHeight-2*min)/2);
++        if (key !== reliefKey) {
++          if (!reliefKey) {
++            gl.bindTexture(gl.TEXTURE_2D, heightMap);
++            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++          }
++          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, heightMap, 0);
++          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate the GPU relief field.');
++          gl.viewport(0, 0, w, h);
++          gl.useProgram(terrain);
++          gl.bindTexture(gl.TEXTURE_2D, shore);
++          gl.uniform2f(gl.getUniformLocation(terrain, 'minPoint'), min, min);
++          gl.uniform2f(gl.getUniformLocation(terrain, 'lowShore'), reliefAxis.low.x, reliefAxis.low.y);
++          gl.uniform2f(gl.getUniformLocation(terrain, 'riseGradient'), reliefAxis.gradient.x, reliefAxis.gradient.y);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'tile'), tile);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'variation'), variation);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'feature'), size);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'spread'), settings.spread / 100);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'heightScale'), settings.heightScale);
++          gl.uniform1f(gl.getUniformLocation(terrain, 'pixelStyle'), settings.pixel / 100);
++          gl.uniform1ui(gl.getUniformLocation(terrain, 'shoreSeed'), seed);
++          gl.uniform1ui(gl.getUniformLocation(terrain, 'islandSeed'), islandSeed >>> 0);
++          gl.drawArrays(gl.TRIANGLES, 0, 3);
++          reliefKey = key;
++          bakedMesh = 0;
++          terrainBaked = true;
++        }
++        const step = reliefMeshSteps[settings.mesh];
++        if (step > 0 && step !== bakedMesh) {
++          meshProgram ??= program(reliefMeshFragment, reliefMeshVertex);
++          if (!meshMap) {
++            meshMap = gl.createTexture();
++            configureTexture(meshMap, gl.LINEAR);
++          }
++          gl.bindTexture(gl.TEXTURE_2D, meshMap);
++          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, null);
++          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, meshMap, 0);
++          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate the GPU relief mesh.');
++          gl.viewport(0, 0, w, h);
++          gl.useProgram(meshProgram);
++          gl.bindTexture(gl.TEXTURE_2D, heightMap);
++          const { columns, rows, triangles } = reliefMeshLayout(w * 2, h * 2, step);
++          gl.uniform2i(gl.getUniformLocation(meshProgram, 'cells'), columns, rows);
++          gl.uniform1ui(gl.getUniformLocation(meshProgram, 'islandSeed'), islandSeed >>> 0);
++          gl.drawArrays(gl.TRIANGLES, 0, triangles * 3);
++          bakedMesh = step;
++          meshTriangles = triangles;
++          terrainBaked = true;
++        }
++      }
++      const meshActive = Boolean(settings.mesh && meshMap && bakedMesh);
++      const cliffActive = interpolate && !plan && settings.taper + settings.ledge > 0;
++      const beachActive = interpolate && !plan && settings.beachWidth > 0;
++      const measureInland = interpolate && !plan;
++      const shelfActive = interpolate && showShelf;
++      const shelfWidth = Math.ceil(worldWidth - 2*min), shelfHeight = Math.ceil(worldHeight - 2*min);
++      if ((cliffActive || measureInland || shelfActive) &&
++          (cliffDirty || (measureInland && !cliffHasInland) || (shelfActive && !cliffHasShelf))) {
++        if (!cliffScratch || !cliffDistance) {
++          cliffScratch = gl.createTexture();
++          cliffDistance = gl.createTexture();
++          configureTexture(cliffScratch, gl.NEAREST);
++          configureTexture(cliffDistance, gl.LINEAR);
++        }
++        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++        measureContour(outline, cliffScratch, cliffDistance, shelfWidth, shelfHeight, measureInland, shelfActive);
++        cliffDirty = false;
++        cliffHasInland = measureInland;
++        cliffHasShelf = shelfActive;
++        terrainBaked = true;
++      }
++      const nextShelfShape = `${settings.shelfWidth}/${settings.shelfBreakup}/${settings.shelfCount}/${settings.shelfFlow}/${settings.reefCoverage}`;
++      if (shelfActive && (shelfDirty || shelfShapeKey !== nextShelfShape) && cliffDistance) {
++        if (!shelfMap) {
++          shelfMap = gl.createTexture();
++          configureTexture(shelfMap, gl.NEAREST);
++        }
++        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++        bakeShelves(outline, cliffDistance, shelfMap, shelfWidth, shelfHeight, settings);
++        const bytes = shelfWidth * shelfHeight * 4;
++        if (shelfSamples?.length !== bytes) shelfSamples = new Uint8Array(bytes);
++        gl.readPixels(0, 0, shelfWidth, shelfHeight, gl.RGBA, gl.UNSIGNED_BYTE, shelfSamples);
++        shelfDirty = false;
++        shelfShapeKey = nextShelfShape;
++        appliedReefGap = undefined;
++      }
++      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++      if (shelfActive && shelfMap && shelfSamples && appliedReefGap !== settings.reefGap) {
++        const cleanedShelf = cleanSeabed(shelfSamples, shelfWidth, shelfHeight, settings.reefGap);
++        gl.bindTexture(gl.TEXTURE_2D, shelfMap);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, shelfWidth, shelfHeight, 0, gl.RED, gl.UNSIGNED_BYTE, cleanedShelf);
++        appliedReefGap = settings.reefGap;
++        terrainBaked = true;
++      }
++      if (terrainBaked) canvas.dataset.terrainBakes = String(++terrainBakes);
++      if (rock?.mode === 'tile' && !plan) updateRockTile(rock);
++      if (canvas.width !== frame.width * scale) canvas.width = frame.width * scale;
++      if (canvas.height !== frame.height * scale) canvas.height = frame.height * scale;
++      const draw = shelfActive ? (shelfViewProgram ??= program(surface(true))) : landProgram;
++      gl.useProgram(draw);
++      gl.viewport(0, 0, canvas.width, canvas.height);
++      bindInput(draw, 0, 'land', outline);
++      gl.activeTexture(gl.TEXTURE1);
++      gl.bindTexture(gl.TEXTURE_2D, meshActive ? meshMap! : heightMap && reliefKey ? heightMap : shore);
++      gl.uniform1i(gl.getUniformLocation(draw, 'reliefMap'), 1);
++      gl.activeTexture(gl.TEXTURE2);
++      gl.bindTexture(gl.TEXTURE_2D, cliffDistance ?? shore);
++      gl.uniform1i(gl.getUniformLocation(draw, 'cliffField'), 2);
++      gl.activeTexture(gl.TEXTURE3);
++      gl.bindTexture(gl.TEXTURE_2D, shore);
++      gl.uniform1i(gl.getUniformLocation(draw, 'cliffShore'), 3);
++      if (shelfActive) {
++        gl.activeTexture(gl.TEXTURE4);
++        gl.bindTexture(gl.TEXTURE_2D, shelfMap ?? shore);
++        gl.uniform1i(gl.getUniformLocation(draw, 'seabedMap'), 4);
++        gl.uniform1f(gl.getUniformLocation(draw, 'shelfDepth'), settings.shelfDepth);
++        gl.uniform1i(gl.getUniformLocation(draw, 'shelfCount'), settings.shelfCount);
++        gl.uniform1i(gl.getUniformLocation(draw, 'showReefs'), Number(settings.reefCoverage > 0));
++        gl.uniform3fv(gl.getUniformLocation(draw, 'seabedPalette[0]'), seabed.colors.flatMap(groundColorRgb));
++        gl.uniform1f(gl.getUniformLocation(draw, 'seabedRiserShade'), seabed.riserShade / 100);
++        gl.uniform1f(gl.getUniformLocation(draw, 'seabedDither'), seabed.dither / 100);
++        gl.uniform1i(gl.getUniformLocation(draw, 'waterPlane'), Number(Boolean(water?.plane)));
++        gl.uniform1i(gl.getUniformLocation(draw, 'cloudShadows'), Number(Boolean(water?.shadows)));
++        gl.uniform1i(gl.getUniformLocation(draw, 'cloudReflections'), Number(Boolean(water?.reflections)));
++        if (water) {
++          gl.uniform3f(gl.getUniformLocation(draw, 'waterTint'), ...groundColorRgb(water.color));
++          gl.uniform1f(gl.getUniformLocation(draw, 'waterOpacity'), water.opacity / 100);
++          gl.uniform1f(gl.getUniformLocation(draw, 'cloudSeconds'), water.seconds);
++          gl.uniform1f(gl.getUniformLocation(draw, 'cloudSeed'), islandSeed % 251);
++          gl.uniform1f(gl.getUniformLocation(draw, 'cloudSkyFill'), DEFAULT_SUN.skyFill);
++        }
++      }
++      bindInput(draw, 5, 'u_rock_tile', rockTile ?? shore);
++      bindInput(draw, 6, 'beachFrontage', beachFrontage ?? shore);
++      gl.uniform1f(gl.getUniformLocation(draw, 'sandReach'), beachFrontage && !plan ? beachMaterial.reach / 100 : 0);
++      gl.uniform1f(gl.getUniformLocation(draw, 'beachRange'), beachRange);
++      gl.uniform3fv(gl.getUniformLocation(draw, 'beachPalette[0]'), beachMaterial.colors.flatMap(groundColorRgb));
++      gl.uniform1i(gl.getUniformLocation(draw, 'simpleSand'), Number(look.beachStyle === 'simple'));
++      gl.uniform1i(gl.getUniformLocation(draw, 'rockMaterialEnabled'), Number(Boolean(rock)));
++      gl.uniform1i(gl.getUniformLocation(draw, 'layeredCliffs'), Number(rock?.mode === 'layers'));
++      if (rock) bindCliffUniforms(gl, draw, rock);
++      gl.activeTexture(gl.TEXTURE0);
++      gl.uniform1f(gl.getUniformLocation(draw, 'cliffTaper'), cliffActive ? settings.taper : 0);
++      gl.uniform1f(gl.getUniformLocation(draw, 'cliffLedge'), cliffActive ? settings.ledge : 0);
++      gl.uniform1f(gl.getUniformLocation(draw, 'beachWidth'), beachActive ? settings.beachWidth : 0);
++      gl.uniform2f(gl.getUniformLocation(draw, 'edgeWarp'), variation, size);
++      gl.uniform1ui(gl.getUniformLocation(draw, 'shoreSeed'), seed);
++      gl.uniform1f(gl.getUniformLocation(draw, 'sourceTile'), tile);
++      gl.uniform1f(gl.getUniformLocation(draw, 'reliefHeight'), terrain ? settings.relief : 0);
++      const pixelStyle = interpolate ? settings.pixel / 100 : 0;
++      gl.uniform1f(gl.getUniformLocation(draw, 'pixelStyle'), pixelStyle);
++      gl.uniform1f(gl.getUniformLocation(draw, 'ditherStrength'), ditherEnabled ? pixelStyle : 0);
++      gl.uniform1f(gl.getUniformLocation(draw, 'grid'), grid);
++      gl.uniform1f(gl.getUniformLocation(draw, 'bufferScale'), scale);
++      gl.uniform2f(gl.getUniformLocation(draw, 'minPoint'), min, min);
++      gl.uniform2f(gl.getUniformLocation(draw, 'frameSize'), frame.width, frame.height);
++      gl.uniform2f(gl.getUniformLocation(draw, 'origin'), frame.origin.x, frame.origin.y);
++      gl.uniform2f(gl.getUniformLocation(draw, 'center'), camera.center.x, camera.center.y);
++      gl.uniform2f(gl.getUniformLocation(draw, 'rotation'), Math.cos(camera.yaw), Math.sin(camera.yaw));
++      gl.uniform1i(gl.getUniformLocation(draw, 'plan'), Number(plan));
++      gl.uniform3f(gl.getUniformLocation(draw, 'groundColor'), ...groundColor);
++      gl.uniform1i(gl.getUniformLocation(draw, 'useContour'), Number(interpolate));
++      gl.uniform1i(gl.getUniformLocation(draw, 'useSun'), Number(Boolean(sun)));
++      gl.uniform1i(gl.getUniformLocation(draw, 'unlitMaterials'), Number(look.lighting === 'unlit'));
++      gl.uniform1i(gl.getUniformLocation(draw, 'litLedgeAccents'), Number(rock?.mode !== 'layers' && look.edgeAccents && look.lighting !== 'unlit'));
++      const { intensity, skyFill } = sun ?? DEFAULT_SUN;
++      const { direction, directColor } = sunLighting(sun ?? DEFAULT_SUN);
++      const skyColor = look.lighting === 'daylight' ? DAYLIGHT_SKY_COLOR : SUN_SKY_COLOR;
++      gl.uniform3f(gl.getUniformLocation(draw, 'sunDirection'), direction.x, direction.y, direction.z);
++      gl.uniform3f(gl.getUniformLocation(draw, 'sunDirect'), directColor[0] * intensity, directColor[1] * intensity, directColor[2] * intensity);
++      gl.uniform3f(gl.getUniformLocation(draw, 'sunSky'), skyColor[0] * skyFill, skyColor[1] * skyFill, skyColor[2] * skyFill);
++      gl.drawArrays(gl.TRIANGLES, 0, 3);
++      canvas.dataset.projection = plan ? 'plan' : 'oblique';
++      canvas.dataset.gridUnit = String(grid);
++      canvas.dataset.reliefTriangles = meshActive ? String(meshTriangles) : '0';
++    },
++    destroy() {
++      lost.abort();
++      gl.deleteProgram(build);
++      gl.deleteProgram(landProgram);
++      gl.deleteTexture(source);
++      gl.deleteTexture(mask);
++      gl.deleteFramebuffer(framebuffer);
++      if (contour) {
++        gl.deleteProgram(contour);
++        gl.deleteTexture(outline);
++      }
++      if (terrain && heightMap) {
++        gl.deleteProgram(terrain);
++        gl.deleteTexture(heightMap);
++      }
++      if (meshProgram) gl.deleteProgram(meshProgram);
++      if (meshMap) gl.deleteTexture(meshMap);
++      if (cliffProgram) gl.deleteProgram(cliffProgram);
++      if (cliffScratch) gl.deleteTexture(cliffScratch);
++      if (cliffDistance) gl.deleteTexture(cliffDistance);
++      if (beachFrontage) gl.deleteTexture(beachFrontage);
++      if (shelfProgram) gl.deleteProgram(shelfProgram);
++      if (shelfViewProgram) gl.deleteProgram(shelfViewProgram);
++      if (shelfMap) gl.deleteTexture(shelfMap);
++      if (rockTileProgram) gl.deleteProgram(rockTileProgram);
++      if (rockTile) gl.deleteTexture(rockTile);
++      if (clean) {
++        gl.deleteProgram(clean);
++        gl.deleteTexture(raw);
++        gl.deleteTexture(core);
++      }
++      if (measure && shoreFramebuffer) {
++        gl.deleteProgram(measure);
++        gl.deleteTexture(shore);
++        gl.deleteFramebuffer(shoreFramebuffer);
++      }
++      gl.getExtension('WEBGL_lose_context')?.loseContext();
++    },
++  };
++}
+diff --git a/src/texture-study/lowlands/coast-relief.ts b/src/texture-study/lowlands/coast-relief.ts
+new file mode 100644
+index 0000000..b4e9d06
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-relief.ts
+@@ -0,0 +1,120 @@
++import { MAX_RELIEF_HEIGHT } from './coast-settings';
++import { reliefFacets } from './relief-facets';
++
++export const coastNoise = `
++float hash(ivec2 p, uint key) {
++  uint n = uint(p.x)*1597334677u ^ uint(p.y)*3812015801u ^ key*747796405u;
++  n = (n^(n>>16u))*2246822519u;
++  return float((n^(n>>13u)) & 65535u) / 32767.5 - 1.0;
++}
++float noise(vec2 p, uint salt) {
++  ivec2 i = ivec2(floor(p));
++  vec2 f = fract(p);
++  f = f*f*(3.0-2.0*f);
++  return mix(mix(hash(i,salt),hash(i+ivec2(1,0),salt),f.x),
++    mix(hash(i+ivec2(0,1),salt),hash(i+ivec2(1,1),salt),f.x),f.y);
++}
++vec2 warpCoast(vec2 p, float variation, float feature, uint seed) {
++  if (variation == 0.0) return p;
++  vec2 n = p/feature;
++  return p+variation*vec2(noise(n,seed+17u),noise(n,seed+61u));
++}`;
++
++export const reliefField = `#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D shore;
++uniform vec2 minPoint, lowShore, riseGradient;
++uniform float tile, variation, feature, spread, pixelStyle, heightScale;
++uniform uint shoreSeed, islandSeed;
++out vec4 color;
++${coastNoise}
++${reliefFacets}
++float hill(vec2 q) {
++  float detail = 0.16*(1.0-pixelStyle);
++  vec2 n = q/heightScale;
++  float rolling = noise(n,islandSeed+319u)*(1.0-detail) + noise(n*2.0,islandSeed+677u)*detail;
++  return smoothstep(mix(0.06,-0.52,spread),0.84,rolling);
++}
++float facetedHill(vec2 q) {
++  float face = heightScale*14.0/58.0;
++  vec2 position = q/face, f = fract(position);
++  ivec2 origin = ivec2(floor(position));
++  ivec2 neighbor = ivec2(f.x < 0.22 ? -1 : f.x > 0.78 ? 1 : 0,
++                         f.y < 0.22 ? -1 : f.y > 0.78 ? 1 : 0);
++  for (int y=0;y<2;y++) for (int x=0;x<2;x++) {
++    if ((x != 0 && neighbor.x == 0) || (y != 0 && neighbor.y == 0)) continue;
++    ivec2 cell = origin+ivec2(x,y)*neighbor;
++    vec2 p = position-vec2(cell);
++    vec2 a = facetOffset(cell,islandSeed);
++    vec2 b = vec2(1,0)+facetOffset(cell+ivec2(1,0),islandSeed);
++    vec2 c = vec2(0,1)+facetOffset(cell+ivec2(0,1),islandSeed);
++    vec2 d = vec2(1)+facetOffset(cell+ivec2(1),islandSeed);
++    if (facetCross(b-a,p-a)<0.0 || facetCross(d-b,p-b)<0.0 ||
++        facetCross(c-d,p-d)<0.0 || facetCross(a-c,p-c)<0.0) continue;
++    vec2 t = facetCrossing(a,b,c,d);
++    vec2 offset = vec2(cell)*face;
++    vec4 z = vec4(hill(offset+a*face),hill(offset+b*face),hill(offset+c*face),hill(offset+d*face));
++    float target = hill(offset+mix(a,d,t.x)*face);
++    if (facetUsesAD(t,z,target,(facetHash(cell,islandSeed)&1u)!=0u)) {
++      return facetCross(d-a,p-a)<0.0 ? facetPlane(a,b,d,z.xyw,p) : facetPlane(a,d,c,z.xwz,p);
++    }
++    return facetCross(c-b,p-b)>0.0 ? facetPlane(a,b,c,z.xyz,p) : facetPlane(b,d,c,z.ywz,p);
++  }
++  return hill(q);
++}
++void main() {
++  vec2 p = minPoint+gl_FragCoord.xy*2.0;
++  vec2 q = vec2(p.x*0.8+p.y*0.6,p.y*0.8-p.x*0.6);
++  float hills = hill(q);
++  if (pixelStyle > 0.0) hills = mix(hills,facetedHill(q),pixelStyle);
++  float rise = clamp((dot(p-lowShore,riseGradient)-0.02)/0.94,0.0,1.0);
++  // Fade the undulations out at both anchors so noise cannot undo the full rise.
++  float relief = rise + (hills-0.4)*1.44*rise*(1.0-rise);
++  vec2 offset = vec2(3.0,0.0);
++  // Filter the fine coastline warp before it can ripple the gentle beach-to-hill transition.
++  vec2 warped = (warpCoast(p,variation,feature,shoreSeed)*2.0
++    + warpCoast(p+offset,variation,feature,shoreSeed)+warpCoast(p-offset,variation,feature,shoreSeed)
++    + warpCoast(p+offset.yx,variation,feature,shoreSeed)+warpCoast(p-offset.yx,variation,feature,shoreSeed))/6.0;
++  vec2 shoreInfo = texture(shore,(warped/tile+1.0)/vec2(textureSize(shore,0))).rg;
++  float shoreDistance = (shoreInfo.r-0.5)*64.0;
++  float beachCeiling = smoothstep(4.0,24.0,shoreInfo.g*32.0);
++  relief *= beachCeiling;
++  relief *= mix(1.0,0.45,smoothstep(3.0,17.0,shoreDistance));
++  // Two bytes keep sub-unit height steps out of the slope lighting.
++  float encoded = floor(clamp(relief,0.0,1.0)*65535.0+0.5);
++  float hi = floor(encoded/256.0);
++  color = vec4(hi/255.0,(encoded-hi*256.0)/255.0,beachCeiling,1.0);
++}`;
++
++export const reliefSurface = `
++float elevationAt(vec2 point) {
++  vec2 size = vec2(textureSize(reliefMap,0));
++  vec2 sampleBytes = texture(reliefMap, point * grid / (2.0*size)).rg;
++  float ground = reliefHeight*dot(sampleBytes,vec2(65280.0,255.0))/65535.0;
++  return beachElevation(point,ground);
++}
++float topElevation(vec2 start, vec2 ray) {
++  float bottom = beachWidth > 0.0 ? beachWaterline : 0.0;
++  float low = bottom, high = reliefHeight;
++  // Taller terrain can cross a ray more than once. Bracket from the camera side.
++  if (high > 3.5) {
++    for (int i=0;i<${Math.ceil((MAX_RELIEF_HEIGHT + 2.5) * 4)};i++) {
++      float z = max(bottom,high-0.25);
++      if (z <= elevationAt(start-ray*z)) { low = z; break; }
++      high = z;
++    }
++  }
++  for (int i=0;i<8;i++) {
++    float z = (low+high)*0.5;
++    if (z < elevationAt(start-ray*z)) low = z;
++    else high = z;
++  }
++  return low;
++}
++vec2 reliefGrade(vec2 point) {
++  float span = mix(2.0,1.0,pixelStyle);
++  vec2 x = vec2(span/grid,0.0), y = x.yx;
++  return vec2(elevationAt(point+x)-elevationAt(point-x),
++              elevationAt(point+y)-elevationAt(point-y))/(2.0*span);
++}`;
+diff --git a/src/texture-study/lowlands/coast-seabed.ts b/src/texture-study/lowlands/coast-seabed.ts
+new file mode 100644
+index 0000000..47c1757
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-seabed.ts
+@@ -0,0 +1,147 @@
++import { coastNoise } from './coast-relief';
++import { reefLevel } from './seabed-cleanup';
++
++export const seabedField = `#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D outline, distances, sourceShore;
++uniform vec2 minPoint, edgeWarp;
++uniform float sourceTile, shelfWidth, edgeBreakup, shelfFlow, reefCoverage;
++uniform int shelfCount;
++uniform uint shoreSeed, islandSeed;
++uniform bool inlandShelf;
++out vec4 color;
++${coastNoise}
++
++float shelfFraction(float progress) {
++  const float breaks[6] = float[6](0.0,0.20,0.42,0.68,0.85,1.0);
++  float index = progress*5.0;
++  int low = int(index);
++  return mix(breaks[low],breaks[low+1],fract(index));
++}
++
++float flowingShelf(vec2 world, float d, float edge, float width, uint key) {
++  float level = float(shelfCount), limit = edge;
++  vec2 flow = world+10.0*vec2(noise(world/29.0,key+181u),noise(world/29.0,key+197u));
++  for (int i=shelfCount-1; i>=1; i--) {
++    float t = float(i)/float(shelfCount);
++    uint phase = key+uint(i)*127u;
++    float bend = noise(flow/24.0,phase+313u)+0.36*noise(flow/12.0,phase+379u);
++    // Clip each contour to the one below it. A tread can pinch out without inverting.
++    limit = min(limit,width*(shelfFraction(t)+0.46*shelfFlow*bend*smoothstep(0.0,0.45,t)));
++    if (d >= limit) break;
++    level = float(i);
++  }
++  return level;
++}
++
++bool reefNetwork(vec2 world, float d, float edge, uint key) {
++  float gap = d-edge;
++  if (gap < 2.5 || d > 29.5) return false;
++  vec2 warped = world+6.0*vec2(noise(world/17.0,key+727u),noise(world/17.0,key+751u));
++  float groups = noise(world/29.0,key+587u);
++  float lobes = noise(warped/9.5,key+811u)+0.24*noise(warped/4.5,key+863u);
++  float cutoff = mix(0.87,0.06,reefCoverage);
++  // Taper the cluster field out near the shelf and the distance-field limit.
++  float margin = 1.0-smoothstep(2.5,6.0,gap)+smoothstep(25.0,29.5,d);
++  return groups > mix(0.38,-0.38,reefCoverage)
++    && lobes+0.5*groups > cutoff+1.05*margin;
++}
++
++void main() {
++  vec2 size = vec2(textureSize(distances,0));
++  vec2 uv = gl_FragCoord.xy/size;
++  float d = texture(distances,uv).b*32.0;
++  float level = 0.0;
++  vec2 ground = texture(outline,uv).rg;
++  if (ground.r <= 0.5 && d < 30.0 && (!inlandShelf || ground.g > 0.5)) {
++    // Keep an unbroken lip on the contour before introducing offshore variation.
++    level = 1.0;
++    if (d > 1.75) {
++      vec2 texel = 1.0/size;
++      vec2 dx = vec2(texel.x,0.0), dy = vec2(0.0,texel.y);
++      vec2 outward = vec2(texture(distances,uv+dx).b-texture(distances,uv-dx).b,
++                          texture(distances,uv+dy).b-texture(distances,uv-dy).b);
++      vec2 world = gl_FragCoord.xy+minPoint;
++      vec2 rim = world-d*outward/max(length(outward),0.015);
++      vec2 source = warpCoast(rim,edgeWarp.x,edgeWarp.y,shoreSeed);
++      vec2 shoreUv = (source/sourceTile+1.0)/vec2(textureSize(sourceShore,0));
++      float sand = inlandShelf ? 1.0 : 1.0-smoothstep(3.0,22.0,texture(sourceShore,shoreUv).g*32.0);
++      uint key = islandSeed ^ (shoreSeed*747796405u);
++      float broad = noise(rim/31.0,shoreSeed+1409u);
++      float cut = smoothstep(0.05,0.65,noise(world/13.0,shoreSeed+1699u));
++      float width = min(shelfWidth+1.5,mix(5.5,18.0,sand)*(shelfWidth/18.0)*(1.0+0.32*broad));
++      float edge = width-mix(2.0,7.0,sand)*edgeBreakup*cut*smoothstep(width*0.62,width,d);
++      level = d <= edge ? flowingShelf(world,d,edge,width,key)
++        : (reefCoverage > 0.0 && reefNetwork(world,d,edge,key) ? ${reefLevel}.0 : 0.0);
++    }
++  }
++  color = vec4(level/255.0,float(level == 1.0 && d <= 1.75),0.0,1.0);
++}`;
++
++export const shelfDepthProfile = `
++float shelfDrop(int level, int count, float depth) {
++  const float depths[5] = float[5](0.0,0.75,2.0,3.5,4.75);
++  float index = 4.0*float(level-1)/float(max(1,count-1));
++  int low = int(index);
++  return mix(depths[low],depths[min(low+1,4)],fract(index))*(depth/4.75);
++}`;
++
++export const seabedSurface = `
++uniform float shelfDepth;
++uniform int shelfCount;
++uniform bool showReefs;
++const int reefLevel = ${reefLevel};
++float shelfFloor() { return beachWaterline-shelfDepth-0.75; }
++
++float shelfContour(vec2 p, int level) {
++  vec4 f = contourCorners(seabedMap,ivec2(floor(p)),level);
++  return coastValue(f,fract(p),flipDiagonal(f));
++}
++int shelfLevel(vec2 point) {
++  vec2 p = point*grid-0.5;
++  for (int level=1;level<=shelfCount;level++) {
++    if (shelfContour(p,level)>0.0) return level;
++  }
++  return showReefs && shelfContour(p,-reefLevel)>0.0 ? reefLevel : 0;
++}
++float shelfTop(int level) {
++  return beachWaterline-shelfDrop(level,shelfCount,shelfDepth);
++}
++float shelfHit(vec2 start, vec2 ray, float landHit, out int tread, out float shade) {
++  vec2 run = ray*grid;
++  float floorZ = max(shelfFloor(),landHit);
++  // At each depth, all shallower treads form one solid contour.
++  for (int level=1;level<=shelfCount;level++) {
++    float z = shelfTop(level);
++    if (z <= floorZ) break;
++    float bottom = level == shelfCount ? floorZ : max(floorZ,shelfTop(level+1));
++    vec2 p = (start-ray*z)*grid-0.5;
++    float hit = contourHit(seabedMap,p,run,z-bottom,level);
++    if (hit >= 0.0 && z-hit > floorZ) {
++      tread = level;
++      shade = 0.0;
++      if (hit > 0.02 || (level > 1 && shelfContour(p,level-1)>0.0)) {
++        vec2 contact = p+run*hit, dx = vec2(2.5,0.0), dy = dx.yx;
++        vec2 outward = vec2(shelfContour(contact-dx,level)-shelfContour(contact+dx,level),
++                            shelfContour(contact-dy,level)-shelfContour(contact+dy,level));
++        float contrast = level == shelfCount ? 10.0 : min(20.0,36.0/float(shelfCount-1));
++        shade = contrast + 3.0*dot(outward/max(length(outward),0.03),vec2(0.6,0.8));
++      }
++      return z-hit;
++    }
++  }
++  tread = 0;
++  shade = 0.0;
++  float reefTop = beachWaterline-shelfDepth-0.15;
++  if (showReefs && reefTop > floorZ) {
++    float hit = contourHit(seabedMap,(start-ray*reefTop)*grid-0.5,run,reefTop-floorZ,-reefLevel);
++    if (hit >= 0.0 && reefTop-hit > floorZ) {
++      tread = reefLevel;
++      shade = hit > 0.02 ? 14.0 : 0.0;
++      return reefTop-hit;
++    }
++  }
++  return shelfFloor();
++}
++`;
+diff --git a/src/texture-study/lowlands/coast-strait.ts b/src/texture-study/lowlands/coast-strait.ts
+new file mode 100644
+index 0000000..b09cb03
+--- /dev/null
++++ b/src/texture-study/lowlands/coast-strait.ts
+@@ -0,0 +1,78 @@
++import type { World } from '../../world-family/core/contracts';
++import { coastDirections, footprintRegions } from './coast-footprint';
++
++export type Strait = {
++  origin: { x: number; y: number };
++  axis: { x: number; y: number };
++  length: number;
++  bend: number;
++};
++
++export function straitSection(t: number, bend: number) {
++  return {
++    center: bend * Math.sin(Math.PI * t) * (0.25 + 0.75 * Math.cos(Math.PI * t)),
++    halfWidth: 6.5 + 6 * (1 - t) ** 2 + 3.5 * t ** 3 + 2.5 * Math.sin(2 * Math.PI * t) ** 2,
++  };
++}
++
++export function planCoastStrait({ cells, width, height, tileSize }: Pick<World, 'cells' | 'width' | 'height' | 'tileSize'>) {
++  const land = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height && Boolean(cells[y * width + x]);
++  const indices = Array.from(cells.keys()).filter(i => cells[i]);
++  // Only short crossings relative to the island's size can qualify as a neck.
++  const maxSpan = Math.sqrt(indices.length) * 0.32;
++  const shore = indices.map(i => ({ x: i % width + 0.5, y: Math.floor(i / width) + 0.5 }))
++    .filter(p => coastDirections.some(d => !land(Math.floor(p.x + d.x), Math.floor(p.y + d.y))));
++  const candidates: Strait[] = [];
++  for (let i = 0; i < shore.length; i++) for (let j = i + 1; j < shore.length; j++) {
++    const a = shore[i], b = shore[j], span = Math.hypot(b.x - a.x, b.y - a.y);
++    if (span < 3 || span > maxSpan) continue;
++    const axis = { x: (b.x - a.x) / span, y: (b.y - a.y) / span };
++    const at = (u: number) => land(Math.floor(a.x + axis.x * u), Math.floor(a.y + axis.y * u));
++    if (at(-1.75) || at(span + 1.75) || ![0.2, 0.4, 0.6, 0.8].every(t => at(span * t))) continue;
++    const overrun = 3;
++    const length = (span + 2 * overrun) * tileSize;
++    candidates.push({
++      origin: { x: (a.x - axis.x * overrun) * tileSize, y: (a.y - axis.y * overrun) * tileSize },
++      axis, length, bend: Math.max(9, Math.min(20, length * 0.28)),
++    });
++  }
++  // Favor an angled passage with room for a visible bend, not the shortest crosscut.
++  candidates.sort((a, b) => b.length - a.length);
++  for (const candidate of candidates) for (const direction of [1, -1]) {
++    const strait = { ...candidate, bend: candidate.bend * direction };
++    const { origin, axis, length, bend } = strait;
++    const channelAt = (t: number) => {
++      const { center } = straitSection(t, bend);
++      return land(Math.floor((origin.x + length * t * axis.x - center * axis.y) / tileSize),
++        Math.floor((origin.y + length * t * axis.y + center * axis.x) / tileSize));
++    };
++    if (channelAt(0) || channelAt(1)) continue;
++    const cut = new Set<number>();
++    for (const i of indices) {
++      const x = (i % width + 0.5) * tileSize - origin.x, y = (Math.floor(i / width) + 0.5) * tileSize - origin.y;
++      const t = (x * axis.x + y * axis.y) / length;
++      if (t <= 0 || t >= 1) continue;
++      const section = straitSection(t, bend);
++      if (Math.abs(-x * axis.y + y * axis.x - section.center) < section.halfWidth) cut.add(i);
++    }
++    if (!cut.size || cut.size > indices.length * 0.12) continue;
++    if (footprintRegions(width, [...cut], i => cut.has(i)).length !== 1) continue;
++    const regions = footprintRegions(width, indices, i => Boolean(cells[i]) && !cut.has(i));
++    if (regions.length === 2 && regions[1] >= indices.length * 0.12 && regions[1] <= regions[0] * 0.8) return strait;
++  }
++}
++
++export const straitField = `
++uniform vec4 straitFrame; // origin and direction in world space
++uniform vec2 straitShape; // length and bend
++
++float straitClearance(vec2 p) {
++  vec2 rel = p-straitFrame.xy, axis = straitFrame.zw;
++  float u = dot(rel,axis)/straitShape.x;
++  if (u <= 0.0 || u >= 1.0) return 32.0;
++  float center = straitShape.y*sin(3.14159265*u)*(0.25+0.75*cos(3.14159265*u));
++  float across = dot(rel,vec2(-axis.y,axis.x))-center;
++  float ripple = sin(6.28318531*u);
++  float width = 6.5+6.0*(1.0-u)*(1.0-u)+3.5*u*u*u+2.5*ripple*ripple;
++  return abs(across)-width;
++}`;
+diff --git a/src/texture-study/lowlands/index.ts b/src/texture-study/lowlands/index.ts
+new file mode 100644
+index 0000000..0cf116d
+--- /dev/null
++++ b/src/texture-study/lowlands/index.ts
+@@ -0,0 +1,30 @@
++import { generateIslandLandform } from '../../world-family/core/island-landform';
++import { activeIslandLandTriangles } from '../../world-family/core/island-layers';
++import { carveBaseCoast } from './base-coast';
++import type { CoastSettings } from './coast-settings';
++import { planCoastStrait } from './coast-strait';
++
++export { createCoastGpu } from './coast-gpu';
++
++// Standalone Lowlands v2, from terrain-components/browser/src/terrain/lowlands.ts.
++export const LOWLANDS_DEFAULTS: Readonly<CoastSettings> = Object.freeze({
++  grid: 2, variation: 4, size: 19, seed: 144,
++  coverage: 100, lobe: 18, reach: 16, channel: 2, beach: 10,
++  relief: 8, heightScale: 24, spread: 75, pixel: 100, mesh: 4,
++  taper: 4, ledge: 1, beachWidth: 5,
++  shelfWidth: 18, shelfDepth: 2.5, shelfCount: 3, shelfFlow: 65, shelfBreakup: 100,
++  reefCoverage: 100, reefGap: 1,
++});
++
++export function createTextureLowlands(seed: number) {
++  const island = generateIslandLandform(seed);
++  const { world } = island;
++  const coast = carveBaseCoast(world);
++  return {
++    triangles: activeIslandLandTriangles(island, { base: true, uplands: false, beaches: false }),
++    ...coast,
++    world,
++    beachCells: island.beach.landSurfaces,
++    strait: planCoastStrait({ ...world, cells: coast.land }),
++  };
++}
+diff --git a/src/texture-study/lowlands/relief-axis.ts b/src/texture-study/lowlands/relief-axis.ts
+new file mode 100644
+index 0000000..8d4c08b
+--- /dev/null
++++ b/src/texture-study/lowlands/relief-axis.ts
+@@ -0,0 +1,32 @@
++import type { Point } from '../../world-family/core/contracts';
++
++export function chooseReliefAxis(
++  land: Uint8Array, width: number, height: number, tile: number, beachCells: readonly number[],
++) {
++  const center = (i: number): Point => ({ x: (i % width + 0.5) * tile, y: (Math.floor(i / width) + 0.5) * tile });
++  const beaches = beachCells.map(center);
++  const shore: Point[] = [];
++  land.forEach((value, i) => {
++    if (!value) return;
++    const p = center(i);
++    if (i % width === 0 || !land[i - 1]) shore.push({ x: p.x - tile * 0.5, y: p.y });
++    if (i % width === width - 1 || !land[i + 1]) shore.push({ x: p.x + tile * 0.5, y: p.y });
++    if (!land[i - width]) shore.push({ x: p.x, y: p.y - tile * 0.5 });
++    if (!land[i + width]) shore.push({ x: p.x, y: p.y + tile * 0.5 });
++  });
++  const middle = { x: width * tile * 0.5, y: height * tile * 0.5 };
++  const beachCenter = beaches.length ? beaches.reduce((sum, p) =>
++    ({ x: sum.x + p.x / beaches.length, y: sum.y + p.y / beaches.length }), { x: 0, y: 0 }) : middle;
++  const distanceSq = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
++  let high = middle, best = -Infinity;
++  for (const point of shore) {
++    let clearanceSq = Infinity;
++    for (const beach of beaches) clearanceSq = Math.min(clearanceSq, distanceSq(point, beach));
++    // Prefer a rock shore outside the full beach falloff, then maximize the rise across the island.
++    const score = Math.sqrt(distanceSq(point, beachCenter)) - 6 * Math.max(0, 27 - Math.sqrt(clearanceSq));
++    if (score > best) { best = score; high = point; }
++  }
++  const low = (beaches.length ? beaches : shore).reduce((a, b) => distanceSq(b, high) > distanceSq(a, high) ? b : a, high);
++  const spanSq = Math.max(1, distanceSq(high, low));
++  return { low, high, gradient: { x: (high.x - low.x) / spanSq, y: (high.y - low.y) / spanSq } };
++}
+diff --git a/src/texture-study/lowlands/relief-facets.ts b/src/texture-study/lowlands/relief-facets.ts
+new file mode 100644
+index 0000000..4ffdaf2
+--- /dev/null
++++ b/src/texture-study/lowlands/relief-facets.ts
+@@ -0,0 +1,25 @@
++export const reliefFacets = `
++uint facetHash(ivec2 node, uint seed) {
++  uint n = uint(node.x)*1597334677u ^ uint(node.y)*3812015801u ^ seed*747796405u;
++  n = (n^(n>>16u))*2246822519u;
++  return n^(n>>13u);
++}
++vec2 facetOffset(ivec2 node, uint seed) {
++  uint key = facetHash(node,seed+0x9e3779b9u);
++  // Shared corners get the same offset; staying below a quarter cell keeps quads convex.
++  return (vec2(key & 65535u,key>>16u)/65535.0-0.5)*0.44;
++}
++float facetCross(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
++vec2 facetCrossing(vec2 a, vec2 b, vec2 c, vec2 d) {
++  vec2 ad = d-a, bc = c-b;
++  return vec2(facetCross(b-a,bc),facetCross(b-a,ad))/facetCross(ad,bc);
++}
++bool facetUsesAD(vec2 t, vec4 z, float target, bool tie) {
++  float errorAD = abs(mix(z.x,z.w,t.x)-target);
++  float errorBC = abs(mix(z.y,z.z,t.y)-target);
++  return abs(errorAD-errorBC) < 0.00005 ? tie : errorAD < errorBC;
++}
++float facetPlane(vec2 a, vec2 b, vec2 c, vec3 z, vec2 p) {
++  vec2 ab = b-a, ac = c-a, ap = p-a;
++  return z.x+dot(z.yz-z.xx,vec2(facetCross(ap,ac),facetCross(ab,ap)))/facetCross(ab,ac);
++}`;
+diff --git a/src/texture-study/lowlands/relief-mesh.ts b/src/texture-study/lowlands/relief-mesh.ts
+new file mode 100644
+index 0000000..d95000d
+--- /dev/null
++++ b/src/texture-study/lowlands/relief-mesh.ts
+@@ -0,0 +1,55 @@
++import { reliefFacets } from './relief-facets';
++
++export const reliefMeshSteps = [0, 4, 6, 8, 12, 16, 24, 32] as const;
++
++export function reliefMeshLayout(width: number, height: number, step: number) {
++  const columns = Math.ceil(width / step), rows = Math.ceil(height / step);
++  return { columns, rows, triangles: columns * rows * 2 };
++}
++
++export const reliefMeshVertex = `#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D field;
++uniform ivec2 cells;
++uniform uint islandSeed;
++out vec2 at;
++out float heightValue;
++
++${reliefFacets}
++vec2 vertexAt(ivec2 node) {
++  vec2 delta = any(equal(node,ivec2(0))) || any(equal(node,cells)) ? vec2(0.0) : facetOffset(node,islandSeed);
++  return vec2(node)+delta;
++}
++float heightAt(vec2 point) {
++  return dot(texture(field,point/vec2(cells)).rg,vec2(65280.0,255.0))/65535.0;
++}
++void main() {
++  const int ad[6] = int[6](0,1,3,0,3,2);
++  const int bc[6] = int[6](0,1,2,1,3,2);
++  int quad = gl_VertexID / 6;
++  ivec2 cell = ivec2(quad % cells.x, quad / cells.x);
++  vec2 a = vertexAt(cell), b = vertexAt(cell+ivec2(1,0)), c = vertexAt(cell+ivec2(0,1)), d = vertexAt(cell+ivec2(1));
++  vec2 points[4] = vec2[4](a,b,c,d);
++  vec4 z = vec4(heightAt(a),heightAt(b),heightAt(c),heightAt(d));
++  vec2 t = facetCrossing(a,b,c,d);
++  bool useAD = facetUsesAD(t,z,heightAt(mix(a,d,t.x)),(facetHash(cell,islandSeed)&1u)!=0u);
++  int corner = useAD ? ad[gl_VertexID%6] : bc[gl_VertexID%6];
++  at = points[corner]/vec2(cells);
++  heightValue = z[corner];
++  gl_Position = vec4(at*2.0-1.0,0.0,1.0);
++}`;
++
++export const reliefMeshFragment = `#version 300 es
++precision highp float;
++uniform sampler2D field;
++in vec2 at;
++in float heightValue;
++out vec4 color;
++
++void main() {
++  // Keep the original beach ceiling even when a large triangle straddles the shore.
++  float z = min(heightValue,texture(field,at).b);
++  float encoded = floor(z*65535.0+0.5), hi = floor(encoded/256.0);
++  color = vec4(hi/255.0,(encoded-hi*256.0)/255.0,0.0,1.0);
++}`;
+diff --git a/src/texture-study/lowlands/seabed-cleanup.ts b/src/texture-study/lowlands/seabed-cleanup.ts
+new file mode 100644
+index 0000000..4342f3b
+--- /dev/null
++++ b/src/texture-study/lowlands/seabed-cleanup.ts
+@@ -0,0 +1,59 @@
++export const reefLevel = 9; // Shelf levels occupy 1–8.
++export const minSeabedArea = 12;
++
++// Each field texel represents one square world unit. Green marks the shoreline lip.
++export function cleanSeabed(raw: Uint8Array, width: number, height: number, gap: number): Uint8Array {
++  const field = new Uint8Array(width * height);
++  for (let i = 0; i < field.length; i++) field[i] = raw[i * 4];
++  const shelf = (level: number) => level > 0 && level < reefLevel;
++  const reef = (level: number) => level === reefLevel;
++  const seen = new Uint8Array(field.length);
++  const component = new Int32Array(field.length);
++
++  function removeSmall(matches: (level: number) => boolean, preserveLip: boolean) {
++    let tail = 0;
++    function visit(i: number) {
++      if (seen[i] || !matches(field[i])) return;
++      seen[i] = 1;
++      component[tail++] = i;
++    }
++
++    // The interpolator does not join shapes at diagonal-only contacts.
++    for (let root = 0; root < field.length; root++) {
++      tail = 0;
++      visit(root);
++      let touchesLip = false;
++      for (let head = 0; head < tail; head++) {
++        const i = component[head], x = i % width;
++        if (preserveLip && raw[i * 4 + 1] !== 0) touchesLip = true;
++        if (x > 0) visit(i - 1);
++        if (x + 1 < width) visit(i + 1);
++        if (i >= width) visit(i - width);
++        if (i + width < field.length) visit(i + width);
++      }
++      if (!touchesLip && tail < minSeabedArea) {
++        for (let i = 0; i < tail; i++) field[component[i]] = 0;
++      }
++    }
++  }
++
++  removeSmall(shelf, true);
++  // Both interpolated edges can extend half a texel diagonally past their sample centers.
++  const radius = gap + Math.SQRT2;
++  const reach = Math.floor(radius);
++  const spans = Array.from({ length: reach + 1 }, (_, dy) => Math.floor(Math.sqrt(radius ** 2 - dy ** 2)));
++  for (let i = 0; i < field.length; i++) {
++    if (!reef(field[i])) continue;
++    const x = i % width, y = Math.floor(i / width);
++    checkGap: for (let row = Math.max(0, y - reach); row <= Math.min(height - 1, y + reach); row++) {
++      const span = spans[Math.abs(row - y)], start = row * width;
++      for (let col = Math.max(0, x - span); col <= Math.min(width - 1, x + span); col++) {
++        if (!shelf(field[start + col])) continue;
++        field[i] = 0;
++        break checkGap;
++      }
++    }
++  }
++  removeSmall(reef, false);
++  return field;
++}
+diff --git a/src/texture-study/scene.css b/src/texture-study/scene.css
+new file mode 100644
+index 0000000..e2108f6
+--- /dev/null
++++ b/src/texture-study/scene.css
+@@ -0,0 +1,37 @@
++.p-world-family .texture-lowlands { position: absolute; inset: 0; }
++.p-world-family .texture-lowlands canvas[hidden],
++.texture-lowlands .view-hud-row[hidden] { display: none; }
++.texture-scene-notice { place-self: center; padding: 1rem; text-align: center; }
++.texture-dither { min-height: 28px; }
++.texture-preset select { width: 100%; }
++.texture-cliff-controls { border-top: 1px solid var(--game-edge); padding-top: 16px; }
++.texture-cliff-controls summary { margin: 0; padding-block: 4px; }
++.texture-cliff-controls summary:hover { color: var(--game-paper); }
++.texture-cliff-body { display: grid; gap: 16px; padding-top: 16px; }
++.p-world-family .texture-cliff-body .landform-checkbox[hidden] { display: none !important; }
++.texture-cliff-body fieldset { min-width: 0; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--game-edge); }
++.texture-cliff-body legend { padding: 0 8px 0 0; color: var(--game-muted); font-weight: 700; font-size: 13px; }
++.texture-cliff-body .p-muted { margin: 0; }
++.texture-cliff-body select { width: 100%; }
++.texture-cliff-body > .p-button { justify-self: start; }
++.texture-cliff-body .texture-material-fields { display: grid; gap: 8px; }
++.p-world-family .p-tools .texture-material-color { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
++.p-world-family .p-tools .texture-material-color[hidden],
++.texture-swatch[hidden] { display: none; }
++.p-world-family .p-tools .texture-material-color + .texture-material-color { margin-top: 0; }
++.p-tools .texture-material-color input[type='color'] { width: 42px; }
++.p-tools .texture-material-color input[type='number'] { width: 10ch; }
++.texture-palettes { border-top: 1px solid var(--game-edge); padding-top: 20px; }
++.texture-palette + .texture-palette { margin-top: 16px; }
++.texture-palette h3 { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
++.texture-palette-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
++.texture-swatch {
++  flex: 0 1 calc((100% - 24px) / 5);
++  min-width: 7ch;
++  display: grid;
++  gap: 4px;
++  color: var(--game-muted);
++  font: 11px/1.4 monospace;
++  text-align: center;
++}
++.texture-swatch-chip { height: 24px; border: 1px solid var(--game-edge); forced-color-adjust: none; }
+diff --git a/src/texture-study/scene.ts b/src/texture-study/scene.ts
+new file mode 100644
+index 0000000..5eca734
+--- /dev/null
++++ b/src/texture-study/scene.ts
+@@ -0,0 +1,199 @@
++import { createStudyNavigation } from '../pilot/study-navigation';
++import { el, type PilotShell } from '../pilot/ui';
++import { createViewHud } from '../pilot/view-hud';
++import { islandOrbitCenter, islandOrbitViewport, islandTurnProgress, islandViewFromParameters, QUARTER_TURN } from '../world-family/core/island-view';
++import { DEFAULT_SUN } from '../world-family/render/island-sun';
++import { createCoastGpu, createTextureLowlands, LOWLANDS_DEFAULTS } from './lowlands';
++import type { BeachSettings, BeachStyle } from './beach-settings';
++import type { SeabedSettings } from './seabed-settings';
++import { DAYLIGHT_SUN, groundColorRgb, type GroundColorRgb, type TextureLighting } from './settings';
++import type { CliffSettings } from './cliff-settings';
++import type { WaterPlaneSettings } from './water-plane';
++
++const ISLAND_SEED = 902479;
++
++export function mountTextureScene(
++  shell: PilotShell, parameters: URLSearchParams, groundColor: () => GroundColorRgb,
++  ditherEnabled: () => boolean, cliffSettings: () => Readonly<CliffSettings> | undefined,
++  seabedSettings: () => Readonly<SeabedSettings>,
++  beachSettings: () => Readonly<BeachSettings>,
++  waterSettings: () => Readonly<WaterPlaneSettings>,
++  look: () => { lighting: TextureLighting; beachStyle: BeachStyle; edgeAccents: boolean },
++  persistView: (view: number) => void, unavailable: () => void,
++) {
++  const { signal } = shell;
++  const figure = el('figure', 'landform-figure view-hud-host texture-lowlands');
++  const frame = el('div', 'landform-canvas-frame');
++  const canvas = el('canvas');
++  canvas.setAttribute('role', 'img');
++  canvas.setAttribute('aria-label', 'Lowlands island and surrounding water');
++  canvas.dataset.lowlandsRevision = 'v2';
++  frame.tabIndex = 0;
++  frame.append(canvas);
++  figure.append(frame);
++  shell.stage.append(figure);
++
++  const proposed = createTextureLowlands(ISLAND_SEED);
++  let view = islandViewFromParameters(parameters);
++  const orbit = { center: islandOrbitCenter(proposed.triangles), yaw: view * QUARTER_TURN };
++  const viewport = islandOrbitViewport(proposed.triangles, 'oblique', orbit);
++  const navigation = createStudyNavigation(frame, canvas, signal, layout);
++  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
++  let animation = 0;
++  let turning: { start: number; target: number; since?: number } | undefined;
++  let cloudSeconds = 0;
++  let lastCloudFrame: number | undefined;
++  let background = '';
++  let destroyed = false;
++  let renderer: ReturnType<typeof createCoastGpu> | undefined;
++  let failure: string | undefined;
++  const hud = createViewHud(ISLAND_SEED, {
++    rotateLeft: () => turn(-1),
++    rotateRight: () => turn(1),
++    zoomIn: () => navigation.zoom(1.25),
++    zoomOut: () => navigation.zoom(0.8),
++    fit: navigation.fit,
++  }, signal);
++  const bar = el('div', 'view-hud-row');
++  bar.append(hud.controls);
++  figure.append(hud.identity, bar);
++
++  function layout(): void {
++    if (!renderer) return;
++    const scale = navigation.layout();
++    canvas.style.width = `${canvas.width * scale}px`;
++    canvas.style.height = `${canvas.height * scale}px`;
++  }
++  function redraw(): boolean {
++    if (!renderer || failure || destroyed) return false;
++    const seabed = seabedSettings();
++    const water = waterSettings();
++    const opacity = water.plane ? water.opacity / 100 : 0;
++    const tint = groundColorRgb(water.color);
++    const deep = groundColorRgb(seabed.colors[0]);
++    const nextBackground = `rgb(${deep.map((v, i) => Math.round(v + (tint[i] - v) * opacity)).join(' ')})`;
++    if (background !== nextBackground) {
++      background = nextBackground;
++      figure.style.backgroundColor = background;
++    }
++    const appearance = look();
++    const sun = appearance.lighting === 'daylight' ? DAYLIGHT_SUN : DEFAULT_SUN;
++    renderer.render(viewport, orbit, false, LOWLANDS_DEFAULTS, groundColor(), sun, true,
++      proposed.strait, ditherEnabled(), cliffSettings(), seabed, beachSettings(), { ...water, seconds: cloudSeconds }, appearance);
++    schedule();
++    return true;
++  }
++  function cloudsMoving(): boolean {
++    const settings = waterSettings();
++    return settings.animate && !reducedMotion.matches &&
++      (settings.shadows || settings.plane && settings.opacity > 0 && settings.reflections);
++  }
++  function schedule(): void {
++    if (!cloudsMoving() || document.hidden) lastCloudFrame = undefined;
++    if (!animation && !destroyed && !failure && !document.hidden && (turning || cloudsMoving())) {
++      animation = requestAnimationFrame(tick);
++    }
++  }
++  function tick(now: number): void {
++    animation = 0;
++    if (destroyed || failure || document.hidden) return;
++    let dirty = false;
++    if (cloudsMoving()) {
++      lastCloudFrame ??= now;
++      if (now - lastCloudFrame >= 1000 / 30 || turning) {
++        cloudSeconds = (cloudSeconds + (now - lastCloudFrame) / 1000) % 4096;
++        lastCloudFrame = now;
++        dirty = true;
++      }
++    } else lastCloudFrame = undefined;
++    if (turning) {
++      turning.since ??= now;
++      const progress = reducedMotion.matches ? 1 : islandTurnProgress(now - turning.since);
++      orbit.yaw = turning.start + (turning.target - turning.start) * progress;
++      if (progress === 1) {
++        orbit.yaw = view * QUARTER_TURN;
++        turning = undefined;
++      }
++      dirty = true;
++    }
++    if (dirty) redraw();
++    else schedule();
++  }
++  function turn(direction: number): void {
++    if (turning || failure) return;
++    const start = orbit.yaw;
++    view = (view + direction + 4) % 4;
++    persistView(view);
++    if (reducedMotion.matches || document.hidden) {
++      orbit.yaw = view * QUARTER_TURN;
++      redraw();
++    } else {
++      turning = { start, target: start + direction * QUARTER_TURN };
++      schedule();
++    }
++  }
++  function fail(message: string): void {
++    failure = message;
++    cancelAnimationFrame(animation);
++    animation = 0;
++    canvas.hidden = true;
++    bar.hidden = true;
++    const notice = el('p', 'p-muted texture-scene-notice', message);
++    notice.setAttribute('role', 'status');
++    frame.append(notice);
++    unavailable();
++  }
++  frame.addEventListener('keydown', event => {
++    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
++    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
++    event.preventDefault();
++    turn(event.key === 'ArrowLeft' ? -1 : 1);
++  }, { signal });
++  document.addEventListener('visibilitychange', () => {
++    if (document.hidden) {
++      cancelAnimationFrame(animation);
++      animation = 0;
++      lastCloudFrame = undefined;
++      if (turning) {
++        turning = undefined;
++        orbit.yaw = view * QUARTER_TURN;
++        redraw();
++      }
++    } else schedule();
++  }, { signal });
++  reducedMotion.addEventListener('change', schedule, { signal });
++  if (!canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true })) {
++    fail('Preview unavailable. This Lowlands preview requires WebGL 2.');
++  } else {
++    renderer = createCoastGpu(canvas, () => fail('GPU context lost. Reload to restore the preview and your texture settings.'), true, true);
++    try {
++      const { world, land, beachCells } = proposed;
++      renderer.upload(land, world.width, world.height, world.tileSize, beachCells.keys(), world.seed);
++      redraw();
++      layout();
++      canvas.dataset.textureRenderer = 'gpu';
++    } catch (error) {
++      renderer.destroy();
++      throw error;
++    }
++  }
++  const observer = new ResizeObserver(layout);
++  observer.observe(frame);
++  function destroy(): void {
++    if (destroyed) return;
++    destroyed = true;
++    observer.disconnect();
++    cancelAnimationFrame(animation);
++    renderer?.destroy();
++  }
++  signal.addEventListener('abort', destroy, { once: true });
++  return {
++    redraw, destroy,
++    snapshot: () => ({
++      seed: ISLAND_SEED, view, lowlandsRevision: 'v2',
++      triangles: proposed.triangles.length, grass: 0,
++      windingChannel: Boolean(proposed.strait),
++      textureRenderer: failure ? 'unsupported' : 'gpu',
++    }),
++  };
++}
+diff --git a/src/texture-study/settings.ts b/src/texture-study/settings.ts
+new file mode 100644
+index 0000000..92f98b5
+--- /dev/null
++++ b/src/texture-study/settings.ts
+@@ -0,0 +1,37 @@
++import { DEFAULT_SUN, type SunSettings } from '../world-family/render/island-sun';
++
++export const DEFAULT_GROUND_COLOR = '#88975c';
++export type GroundColorRgb = readonly [number, number, number];
++
++export function groundColorFromParameters(params: URLSearchParams): string {
++  const [color = DEFAULT_GROUND_COLOR, ...duplicates] = params.getAll('textureColor');
++  if (duplicates.length) throw new Error('Duplicate textureColor.');
++  if (!/^#[a-f\d]{6}$/i.test(color)) throw new Error('Invalid textureColor.');
++  return color.toLowerCase();
++}
++
++export function groundColorRgb(color: string): GroundColorRgb {
++  const hex = (start: number) => parseInt(color.slice(start, start + 2), 16);
++  return [hex(1), hex(3), hex(5)];
++}
++
++export function ditherFromParameters(params: URLSearchParams): boolean {
++  const [value = '0', ...duplicates] = params.getAll('textureDither');
++  if (duplicates.length) throw new Error('Duplicate textureDither.');
++  if (value !== '0' && value !== '1') throw new Error('Invalid textureDither.');
++  return value === '1';
++}
++
++export const TEXTURE_LIGHTING = [['current', 'Current lighting'], ['unlit', 'Unlit materials'], ['daylight', 'Daylight test']] as const;
++export type TextureLighting = typeof TEXTURE_LIGHTING[number][0];
++export const DAYLIGHT_SUN: Readonly<SunSettings> = Object.freeze({
++  ...DEFAULT_SUN, elevation: 50, intensity: 0.96, skyFill: 0.52, warmth: 0.5,
++});
++
++export function lightingFromParameters(params: URLSearchParams): TextureLighting {
++  const [value = 'current', ...duplicates] = params.getAll('textureLighting');
++  if (duplicates.length) throw new Error('Duplicate textureLighting.');
++  const lighting = TEXTURE_LIGHTING.find(([key]) => key === value);
++  if (!lighting) throw new Error('Invalid textureLighting.');
++  return lighting[0];
++}
+diff --git a/src/texture-study/water-plane.ts b/src/texture-study/water-plane.ts
+new file mode 100644
+index 0000000..6b0c105
+--- /dev/null
++++ b/src/texture-study/water-plane.ts
+@@ -0,0 +1,53 @@
++import { CLOUD_LIGHTING_GLSL } from '../world-family/render/island-cloud-lighting';
++import { CLOUD_REFLECTION_GLSL } from '../world-family/render/island-cloud-reflections';
++import { CLOUD_SHADOW_GLSL } from '../world-family/render/island-cloud-shadows';
++
++export const TEXTURE_WATER_HEIGHT = 0;
++
++const defaults = { plane: true, color: '#478DA4', opacity: 36, shadows: true, reflections: true, animate: true };
++export type WaterPlaneSettings = typeof defaults;
++export type WaterPlaneFrame = Readonly<WaterPlaneSettings> & { seconds: number };
++const parameters = [
++  ['plane', 'waterPlane'], ['color', 'waterPlaneColor'], ['opacity', 'waterPlaneOpacity'],
++  ['shadows', 'clouds'], ['reflections', 'cloudReflections'], ['animate', 'cloudMotion'],
++] as const;
++
++export function waterPlaneFromParameters(params: URLSearchParams): WaterPlaneSettings {
++  const settings = { ...defaults };
++  for (const [field, key] of parameters) {
++    const [value, ...rest] = params.getAll(key);
++    if (rest.length) throw new Error(`Duplicate ${key}.`);
++    if (value === undefined) continue;
++    if (field === 'color' && /^#[\da-f]{6}$/i.test(value)) settings.color = value.toUpperCase();
++    else if (field === 'opacity' && /^\d+$/.test(value) && Number(value) <= 100) settings.opacity = Number(value);
++    else if (field === 'animate' && (value === 'animated' || value === 'still')) settings.animate = value === 'animated';
++    else if (field !== 'color' && field !== 'opacity' && field !== 'animate' && (value === '0' || value === '1')) settings[field] = value === '1';
++    else throw new Error(`Invalid ${key}.`);
++  }
++  return settings;
++}
++
++export function persistWaterPlane(params: URLSearchParams, settings: Readonly<WaterPlaneSettings>): void {
++  for (const [field, key] of parameters) {
++    if (settings[field] === defaults[field]) params.delete(key);
++    else if (field === 'animate') params.set(key, settings.animate ? 'animated' : 'still');
++    else params.set(key, String(typeof settings[field] === 'boolean' ? Number(settings[field]) : settings[field]));
++  }
++}
++
++export const WATER_PLANE_GLSL = `
++uniform bool waterPlane, cloudShadows, cloudReflections;
++uniform vec3 waterTint;
++uniform float waterOpacity, cloudSeconds, cloudSeed, cloudSkyFill;
++
++${CLOUD_SHADOW_GLSL}
++${CLOUD_LIGHTING_GLSL}
++${CLOUD_REFLECTION_GLSL}
++
++vec3 cloudShade(vec3 tone, vec3 point, float weight) {
++  float light = cloudTransmission(point,sunDirection,cloudSeconds,cloudSeed);
++  if (light >= 1.0) return tone;
++  vec3 srgb = clamp(tone/255.0,0.0,1.0);
++  return 255.0*cloudLighting(srgb,srgb*0.60,mix(1.0,light,weight));
++}
++`;
+diff --git a/src/world-family/core/island-landform.ts b/src/world-family/core/island-landform.ts
+index 95bb8a3..f3537f8 100644
+--- a/src/world-family/core/island-landform.ts
++++ b/src/world-family/core/island-landform.ts
+@@ -175,11 +175,11 @@ export function buildIslandLandform(world: World, options: IslandLandformOptions
+ 
+ export function generateIslandLandform(
+   seed: number, options: IslandLandformOptions & {
+-    pilotCove?: boolean; coordinateCoasts?: boolean; coastalGeneration?: boolean;
++    pilotCove?: boolean; coordinateCoasts?: boolean; coastalGeneration?: boolean; uplands?: boolean;
+   } = {},
+ ): IslandLandform {
+   if (options.coordinateCoasts && !options.pilotCove) throw new Error('Coast coordination requires the opt-in cove study.');
+-  const original = generateTerracedIslandWorld(seed);
++  const original = generateTerracedIslandWorld(seed, { uplands: options.uplands });
+   const landformOptions = { ...options, naturalAscent: options.naturalAscent !== false };
+   if (!options.pilotCove) {
+     if (options.coastalGeneration === false) return buildIslandLandform(original, landformOptions);
+diff --git a/src/world-family/core/island-terraces.ts b/src/world-family/core/island-terraces.ts
+index b18a82d..ca95dbf 100644
+--- a/src/world-family/core/island-terraces.ts
++++ b/src/world-family/core/island-terraces.ts
+@@ -20,7 +20,7 @@ function compositions(tiers: number, prefix: number[] = [0]): number[][] {
+  * Select the composition before searching topology. Retries move and reshape the
+  * same nested masses; they never reduce the chosen number or height of terraces.
+  */
+-export function generateTerracedIslandWorld(seed: number): World {
++export function generateTerracedIslandWorld(seed: number, options: { uplands?: boolean } = {}): World {
+   const world = generateWorld(seed);
+   const grass = Uint8Array.from(world.cells, (land, i) => Number(land && world.heights[i] > BEACH_LEVEL));
+   const shore = islandCoastDistance(grass);
+@@ -28,7 +28,7 @@ export function generateTerracedIslandWorld(seed: number): World {
+   const rng = seededRandom(seed ^ 0x4267ab19);
+   const capacity = depth >= 27 ? 4 : depth >= 19 ? 3 : depth >= 12 ? 2 : 1;
+   const choice = rng();
+-  const tiers = capacity === 1 || choice < 0.06 ? 1
++  const tiers = options.uplands === false || capacity === 1 || choice < 0.06 ? 1
+     : 2 + Math.floor(((choice - 0.06) / 0.94) * (capacity - 1));
+   const choices = compositions(tiers);
+   world.elevationHeights = Object.freeze(choices[Math.floor(rng() * choices.length)]);
