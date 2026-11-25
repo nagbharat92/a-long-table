@@ -10,6 +10,7 @@ import { Navigation } from '../character-family/core/navigation';
 import { generateWorld } from '../character-family/core/world';
 import { createGameView, type GameView } from '../character-family/render/game-view';
 import { action, choices, el, section, type PilotController, type PilotShell } from './ui';
+import { viewBar, viewIconButton } from './view-hud';
 import './character-family.css';
 
 type Workspace = 'creation' | 'motion' | 'customization';
@@ -32,7 +33,8 @@ export async function mountCharacterFamily(shell: PilotShell, parameters: URLSea
     shell.signal.removeEventListener('abort', abort);
     view?.destroy();
     for (const node of owned) node.remove();
-    shell.root.classList.remove('p-character-family');
+    shell.root.classList.remove('p-character-family', 'has-study-side-panel');
+    shell.stage.classList.remove('view-hud-host');
     delete shell.root.dataset.characterTab;
     delete shell.root.dataset.characterSpecies;
   }
@@ -41,7 +43,9 @@ export async function mountCharacterFamily(shell: PilotShell, parameters: URLSea
     for (const node of owned) node.remove();
   }, { once: true });
   if (signal.aborted) return { destroy };
-  shell.root.classList.add('p-character-family');
+  shell.root.classList.add('p-character-family', 'has-study-side-panel');
+  shell.root.querySelector('.p-route-nav')?.remove();
+  shell.stage.classList.add('view-hud-host');
   const safe = (run: () => void) => () => {
     if (signal.aborted) return;
     try { run(); } catch (cause) { shell.showError(cause); }
@@ -85,7 +89,8 @@ export async function mountCharacterFamily(shell: PilotShell, parameters: URLSea
   let travelLabel: HTMLLabelElement | undefined;
   let pause: HTMLButtonElement | undefined;
   let walk: HTMLButtonElement | undefined;
-  let sceneControls: HTMLElement | undefined;
+  let sceneHelp: HTMLElement | undefined;
+  let cameraRow: HTMLElement | undefined;
   let speciesChoice: ReturnType<typeof choices<CharacterSpecies>> | undefined;
 
   function updateUrl(): void {
@@ -148,7 +153,8 @@ export async function mountCharacterFamily(shell: PilotShell, parameters: URLSea
     for (const [value, control] of tabButtons) control.setAttribute('aria-pressed', String(value === tab));
     preview.hidden = tab !== 'customization';
     scene.hidden = tab === 'customization';
-    if (sceneControls) sceneControls.hidden = tab === 'customization';
+    if (sceneHelp) sceneHelp.hidden = tab === 'customization';
+    if (cameraRow) cameraRow.hidden = tab === 'customization';
     shell.root.dataset.characterTab = tab;
     view.setPaused(paused || tab === 'customization');
     if (tab !== 'customization') view.fit();
@@ -287,16 +293,18 @@ export async function mountCharacterFamily(shell: PilotShell, parameters: URLSea
     );
     if (signal.aborted) return { destroy };
     if (!customization) throw new Error('The character artwork controls did not finish loading.');
-    const display = section('Scene');
-    sceneControls = display;
-    display.classList.add('cf-display');
-    const zoom = el('div', 'cf-transport');
-    zoom.append(button('−', () => view!.zoomBy(1 / 1.5)), button('+', () => view!.zoomBy(1.5)), button('Fit', () => view!.fit()));
-    zoom.children[0].setAttribute('aria-label', 'Zoom out');
-    zoom.children[1].setAttribute('aria-label', 'Zoom in');
-    zoom.children[2].setAttribute('aria-label', 'Fit view');
-    display.append(zoom, el('p', 'p-muted', 'Pick a part directly in Creation. F fits the view; + / − zoom. R generates a character, or resets the rig in Creation.'));
-    content.append(display);
+    const camera = viewBar('Character camera');
+    const zoomOut = button('−', () => view!.zoomBy(1 / 1.5), 'view-hud-button');
+    const zoomIn = button('+', () => view!.zoomBy(1.5), 'view-hud-button');
+    zoomOut.ariaLabel = zoomOut.title = 'Zoom out';
+    zoomIn.ariaLabel = zoomIn.title = 'Zoom in';
+    camera.append(zoomOut, zoomIn, viewIconButton('Fit view', 'fit', safe(() => view!.fit()), signal));
+    cameraRow = attach(shell.stage, el('div', 'view-hud-row'));
+    cameraRow.append(camera);
+    sceneHelp = section('Scene');
+    sceneHelp.classList.add('cf-display');
+    sceneHelp.append(el('p', 'p-muted', 'Pick a part directly in Creation. F fits the view; + / − zoom. R generates a character, or resets the rig in Creation.'));
+    content.append(sceneHelp);
     scene.addEventListener('wheel', event => {
       event.preventDefault();
       if (event.deltaY) safe(() => view!.zoomBy(event.deltaY < 0 ? 1.5 : 1 / 1.5))();

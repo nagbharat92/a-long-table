@@ -2,7 +2,6 @@ import { GameSimulation } from '../core/game';
 import { Navigation } from '../core/navigation';
 import { generateWorld } from '../core/world';
 import { createGameView, type GameView } from '../render/game-view';
-import { explorers } from './directory';
 import { action, choices, el, section, slider, type PilotController, type PilotShell } from './ui';
 
 async function backdrop(shell: PilotShell): Promise<{ view: GameView; simulation: GameSimulation }> {
@@ -18,35 +17,6 @@ function controller(view: GameView, simulation: GameSimulation): PilotController
     destroy: () => view.destroy(),
     snapshot: () => ({ seed: simulation.world.seed, camera: view.getCameraState() }),
   };
-}
-
-export async function mountHome(shell: PilotShell, _parameters: URLSearchParams): Promise<PilotController> {
-  shell.stage.setAttribute('aria-label', 'Live island preview');
-  shell.subject.append(
-    el('h1', '', 'a long table'),
-    el('p', 'p-muted', 'A small world, in progress.'),
-  );
-  const play = el('a', 'p-button p-primary', 'Play');
-  play.href = '#/play?seed=42';
-  shell.primary.append(play);
-  const directory = section('Explorers');
-  const navigation = el('nav', 'p-directory');
-  navigation.setAttribute('aria-label', 'Explorers');
-  for (const explorer of explorers) {
-    const link = el('a', 'p-directory-link');
-    link.href = `#/${explorer.id}`;
-    link.append(el('strong', '', explorer.title), el('span', '', explorer.description), el('small', '', explorer.detail));
-    navigation.append(link);
-  }
-  directory.append(navigation);
-  const tooling = section('Development');
-  const library = el('a', 'p-directory-link');
-  library.href = '#/ui';
-  library.append(el('strong', '', 'UI Explorer'), el('span', '', 'Shared controls and visual states'));
-  tooling.append(library);
-  shell.toolsContent.append(directory, tooling);
-  const { view, simulation } = await backdrop(shell);
-  return controller(view, simulation);
 }
 
 export async function mountUiLibrary(shell: PilotShell, _parameters: URLSearchParams): Promise<PilotController> {

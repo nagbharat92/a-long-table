@@ -41,28 +41,7 @@ test('whole-island diagnostics are independent, reversible and retained across p
   await expect(checker).toBeChecked();
   await expect(wireframe).toBeChecked();
   await expect(canvas).toHaveAttribute('data-seed', '13');
-  await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await expect(checker).toBeChecked();
-  await expect(wireframe).toBeChecked();
-  await expect(page.locator('.p-stage canvas')).toHaveAttribute('data-checker', 'true');
-  await expect(page.locator('.p-stage canvas')).toHaveAttribute('data-wireframe', 'true');
-  await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-  await expect(canvas).toHaveAttribute('data-checker', 'true');
-  await expect(canvas).toHaveAttribute('data-wireframe', 'true');
-  await expect(canvas).toHaveAttribute('data-seed', '13');
   expect(errors).toEqual([]);
-});
-
-test('study diagnostics cover comparison figures, generated shapes and elevation plans', async ({ page }) => {
-  await page.goto('/#/island?version=v2&study=landform&source=reference&projection=compare&checker=1&wireframe=1');
-  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('.p-stage canvas[data-checker="true"][data-wireframe="true"]')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Single island', exact: true }).click();
-  await expect(page.locator('.p-stage canvas[data-checker="true"][data-wireframe="true"]')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Elevation plan', exact: true }).click();
-  await expect(page.locator('.p-stage canvas[data-projection="plan"][data-checker="true"][data-wireframe="true"]')).toHaveCount(1);
 });
 
 test('diagnostic controls remain accessible and do not displace Generate on narrow screens', async ({ page }) => {

@@ -1,0 +1,504 @@
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index b88cc34..007b784 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -35,7 +35,7 @@ const palette: LandPalette = {
+ };
+ const labels = { base: 'Base shapes', uplands: 'Upland shapes' };
+ type LowlandsTerrain = typeof import('../texture-study/terrain-surface');
+-const lightingParameters = ['sunAzimuth', 'sunElevation', 'sunIntensity', 'skyFill', 'sunWarmth'];
++const lightingParameters = ['sunAzimuth', 'sunElevation', 'sunIntensity', 'skyFill', 'sunWarmth', 'shadowStrength'];
+ 
+ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams, study: ShapeStudy | 'hud') {
+   const hudPreview = study === 'hud';
+@@ -61,7 +61,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+   for (const key of ['seed', 'view', 'studyView', 'studySeeds',
+-    ...(lighting ? ['coastSun', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
++    ...(lighting ? ['coastSun', 'terrainShadows', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+     if (value !== null) parameters.set(key, value);
+@@ -125,10 +125,16 @@ async function mountView(
+   const readProjection = (params: URLSearchParams): 'plan' | 'oblique' =>
+     layer === 'base' && (params.get('coastView') ?? (terrain ? 'oblique' : 'plan')) !== 'oblique' ? 'plan' : 'oblique';
+   const readToggle = (params: URLSearchParams, key: string) => (params.get(key) ?? (terrain ? '1' : '0')) === '1';
++  const readCastShadows = (params: URLSearchParams) => {
++    const [value = '1', ...rest] = params.getAll('terrainShadows');
++    if (rest.length || (value !== '0' && value !== '1')) throw new Error('Terrain shadows must be 0 or 1.');
++    return value === '1';
++  };
+   let projection = readProjection(parameters);
+   let split = !options.embedded && parameters.get('coastSplit') === '1';
+   let showShore = parameters.get('shoreColors') !== '0';
+   let sunEnabled = readToggle(parameters, 'coastSun');
++  let castShadows = lighting && readCastShadows(parameters);
+   let showSeabed = readToggle(parameters, 'coastSeabed');
+   let windingChannel = parameters.get('coastStrait') !== '0';
+   let sun = sunSettingsFromParameters(parameters);
+@@ -258,7 +264,7 @@ async function mountView(
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+       lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+         showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame);
++        waveFrame, castShadows);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -447,7 +453,7 @@ async function mountView(
+   }
+   if (proposed && !options.embedded) {
+     const viewTools = el('div', 'base-coast-view-tools');
+-    const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { uiKit: {
++    const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { castStrength: lighting, uiKit: {
+       slider: (label, min, max, step, onInput) => kitSlider(label, { min, max, step, onInput, signal: shell.signal }).root,
+       button: (label, onClick) => {
+         const action = kitButton(label, { onClick, signal: shell.signal });
+@@ -455,10 +461,15 @@ async function mountView(
+         return action;
+       },
+     } } : undefined);
++    let shadowToggle: HTMLInputElement | undefined;
++    function updateLightControls() {
++      if (shadowToggle) shadowToggle.disabled = !sunEnabled || sun.intensity === 0;
++      sunControls.update(sun, !sunEnabled, !castShadows || sun.intensity === 0);
++    }
+     function changeSun(next: SunSettings) {
+       try {
+         sun = validateSunSettings(next);
+-        sunControls.update(sun, !sunEnabled);
++        updateLightControls();
+         drawProposal();
+         const url = new URLSearchParams(location.hash.split('?')[1]);
+         sunParameters(sun).forEach((value, key) => {
+@@ -467,14 +478,17 @@ async function mountView(
+         options.change(url);
+       } catch (error) { shell.showError(error); }
+     }
+-    sunControls.update(sun, !sunEnabled);
+     type Check = [label: string, param: string, checked: boolean, onValue: (value: boolean) => void];
+     const checks: Check[] = [
+       ['Sun lighting', 'coastSun', sunEnabled, value => {
+         sunEnabled = value;
+-        sunControls.update(sun, !sunEnabled);
++        updateLightControls();
+       }],
+     ];
++    if (lighting) checks.push(['Hard terrain shadows', 'terrainShadows', castShadows, value => {
++      castShadows = value;
++      updateLightControls();
++    }]);
+     if (!lighting) checks.unshift(
+       ['Highlight beaches', 'shoreColors', showShore, value => { showShore = value; }],
+       ['Show seabed', 'coastSeabed', showSeabed, value => { showSeabed = value; syncWaves(); }],
+@@ -486,10 +500,12 @@ async function mountView(
+       const check = styled?.input ?? el('input');
+       check.type = 'checkbox';
+       check.checked = checked;
++      if (param === 'terrainShadows') shadowToggle = check;
+       if (param === 'coastStrait') {
+         windingCheckbox = check;
+         check.disabled = true;
+       }
++      updateLightControls();
+       check.addEventListener('change', () => {
+         try {
+           onValue(check.checked);
+@@ -655,6 +671,7 @@ async function mountView(
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+       sun = sunSettingsFromParameters(next);
+       sunEnabled = readToggle(next, 'coastSun');
++      castShadows = lighting && readCastShadows(next);
+       showSeabed = readToggle(next, 'coastSeabed');
+       windingChannel = next.get('coastStrait') !== '0';
+       if (terrain) {
+@@ -690,7 +707,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled,
++      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows,
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index d1257af..5c55925 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -25,6 +25,7 @@ import { createShoreGuides, GUIDE_FRAGMENT, GUIDE_VERTEX } from './shore-guides'
+ import { SURF_DOMAIN_GLSL, SURF_FRAGMENT, SURF_GLSL, SURF_VERTEX } from './shore-wave';
+ import { ISLAND_WATER_HEIGHT } from '../../world-family/core/island-water-level';
+ import { BED_REFRACTION, MIRROR_FRAGMENT, WATER_OPTICS } from './water-optics';
++import { MAX_SHADOW_REACH, SHADOW_CASTERS, SHADOW_HORIZON, SHADOW_RECEIVER } from './terrain-shadow';
+ 
+ const heightTrace = `#version 300 es
+ precision highp float;
+@@ -34,6 +35,14 @@ ${contourSurface}
+ ${beachSurface}
+ ${reliefSurface}`;
+ const surfFragment = heightTrace+beachBoundary+SURF_FRAGMENT;
++const casterFragment = heightTrace+`
++uniform sampler2D cliffShore;
++uniform vec2 minPoint, edgeWarp;
++uniform float cliffTaper, cliffLedge, sourceTile;
++uniform uint shoreSeed;
++${coastNoise}
++${cliffSurface}
++${SHADOW_CASTERS}`;
+ const surfClear = new Float32Array(4), farDepth = new Float32Array([1]);
+ const wakeFieldReach = 22;
+ const wakeWaterline = heightTrace+beachBoundary+`
+@@ -131,6 +140,7 @@ ${reliefSurface}
+ ${coastNoise}
+ ${beachBoundary}
+ ${cliffSurface}
++${SHADOW_RECEIVER}
+ ${seabed ? seabedSurface : ''}
+ ${optics ? WATER_PLANE_GLSL : ''}
+ ${optics ? SURF_GLSL : ''}
+@@ -171,11 +181,12 @@ vec3 pixelTone(vec3 tone, vec2 point) {
+   return tone+ditherStrength*delta;
+ }
+ 
++float receiverSun = 1.0;
+ vec3 sunlit(vec3 tone, vec3 normal) {
+   if (!useSun) return tone;
+   vec3 srgb = tone/255.0;
+   vec3 linear = mix(pow((srgb+0.055)/1.055,vec3(2.4)),srgb/12.92,lessThanEqual(srgb,vec3(0.04045)));
+-  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection)) + sunSky*(0.8+0.2*max(0.0,normal.z));
++  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection))*receiverSun + sunSky*(0.8+0.2*max(0.0,normal.z));
+   linear = clamp(linear*light,0.0,1.0);
+   return 255.0*mix(1.055*pow(linear,vec3(1.0/2.4))-0.055,12.92*linear,lessThanEqual(linear,vec3(0.0031308)));
+ }
+@@ -300,6 +311,7 @@ void main() {
+   }
+   if (inside > 0.5) {
+     landHit = z;
++    receiverSun = terrainSunAt(vec3(start*grid+minPoint,z));
+     #if SEA_FOG == 2
+     fogStopZ = plan && hasElevation ? elevationAt(start) : z;
+     #endif
+@@ -346,6 +358,7 @@ void main() {
+           hitPoint = point;
+           vec3 normal = profiled >= 0.0 ? face : vec3(coastNormal(point-0.5),0.0);
+           vec2 wall = point*grid+minPoint;
++          receiverSun = terrainSunAt(vec3(wall,landHit));
+           if (rockMaterialEnabled) {
+             vec2 rim = profiled >= 0.0 ? point-normal.xy*(cliffDistance(point)/grid) : point;
+             float rimHeight = max(elevationAt(rim),landHit);
+@@ -474,7 +487,7 @@ void main() {
+         }
+       }
+     }
+-    vec3 wet = waterSurfaceTone(tone,wavePoint,waveNormal,sunDirection,view,edge,direct,waterBandTint(bandDistance,patches));
++    vec3 wet = waterSurfaceTone(tone,wavePoint,waveNormal,sunDirection,view,edge,direct,waterBandTint(bandDistance,patches),terrainSunAt(wavePoint));
+     if (waterOptics.x > 0.0) {
+       vec2 point = wavePoint.xy-minPoint;
+       float distance = texture(cliffField,point/vec2(textureSize(cliffField,0))).r*9.0;
+@@ -591,6 +604,10 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+   const framebuffer = gl.createFramebuffer();
+   const min = -32;
+   const scale = COAST_BUFFER_SCALE;
++  let casterProgram: WebGLProgram | undefined, horizonProgram: WebGLProgram | undefined;
++  let casterTexture: WebGLTexture | null = null, horizonTexture: WebGLTexture | null = null;
++  let casterKey = '', horizonKey = '', shadowBakes = 0;
++  let shadowWidth = 0, shadowHeight = 0;
+   let worldWidth = 0, worldHeight = 0, tile = 4;
+   let last: CoastSettings | undefined;
+   let lastStrait: Strait | undefined;
+@@ -716,6 +733,62 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     if (ctx.checkFramebufferStatus(ctx.FRAMEBUFFER) !== ctx.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate a terrain edge field.');
+     ctx.viewport(0, 0, w, h);
+   }
++  function bakeTerrainShadow(w: number, h: number, relief: WebGLTexture, settings: CoastSettings,
++    tapered: boolean, beachWidth: number, sun: SunSettings) {
++    const ctx = gl!;
++    const taper = tapered ? settings.taper : 0, ledge = tapered ? settings.ledge : 0;
++    const geometry = `${terrainBakes}/${settings.relief}/${taper}/${ledge}/${beachWidth}`;
++    const key = `${geometry}/${sun.azimuth % 360}/${sun.elevation}`;
++    if (key === horizonKey) return;
++    casterTexture ??= ctx.createTexture();
++    horizonTexture ??= ctx.createTexture();
++    if (!casterTexture || !horizonTexture) throw new Error('Could not allocate the terrain shadow field.');
++    const allocate = w !== shadowWidth || h !== shadowHeight;
++    ctx.bindFramebuffer(ctx.FRAMEBUFFER, framebuffer);
++    try {
++      if (geometry !== casterKey) {
++        const pass = casterProgram ??= program(casterFragment);
++        ctx.activeTexture(ctx.TEXTURE0);
++        configureTexture(casterTexture, ctx.NEAREST);
++        target(casterTexture,w,h,'RG',allocate);
++        ctx.useProgram(pass);
++        const uniform = (name: string) => ctx.getUniformLocation(pass,name);
++        ctx.uniform2f(uniform('minPoint'),min,min);
++        ctx.uniform1f(uniform('grid'),settings.grid);
++        ctx.uniform1f(uniform('reliefHeight'),settings.relief);
++        ctx.uniform1f(uniform('beachWidth'),beachWidth);
++        ctx.uniform1f(uniform('cliffTaper'),taper);
++        ctx.uniform1f(uniform('cliffLedge'),ledge);
++        ctx.uniform1f(uniform('sourceTile'),tile);
++        ctx.uniform2f(uniform('edgeWarp'),settings.variation,settings.size);
++        ctx.uniform1ui(uniform('shoreSeed'),settings.seed);
++        bindInput(pass,0,'land',outline);
++        bindInput(pass,1,'reliefMap',relief);
++        bindInput(pass,2,'cliffField',cliffDistance ?? shore);
++        bindInput(pass,3,'cliffShore',shore);
++        ctx.drawArrays(ctx.TRIANGLES,0,3);
++      }
++      const pass = horizonProgram ??= program(SHADOW_HORIZON);
++      const { axis } = sunLighting(sun);
++      ctx.activeTexture(ctx.TEXTURE0);
++      configureTexture(horizonTexture,ctx.LINEAR);
++      target(horizonTexture,w+2*MAX_SHADOW_REACH,h+2*MAX_SHADOW_REACH,'RG',allocate);
++      ctx.useProgram(pass);
++      bindInput(pass,0,'casters',casterTexture);
++      ctx.uniform2f(ctx.getUniformLocation(pass,'axis'),axis.ca,axis.sa);
++      ctx.uniform2f(ctx.getUniformLocation(pass,'fieldPad'),MAX_SHADOW_REACH,MAX_SHADOW_REACH);
++      ctx.uniform1f(ctx.getUniformLocation(pass,'rise'),axis.se/axis.ce);
++      ctx.uniform1f(ctx.getUniformLocation(pass,'highest'),settings.relief);
++      ctx.drawArrays(ctx.TRIANGLES,0,3);
++    } finally {
++      ctx.bindFramebuffer(ctx.FRAMEBUFFER,null);
++      ctx.activeTexture(ctx.TEXTURE0);
++    }
++    casterKey = geometry;
++    horizonKey = key;
++    shadowWidth = w; shadowHeight = h;
++    canvas.dataset.shadowBakes = String(++shadowBakes);
++  }
+   function bakeMirror(w: number, h: number, yaw: number, waterZ: number, relief: WebGLTexture,
+     settings: CoastSettings, beachWidth: number) {
+     const ctx = gl!;
+@@ -915,7 +988,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     },
+     render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
+       strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
+-      beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame) {
++      beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame,
++      castShadows = false) {
+       if (gl.isContextLost()) return;
+       const fogView = fog?.view;
+       let terrainBaked = false;
+@@ -1131,6 +1205,9 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       if (canvas.width !== widthInPixels) canvas.width = widthInPixels;
+       if (canvas.height !== heightInPixels) canvas.height = heightInPixels;
+       const relief = meshActive ? meshMap! : heightMap && reliefKey ? heightMap : shore;
++      const shadowStrength = castShadows && !plan && sun && sun.intensity > 0 ? sun.shadowStrength : 0;
++      if (shadowStrength && sun) bakeTerrainShadow(shelfWidth,shelfHeight,relief,settings,
++        cliffActive,beachActive ? settings.beachWidth : 0,sun);
+       const wetView = !plan && water?.plane && water.opacity > 0 ? water : undefined;
+       const reflect = wetView?.islandReflection ?? 0;
+       const wakeStrength = wetView && waves && interpolate ? waves.wake / 100 : 0;
+@@ -1149,6 +1226,9 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       const draw = fogProgram ?? (shelfActive ? (shelfViewProgram ??= program(surface(true)))
+         : water ? (waterViewProgram ??= program(surface(false, true))) : landProgram);
+       gl.useProgram(draw);
++      bindInput(draw,13,'terrainShadow',horizonTexture ?? shore);
++      gl.uniform2f(gl.getUniformLocation(draw,'shadowPad'),MAX_SHADOW_REACH,MAX_SHADOW_REACH);
++      gl.uniform1f(gl.getUniformLocation(draw,'terrainShadowStrength'),shadowStrength);
+       gl.viewport(0, 0, canvas.width, canvas.height);
+       if (fog && fogGroup) {
+         const { x, y, height, stride } = fog.view;
+@@ -1250,12 +1330,17 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       }
+       canvas.dataset.projection = plan ? 'plan' : 'oblique';
+       canvas.dataset.cliffMode = rock?.mode ?? 'off';
++      canvas.dataset.terrainShadows = shadowStrength ? 'hard' : 'off';
+       canvas.dataset.seaFogPass = String(fog?.pass ?? 0);
+       canvas.dataset.gridUnit = String(grid);
+       canvas.dataset.reliefTriangles = meshActive ? String(meshTriangles) : '0';
+     },
+     destroy() {
+       lost.abort();
++      if (casterProgram) gl.deleteProgram(casterProgram);
++      if (horizonProgram) gl.deleteProgram(horizonProgram);
++      gl.deleteTexture(casterTexture);
++      gl.deleteTexture(horizonTexture);
+       gl.deleteProgram(build);
+       gl.deleteProgram(landProgram);
+       gl.deleteTexture(source);
+diff --git a/src/texture-study/lowlands/shore-wave.ts b/src/texture-study/lowlands/shore-wave.ts
+index 31bd817..5787d43 100644
+--- a/src/texture-study/lowlands/shore-wave.ts
++++ b/src/texture-study/lowlands/shore-wave.ts
+@@ -155,7 +155,7 @@ float surfFoam(vec2 at, float thickness, float breakup) {
+ vec3 litSurfFoam(vec3 at) {
+   vec3 foam = vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')})/255.0;
+   float direct = cloudShadows ? cloudTransmission(at,sunDirection,cloudSeconds,cloudSeed) : 1.0;
+-  vec3 light = useSun ? sunDirect*sunDirection.z*direct+sunSky : vec3(mix(0.65,1.0,direct));
++  vec3 light = useSun ? sunDirect*sunDirection.z*direct*terrainSunAt(at)+sunSky : vec3(mix(0.65,1.0,direct));
+   return 255.0*cloudEncode(clamp(cloudDecode(foam)*light,0.0,1.0));
+ }
+ `;
+diff --git a/src/texture-study/lowlands/terrain-shadow.ts b/src/texture-study/lowlands/terrain-shadow.ts
+new file mode 100644
+index 0000000..7d4faf1
+--- /dev/null
++++ b/src/texture-study/lowlands/terrain-shadow.ts
+@@ -0,0 +1,87 @@
++import { MAX_RELIEF_HEIGHT } from './coast-settings';
++
++const floor = -4;
++const heightRange = MAX_RELIEF_HEIGHT - floor;
++const step = 0.75;
++export const MAX_SHADOW_REACH = Math.ceil(heightRange / Math.tan(Math.PI / 18));
++const encoding = `
++vec2 packShadowHeight(float z) {
++  float code = floor(clamp((z + ${-floor}.0) / ${heightRange}.0,0.0,1.0)*65535.0+0.5);
++  float hi = floor(code/256.0);
++  return vec2(hi,code-hi*256.0)/255.0;
++}
++float unpackShadowHeight(vec2 encoded) {
++  return dot(encoded,vec2(65280.0,255.0))*${heightRange}.0/65535.0-${-floor}.0;
++}`;
++
++// Appended to the same coast, relief and cliff functions used by the visible pass.
++export const SHADOW_CASTERS = `
++${encoding}
++out vec4 color;
++void main() {
++  vec2 p = gl_FragCoord.xy/grid;
++  vec2 cell = p-0.5;
++  vec4 contour = coastCorners(ivec2(floor(cell)));
++  float top = -4.0;
++  if (coastValue(contour,fract(cell),flipDiagonal(contour)) > 0.0) {
++    top = elevationAt(p);
++  } else if (cliffTaper+cliffLedge > 0.0) {
++    float distance = cliffDistance(p);
++    if (distance < cliffTaper+cliffLedge) {
++      vec2 dx = vec2(1.0/grid,0.0);
++      vec2 gradient = vec2(cliffDistance(p+dx)-cliffDistance(p-dx),
++                           cliffDistance(p+dx.yx)-cliffDistance(p-dx.yx));
++      float grade = length(gradient);
++      if (grade > 0.05) {
++        vec2 outward = gradient/grade;
++        vec2 rim = p-outward*distance/grid;
++        vec2 profile = cliffProfile(p,rim,distance,outward,grade);
++        if (distance > 0.02 && distance < profileOffset(profile,1.0)) {
++          float lo = 0.0, hi = 1.0;
++          for (int i=0;i<8;i++) {
++            float t = (lo+hi)*0.5;
++            if (profileOffset(profile,t) < distance) lo = t; else hi = t;
++          }
++          top = mix(elevationAt(rim),-4.0,hi);
++        }
++      }
++    }
++  }
++  color = vec4(packShadowHeight(top),0.0,1.0);
++}`;
++
++export const SHADOW_HORIZON = `#version 300 es
++precision highp float;
++uniform sampler2D casters;
++uniform vec2 axis, fieldPad;
++uniform float rise, highest;
++out vec4 color;
++${encoding}
++void main() {
++  vec2 point = gl_FragCoord.xy-fieldPad;
++  ivec2 size = textureSize(casters,0);
++  float height = -4.0;
++  for (int i=1;i<=${Math.ceil(MAX_SHADOW_REACH / step)};i++) {
++    float travel = float(i)*${step};
++    float drop = travel*rise;
++    if (highest-drop <= height) break;
++    ivec2 sampleAt = ivec2(floor(point+axis*travel));
++    if (any(lessThan(sampleAt,ivec2(0))) || any(greaterThanEqual(sampleAt,size))) continue;
++    height = max(height,unpackShadowHeight(texelFetch(casters,sampleAt,0).rg)-drop);
++  }
++  color = vec4(packShadowHeight(height),0.0,1.0);
++}`;
++
++export const SHADOW_RECEIVER = `
++${encoding}
++uniform sampler2D terrainShadow;
++uniform vec2 shadowPad;
++uniform float terrainShadowStrength;
++float terrainSunAt(vec3 point) {
++  if (terrainShadowStrength <= 0.0) return 1.0;
++  vec2 uv = (point.xy-minPoint+shadowPad)/vec2(textureSize(terrainShadow,0));
++  if (any(lessThan(uv,vec2(0.0))) || any(greaterThanEqual(uv,vec2(1.0)))) return 1.0;
++  float blocker = unpackShadowHeight(texture(terrainShadow,uv).rg);
++  // The field interpolates blocker height, not visibility: the comparison stays hard.
++  return point.z+0.17 < blocker ? 1.0-terrainShadowStrength : 1.0;
++}`;
+diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts
+index 5613cac..d5beef9 100644
+--- a/src/texture-study/terrain-surface.ts
++++ b/src/texture-study/terrain-surface.ts
+@@ -29,9 +29,10 @@ export function createFlatLowlandsTerrain(canvas: HTMLCanvasElement, onLost: ()
+       plan: boolean, settings: Parameters<typeof gpu.render>[3], sun: Parameters<typeof gpu.render>[5],
+       showSeabed: boolean, strait: Parameters<typeof gpu.render>[7],
+       beaches: boolean, water: Parameters<typeof gpu.render>[12], fog?: SeaFogFrame, waves?: Parameters<typeof gpu.render>[14],
++      castShadows = false,
+     ) {
+       gpu.render(frame, camera, plan, settings, ground, sun, showSeabed, strait,
+-        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves);
++        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows);
+     },
+   };
+ }
+diff --git a/src/water-plane/surface.ts b/src/water-plane/surface.ts
+index 007d52e..79b3183 100644
+--- a/src/water-plane/surface.ts
++++ b/src/water-plane/surface.ts
+@@ -86,9 +86,11 @@ vec3 waterCloudShade(vec3 tone, vec3 point, vec3 sun, float weight) {
+ }
+ 
+ vec3 waterSurfaceTone(vec3 bottom, vec3 point, vec3 normal, vec3 sun, vec3 view,
+-    float edge, float direct, vec3 bodyTint) {
++    float edge, float direct, vec3 bodyTint, float terrainSun) {
+-  vec3 tone = mix(bottom,bodyTint,waterOpacity);
+-  tone += 26.0*dot(normal-vec3(0.0,0.0,1.0),sun)*direct*waterOpacity;
++  // Only the tint's authored sun contribution and the surface glint lose direct light.
++  vec3 litTint = bodyTint*(1.0-0.45*direct*(1.0-terrainSun));
++  vec3 tone = mix(bottom,litTint,waterOpacity);
++  tone += 26.0*dot(normal-vec3(0.0,0.0,1.0),sun)*direct*terrainSun*waterOpacity;
+   if (cloudShadows) tone = waterCloudShade(tone,point,sun,edge*waterOpacity);
+   if (cloudReflections) {
+     tone = mix(tone,255.0*reflectClouds(tone/255.0,point,normal,view,cloudSeconds,cloudSeed,cloudSkyFill),
+diff --git a/src/world-family/sun-controls.ts b/src/world-family/sun-controls.ts
+index 6b270eb..97bba0c 100644
+--- a/src/world-family/sun-controls.ts
++++ b/src/world-family/sun-controls.ts
+@@ -16,7 +16,7 @@ const shadowFields = [
+ export function createSunControls(
+   initial: SunSettings, change: (next: SunSettings) => void, signal: AbortSignal,
+   options: {
+-    shadows?: boolean; help?: string;
++    shadows?: boolean; castStrength?: boolean; help?: string;
+     uiKit?: {
+       slider(label: string, min: number, max: number, step: number, change: (value: number) => void): HTMLLabelElement;
+       button(label: string, change: () => void): HTMLButtonElement;
+@@ -28,7 +28,9 @@ export function createSunControls(
+   const stack = el('div', 'p-world-stack');
+   const inputs = new Map<keyof SunSettings, HTMLInputElement | HTMLSelectElement>();
+   const readouts = new Map<keyof SunSettings, HTMLOutputElement>();
+-  for (const [key, label, min, max, step] of options.shadows ? [...lightFields, ...shadowFields] : lightFields) {
++  const fields = options.shadows ? [...lightFields, ...shadowFields]
++    : options.castStrength ? [...lightFields, shadowFields[0]] : lightFields;
++  for (const [key, label, min, max, step] of fields) {
+     if (options.uiKit) {
+       const row = options.uiKit.slider(label, min, max, step, value => change({ ...settings, [key]: value }));
+       inputs.set(key, row.querySelector('input')!);
+@@ -76,13 +78,15 @@ export function createSunControls(
+   stack.append(reset);
+   if (options.help) stack.append(el('p', 'landform-help', options.help));
+   element.append(stack);
+-  function update(next: SunSettings, disabled = false) {
++  function update(next: SunSettings, disabled = false, castDisabled = false) {
+     settings = next;
+     for (const [key, input] of inputs) {
+       input.value = String(settings[key]);
+-      input.disabled = disabled || (key === 'softness' && settings.shadowMode === 'hard');
++      input.disabled = disabled || (key === 'shadowStrength' && castDisabled) || (key === 'softness' && settings.shadowMode === 'hard');
+       const readout = readouts.get(key);
+-      if (readout) readout.value = `${settings[key]}${key === 'azimuth' || key === 'elevation' || (key === 'softness' && settings.shadowMode === 'contact') ? '°' : ''}`;
++      if (readout) readout.value = key === 'shadowStrength' && options.castStrength ? `${Math.round(settings[key] * 100)}%`
++        : `${settings[key]}${key === 'azimuth' || key === 'elevation' || (key === 'softness' && settings.shadowMode === 'contact') ? '°' : ''}`;
++      if (key === 'shadowStrength' && options.castStrength && readout) input.setAttribute('aria-valuetext', readout.value);
+     }
+     reset.disabled = disabled;
+   }

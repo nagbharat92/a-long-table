@@ -71,7 +71,7 @@ test('ocean and island water share one clock, freeze together and release on nav
   await page.getByRole('button', { name: 'Animate water', exact: true }).click();
   await expect.poll(() => ocean.evaluate((node: HTMLCanvasElement) => node.toDataURL())).not.toBe(oceanPixels);
   const detached = await ocean.elementHandle();
-  await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Home', exact: true }).click();
+  await page.evaluate(() => { location.hash = '/'; });
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
   const stopped = await detached!.evaluate(node => node.dataset.waterTime);
   await page.waitForTimeout(300);

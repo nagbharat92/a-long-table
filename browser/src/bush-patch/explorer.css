@@ -1,10 +1,18 @@
+.bush-patch-study > .view-hud-host {
+  --bush-patch-hud-space: 72px;
+  background: var(--game-stage);
+}
 .bush-patch-stage {
-  display: grid; place-items: center; width: 100%; height: 100%; min-width: 0;
-  overflow: auto; padding: 24px; background: var(--game-stage); color: var(--game-deep);
+  display: grid; place-items: safe center; width: 100%; height: calc(100% - var(--bush-patch-hud-space)); min-width: 0;
+  overflow: auto; padding: 24px;
+  background: var(--game-stage); color: var(--game-deep);
 }
 .bush-patch-stage figure { display: grid; justify-items: center; gap: 16px; margin: 0; max-width: 100%; min-width: 0; }
 .bush-patch-stage canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .bush-patch-stage figcaption { text-align: center; font-size: 12px; max-width: 100%; }
+.view-hud.bush-patch-zoom { width: min(200px, 100%); }
+.bush-patch-zoom .p-slider { width: 100%; padding: 2px 6px; pointer-events: auto; }
+.bush-patch-zoom input { margin: 0; }
 .bush-patch-study .p-section { display: grid; gap: 14px; }
 .bush-patch-seed, .bush-patch-select { display: grid; gap: 8px; }
 .bush-patch-seed input, .bush-patch-select select {
@@ -17,4 +25,7 @@
 .bush-patch-depth span { flex: 1; padding: 8px 4px; text-align: center; color: #10272d; background: #778950; }
 .bush-patch-depth span:first-child { background: #4a6745; color: #edf0d7; }
 .bush-patch-depth span:nth-child(2) { background: #587449; color: #f2f1d9; }
-@media (max-width: 700px) { .bush-patch-stage { padding: 12px; } }
+@media (max-width: 700px) {
+  .bush-patch-stage { padding: 8px 12px; }
+  .bush-patch-stage figure { gap: 8px; }
+}

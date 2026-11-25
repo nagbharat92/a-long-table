@@ -26,16 +26,29 @@ async function route(): Promise<void> {
   controller = undefined;
   delete window.__pilot;
   lifetime = new AbortController();
-  const [path, query = ''] = location.hash.slice(1).split('?');
-  const parameters = new URLSearchParams(query);
+  let [path, query = ''] = location.hash.slice(1).split('?');
+  let parameters = new URLSearchParams(query);
   let id: PilotRoute;
   try {
+    if (path === '/demo') {
+      const { legacyDemoHref } = await import('./pilot/demo-catalog');
+      if (current !== revision) return;
+      const target = legacyDemoHref(parameters.get('id'), import.meta.env.BASE_URL);
+      if (!target) throw new Error('That demo is not available here. Return Home and choose a demo.');
+      if (!target.startsWith('#')) {
+        location.replace(target);
+        return;
+      }
+      history.replaceState(history.state, '', target);
+      [path, query = ''] = target.slice(1).split('?');
+      parameters = new URLSearchParams(query);
+    }
     id = resolveRoute(path, parameters);
   } catch (cause) {
     const shell = createShell('unknown', lifetime.signal);
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -58,7 +71,7 @@ async function route(): Promise<void> {
     observer.observe(document.body, { childList: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
+  document.title = routeTitle(id);
   const loading = document.createElement('p');
   loading.className = 'p-loading';
   loading.setAttribute('role', 'status');
@@ -66,10 +79,14 @@ async function route(): Promise<void> {
   shell.stage.append(loading);
   try {
     let mounted: PilotController;
-    if (id === 'home' || id === 'ui') {
-      const { mountHome, mountUiLibrary } = await import('./pilot/home');
+    if (id === 'home') {
+      const { mountHomeGallery } = await import('./pilot/home-gallery');
       if (current !== revision) return;
-      mounted = id === 'home' ? await mountHome(shell, parameters) : await mountUiLibrary(shell, parameters);
+      mounted = mountHomeGallery(shell, parameters);
+    } else if (id === 'ui') {
+      const { mountUiLibrary } = await import('./pilot/home');
+      if (current !== revision) return;
+      mounted = await mountUiLibrary(shell, parameters);
     } else if (id === 'character') {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;

@@ -18,9 +18,8 @@ for (const [id, title] of [
     await expect(page.locator('.p-stage canvas:visible').first()).toBeVisible();
     await expect(page.locator('.p-panel')).toHaveCount(1);
     await expect(page.locator('dialog')).toHaveCount(0);
-    const project = page.getByRole('navigation', { name: 'Project', exact: true });
-    await expect(project.getByRole('link')).toHaveCount(1);
-    await project.getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Project', exact: true })).toHaveCount(0);
+    await page.goBack();
     await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
     await expect(page.locator('main.pilot')).toHaveCount(1);

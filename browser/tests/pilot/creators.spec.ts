@@ -185,7 +185,7 @@ test('Home navigation disposes the previous scene and exposes only one active ex
     ['character', 'Character Explorer'], ['foliage', 'Foliage Explorer'],
     ['play', 'Play'], ['foliage', 'Foliage Explorer'], ['character', 'Character Explorer'],
   ]) {
-    await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Home', exact: true }).click();
+    await page.evaluate(() => { location.hash = '/'; });
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
     const directory = id === 'play' ? page : page.getByRole('navigation', { name: 'Explorers', exact: true });
     await directory.getByRole('link', { name: id === 'play' ? label : new RegExp(label), exact: id === 'play' }).click();

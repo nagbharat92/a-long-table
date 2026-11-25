@@ -78,10 +78,5 @@ test('ground mask is reversible, persists and works in GPU and elevation-plan vi
   await page.getByRole('button', { name: 'Elevated oblique', exact: true }).click();
   await expect(canvas).toHaveAttribute('data-presentation', 'webgl');
   await expect(canvas).toHaveAttribute('data-triangles', triangles!);
-  await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-  await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-  await expect(toggle).toBeChecked();
-  await expect(canvas).toHaveAttribute('data-ground-mask', 'true');
   expect(errors).toEqual([]);
 });

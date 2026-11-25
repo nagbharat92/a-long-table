@@ -53,7 +53,7 @@ test('water pauses exactly and releases its animation when leaving the island', 
   await page.getByRole('button', { name: 'Animate water', exact: true }).click();
   await expect.poll(pixels).not.toBe(pausedPixels);
   const detached = await canvas.elementHandle();
-  await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Home', exact: true }).click();
+  await page.evaluate(() => { location.hash = '/'; });
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
   const stoppedTime = await detached!.evaluate(node => node.dataset.waterTime);

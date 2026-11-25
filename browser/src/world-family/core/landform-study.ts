@@ -56,9 +56,7 @@ export const LANDFORM_FIXTURE: readonly LandMass[] = [
   },
 ];
 
-export const ASCENT_RESERVATION = boundary([[26, 42], [36, 23], [38, -5], [22, -23], [2, -28]]);
 export const RABBIT_WORLD_HEIGHT = 12;
-export const RABBIT_WORLD_FOOTPRINT = 4.7;
 export const SCALE_PLACEMENTS: readonly LandVertex[] = [
   { x: -42, y: 33, z: 0 },
   { x: 28, y: 13, z: 20 },
@@ -81,13 +79,6 @@ export function containsLandPoint(points: readonly LandPoint[], point: LandPoint
       && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
-}
-
-export function landHeightAt(point: LandPoint, masses: readonly LandMass[] = LANDFORM_FIXTURE): number | undefined {
-  for (let i = masses.length - 1; i >= 0; i--) {
-    if (containsLandPoint(masses[i].boundary, point)) return masses[i].height;
-  }
-  return undefined;
 }
 
 function triangulate(points: readonly LandPoint[]): [LandPoint, LandPoint, LandPoint][] {

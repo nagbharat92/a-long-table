@@ -1,23 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { generateLandform, MAX_LANDFORM_SEED } from './core/landform-generation';
 import { generateIslandWorld, generateWorld, makeNavigationFixture, cellCenter, terrainAt } from './core/world';
 import { Navigation, SHALLOW_SPEED } from './core/navigation';
 import { GameSimulation } from './core/game';
-import { LANDFORM_FIXTURE } from './core/landform-study';
 
 describe('isolated world-family source snapshot', () => {
-  it('keeps reference geometry unchanged while generating deterministic new landforms', () => {
-    const reference = JSON.stringify(LANDFORM_FIXTURE);
-    for (const refined of [false, true]) {
-      const sample = generateLandform(42, refined);
-      expect(generateLandform(42, refined)).toEqual(sample);
-      expect(generateLandform(43, refined).masses).not.toEqual(sample.masses);
-      expect(sample.placements).toHaveLength(3);
-    }
-    expect(JSON.stringify(LANDFORM_FIXTURE)).toBe(reference);
-    expect(generateLandform(MAX_LANDFORM_SEED).seed).toBe(MAX_LANDFORM_SEED);
-  });
-
   it('keeps original V1 and navigation island generators deterministic', () => {
     for (const generate of [generateIslandWorld, generateWorld]) {
       const world = generate(42);

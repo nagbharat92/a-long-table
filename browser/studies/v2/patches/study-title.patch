@@ -1,0 +1,10 @@
+diff --git a/src/pilot/title.ts b/src/pilot/title.ts
+new file mode 100644
+index 0000000..f40a0fd
+--- /dev/null
++++ b/src/pilot/title.ts
+@@ -0,0 +1,4 @@
++export function studyTitle(route: string, fallback?: string): string {
++  return (route === 'home' ? 'a long table' : route === 'ui' ? 'UI Explorer' : route === 'bush-patch' ? 'Bush patch study' : fallback)
++    ?? route.replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
++}

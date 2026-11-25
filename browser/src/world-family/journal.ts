@@ -47,7 +47,7 @@ export function islandJournal(): HTMLDetailsElement {
   table.append(head, body);
   journal.append(table,
     el('p', '', 'Posting outline: show V1, explain the shape problem, then compare each reviewed V2 milestone. Capture the version, seed and view with each image. Planned work is not a finished result.'),
-    el('p', 'p-muted', 'V2 has two non-playable views: landform studies use a separate landform seed; Whole island uses the V1 island seed and generation rules. Switching versions starts a fresh session; links preserve supported review settings.'),
+    el('p', 'p-muted', 'V2 is a non-playable whole-island preview using the V1 island seed and generation rules. Switching versions starts a fresh session; links preserve supported review settings.'),
   );
   history.append(journal);
   return history;

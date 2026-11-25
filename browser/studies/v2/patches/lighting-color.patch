@@ -1,0 +1,206 @@
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 5141f45..5601739 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -19,6 +19,7 @@ import { createCoastGpu } from './coast-gpu';
+ import { allCoastFields, beachFields, cliffFields, coastFields, coastUnits, erosionFields, readCoastSettings, reliefFields, seabedFields } from './coast-settings';
+ import { baseFeedback, baseSeedForm, baseViewBar, baseViewControls, prepareBaseUi } from './base-ui';
+ import { accordion as kitAccordion, button as kitButton, checkbox, selectField, slider as kitSlider } from './ui-kit/ui-kit.js';
++import { DEFAULT_SKY_COOLNESS, LIGHT_COLORS, readSkyCoolness, skyTint } from './lighting-color';
+ import { persistWaterPlane, waterBackdrop, waterPlaneFromParameters, type WaterPlaneSettings } from '../water-plane/surface';
+ import { createWaterPlaneControls } from '../water-plane/controls';
+ import { createWaterMotion } from '../water-plane/motion';
+@@ -61,7 +62,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+   for (const key of ['seed', 'view', 'studyView', 'studySeeds',
+-    ...(lighting ? ['coastSun', 'terrainShadows', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
++    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+     if (value !== null) parameters.set(key, value);
+@@ -146,6 +147,7 @@ async function mountView(
+     return sunSettingsFromParameters(next);
+   }
+   let sun = readSun(parameters);
++  let skyCoolness = lighting ? readSkyCoolness(parameters) : DEFAULT_SKY_COOLNESS;
+   let water = terrain ? waterPlaneFromParameters(parameters) : undefined;
+   let seaFog = terrain?.readSeaFog(parameters);
+   let waves = terrain?.readWaves(parameters);
+@@ -272,7 +274,7 @@ async function mountView(
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+       lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+         showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame, castShadows);
++        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -464,7 +466,10 @@ async function mountView(
+     const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { terrainShadows: lighting, uiKit: {
+       slider: (label, min, max, step, onInput) => kitSlider(label, { min, max, step, onInput, signal: shell.signal }).root,
+       button: (label, onClick) => {
+-        const action = kitButton(label, { onClick, signal: shell.signal });
++        const action = kitButton(label, { onClick: () => {
++          if (lighting) skyCoolness = DEFAULT_SKY_COOLNESS;
++          onClick();
++        }, signal: shell.signal });
+         action.classList.add('alt-base-reset-sun');
+         return action;
+       },
+@@ -475,11 +480,39 @@ async function mountView(
+       castShadows = value !== 'off';
+       changeSun(value === 'hard' || value === 'contact' ? { ...sun, shadowMode: value } : sun);
+     } }) : undefined;
++    const colorPreset = lighting ? selectField('Light color', [
++      ...LIGHT_COLORS.map(({ id, label }) => [id, label] as const), ['custom', 'Custom'],
++    ], { signal: shell.signal, onChange(value) {
++      const preset = LIGHT_COLORS.find(({ id }) => id === value);
++      if (preset) {
++        skyCoolness = preset.skyCoolness;
++        changeSun({ ...sun, warmth: preset.warmth });
++      } else updateLightControls();
++    } }) : undefined;
++    const skyControl = lighting ? kitSlider('Sky coolness', {
++      min: 0, max: 1, step: 0.05, value: skyCoolness, signal: shell.signal,
++      format: value => `${Math.round(value * 100)}%`,
++      onInput(value) {
++        skyCoolness = value;
++        changeSun(sun);
++      },
++    }) : undefined;
++    if (colorPreset) colorPreset.input.querySelector('option[value="custom"]')!.disabled = true;
++    if (skyControl) sunControls.content.querySelector('input[aria-label="Sun warmth"]')?.closest('label')?.after(skyControl.root);
+     function updateLightControls() {
+       if (shadowMode) {
+         shadowMode.input.value = castShadows ? sun.shadowMode : 'off';
+         shadowMode.input.disabled = !sunEnabled || sun.intensity === 0;
+       }
++      if (colorPreset) {
++        colorPreset.input.value = LIGHT_COLORS.find(preset =>
++          preset.warmth === sun.warmth && preset.skyCoolness === skyCoolness)?.id ?? 'custom';
++        colorPreset.input.disabled = !sunEnabled || (sun.skyFill === 0 && sun.intensity === 0);
++      }
++      if (skyControl) {
++        skyControl.setValue(skyCoolness);
++        skyControl.input.disabled = !sunEnabled || sun.skyFill === 0;
++      }
+       sunControls.update(sun, !sunEnabled, !castShadows || sun.intensity === 0);
+     }
+     function changeSun(next: SunSettings) {
+@@ -488,7 +521,10 @@ async function mountView(
+         updateLightControls();
+         drawProposal();
+         const url = new URLSearchParams(location.hash.split('?')[1]);
+-        if (lighting) url.set('terrainShadows', castShadows ? '1' : '0');
++        if (lighting) {
++          url.set('terrainShadows', castShadows ? '1' : '0');
++          url.set('skyCoolness', String(skyCoolness));
++        }
+         sunParameters(sun).forEach((value, key) => {
+           if (!lighting || lightingParameters.includes(key)) url.set(key, value);
+         });
+@@ -529,6 +565,7 @@ async function mountView(
+       if (!styled) row.append(check, label);
+       viewTools.append(row);
+     }
++    if (colorPreset) viewTools.append(colorPreset.root);
+     if (shadowMode) viewTools.append(shadowMode.root);
+     updateLightControls();
+     shell.sessionControls.append(viewTools);
+@@ -683,6 +720,7 @@ async function mountView(
+       const fogWasOn = Boolean(fogPass());
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+       sun = readSun(next);
++      if (lighting) skyCoolness = readSkyCoolness(next);
+       sunEnabled = readToggle(next, 'coastSun');
+       castShadows = lighting && readCastShadows(next);
+       showSeabed = readToggle(next, 'coastSeabed');
+@@ -720,7 +758,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows,
++      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness,
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/shape-study/lighting-color.ts b/src/shape-study/lighting-color.ts
+new file mode 100644
+index 0000000..b1ae96c
+--- /dev/null
++++ b/src/shape-study/lighting-color.ts
+@@ -0,0 +1,27 @@
++import { SUN_SKY_COLOR } from '../world-family/render/island-sun';
++
++export const DEFAULT_SKY_COOLNESS = 0.25;
++export const LIGHT_COLORS = [
++  { id: 'daylight', label: 'Neutral daylight', warmth: 0, skyCoolness: 0 },
++  { id: 'afternoon', label: 'Late afternoon', warmth: 1, skyCoolness: 0.75 },
++] as const;
++
++export function readSkyCoolness(params: URLSearchParams): number {
++  const raw = params.get('skyCoolness');
++  if (raw === null) return DEFAULT_SKY_COOLNESS;
++  const value = Number(raw);
++  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !Number.isFinite(value) || value < 0 || value > 1) {
++    throw new Error('Sky coolness must be between 0 and 1.');
++  }
++  return value;
++}
++
++export function skyTint(coolness: number): readonly [number, number, number] {
++  if (coolness === DEFAULT_SKY_COOLNESS) return SUN_SKY_COLOR;
++  if (coolness < DEFAULT_SKY_COOLNESS) {
++    const t = coolness / DEFAULT_SKY_COOLNESS;
++    return [1 - 0.08*t, 1 - 0.02*t, 1 + 0.08*t];
++  }
++  const t = (coolness - DEFAULT_SKY_COOLNESS) / (1 - DEFAULT_SKY_COOLNESS);
++  return [0.92 - 0.22*t, 0.98 + 0.02*t, 1.08 + 0.35*t];
++}
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index 23ee153..eb4d646 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -1004,7 +1004,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
+       strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
+       beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame,
+-      castShadows = false) {
++      castShadows = false, skyColor?: readonly [number, number, number]) {
+       if (gl.isContextLost()) return;
+       const fogView = fog?.view;
+       let terrainBaked = false;
+@@ -1327,9 +1327,14 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       gl.uniform1i(gl.getUniformLocation(draw, 'useSun'), Number(Boolean(sun)));
+       const { intensity, skyFill } = sun ?? DEFAULT_SUN;
+       const { direction, directColor } = sunLighting(sun ?? DEFAULT_SUN);
++      const sky = skyColor ?? SUN_SKY_COLOR;
++      // Extend the warm end toward yellow in Lighting without changing legacy daylight.
++      const amber = skyColor && sun ? Math.max(0, (sun.warmth - DEFAULT_SUN.warmth) / (1 - DEFAULT_SUN.warmth)) : 0;
+       gl.uniform3f(gl.getUniformLocation(draw, 'sunDirection'), direction.x, direction.y, direction.z);
+-      gl.uniform3f(gl.getUniformLocation(draw, 'sunDirect'), directColor[0] * intensity, directColor[1] * intensity, directColor[2] * intensity);
+-      gl.uniform3f(gl.getUniformLocation(draw, 'sunSky'), SUN_SKY_COLOR[0] * skyFill, SUN_SKY_COLOR[1] * skyFill, SUN_SKY_COLOR[2] * skyFill);
++      gl.uniform3f(gl.getUniformLocation(draw, 'sunDirect'),
++        (directColor[0] + amber * 0.025) * intensity, (directColor[1] + amber * 0.01) * intensity,
++        (directColor[2] - amber * 0.23) * intensity);
++      gl.uniform3f(gl.getUniformLocation(draw, 'sunSky'), sky[0] * skyFill, sky[1] * skyFill, sky[2] * skyFill);
+       gl.drawArrays(gl.TRIANGLES, 0, 3);
+       if (waves?.guides && shoreGuides?.count && launch) {
+         if (guideCatch !== shoreGuides) {
+diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts
+index d5beef9..03f40d9 100644
+--- a/src/texture-study/terrain-surface.ts
++++ b/src/texture-study/terrain-surface.ts
+@@ -30,9 +30,10 @@ export function createFlatLowlandsTerrain(canvas: HTMLCanvasElement, onLost: ()
+       showSeabed: boolean, strait: Parameters<typeof gpu.render>[7],
+       beaches: boolean, water: Parameters<typeof gpu.render>[12], fog?: SeaFogFrame, waves?: Parameters<typeof gpu.render>[14],
+       castShadows = false,
++      skyColor?: Parameters<typeof gpu.render>[16],
+     ) {
+       gpu.render(frame, camera, plan, settings, ground, sun, showSeabed, strait,
+-        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows);
++        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows, skyColor);
+     },
+   };
+ }

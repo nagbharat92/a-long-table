@@ -41,10 +41,14 @@ test('pilot scopes classify private and shared source correctly', () => {
   expect(affectedRoutes(['src/character-family/core/character-species.ts'], scopes)).toEqual(['/character']);
   expect(affectedRoutes(['src/foliage-family/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
   expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation']);
-  expect(affectedRoutes(['src/pilot/home.ts'], scopes)).toEqual(['/', '/ui']);
+  expect(affectedRoutes(['src/pilot/retained-study.ts', 'src/pilot/viewport-camera.css'], scopes)).toEqual(['/island', '/navigation']);
+  expect(affectedRoutes(['src/pilot/home.ts'], scopes)).toEqual(['/ui']);
+  expect(affectedRoutes(['src/pilot/home-gallery.ts'], scopes)).toEqual(['/']);
   expect(affectedRoutes(['src/pilot/play.ts'], scopes)).toEqual(['/play']);
   expect(affectedRoutes(['src/pilot/pilot.css'], scopes)).toBeNull();
   expect(affectedRoutes(['src/pilot/ui.ts'], scopes)).toBeNull();
+  expect(affectedRoutes(['src/pilot/view-hud.ts', 'src/pilot/pixel-frame.svg'], scopes))
+    .toEqual(['/island', '/navigation', '/character', '/foliage', '/trees', '/foraging', '/bush-patch']);
 });
 
 test('bush-patch private updates leave held foliage sessions untouched', async ({ page, context }) => {

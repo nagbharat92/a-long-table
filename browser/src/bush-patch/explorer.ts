@@ -1,4 +1,5 @@
 import { action, choices, el, section, slider, type PilotController, type PilotShell } from '../pilot/ui';
+import { viewBar } from '../pilot/view-hud';
 import { foliageTabs } from '../foliage-family/foliage-tabs';
 import { DEFAULT_TREE_WIND, TREE_MOTION_MODES, TREE_WIND_PRESETS, validateTreeMotion, type TreeWind } from '../foliage-family/core/tree-motion';
 import { DEFAULT_SUN, sunParameters, sunSettingsFromParameters, type SunSettings } from '../world-family/render/island-sun';
@@ -42,7 +43,9 @@ export function mountBushPatch(shell: PilotShell, params: URLSearchParams): Pilo
   if (zoom < 0.75 || zoom > 4) throw new Error('Zoom must be between 0.75 and 4.');
   let destroyed = false, frame = 0, previous: number | undefined, lastPaint = -Infinity;
   let lastFrame: PatchFrame | undefined;
-  shell.root.classList.add('bush-patch-study', 'foliage-family');
+  shell.root.classList.add('bush-patch-study', 'foliage-family', 'has-study-side-panel');
+  shell.root.querySelector('.p-route-nav')?.remove();
+  shell.stage.classList.add('view-hud-host');
   shell.subject.replaceChildren(el('h1', '', 'Bush patch study'), el('p', 'p-muted', 'Foliage · procedural filler demo'));
   const stage = el('div', 'bush-patch-stage');
   const figure = el('figure');
@@ -136,7 +139,12 @@ export function mountBushPatch(shell: PilotShell, params: URLSearchParams): Pilo
   toggle('Reference trees at the same pixel scale', compareTrees, value => {
     draw = preparePatchRenderer(patch, ground, value); compareTrees = value;
   }, view);
-  view.append(slider('Zoom', 0.75, 4, 0.25, zoom, value => change(() => { zoom = value; }), signal));
+  const viewRow = el('div', 'view-hud-row');
+  const zoomBar = viewBar('Bush patch view');
+  zoomBar.classList.add('bush-patch-zoom');
+  zoomBar.append(slider('Zoom', 0.75, 4, 0.25, zoom, value => change(() => { zoom = value; }), signal));
+  viewRow.append(zoomBar);
+  shell.stage.append(viewRow);
   view.append(action('Export PNG', () => {
     canvas.toBlob(blob => {
       if (!blob || signal.aborted) return;
@@ -216,7 +224,9 @@ export function mountBushPatch(shell: PilotShell, params: URLSearchParams): Pilo
   }
   const destroy = (): void => {
     if (destroyed) return; destroyed = true; cancelAnimationFrame(frame);
-    shell.root.classList.remove('bush-patch-study', 'foliage-family');
+    shell.root.classList.remove('bush-patch-study', 'foliage-family', 'has-study-side-panel');
+    shell.stage.classList.remove('view-hud-host');
+    viewRow.remove();
   };
   signal.addEventListener('abort', destroy, { once: true });
   document.addEventListener('visibilitychange', () => { previous = undefined; }, { signal });

@@ -1,0 +1,67 @@
+.pilot.p-home {
+  display: block;
+  background: var(--game-deep);
+}
+.p-home > .p-panel { display: none; }
+.p-home > .p-stage {
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding: 24px;
+}
+.p-home-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 24px max(28px, calc((100% - 1280px) / 2));
+  border-bottom: 1px solid var(--game-edge);
+  background: var(--game-deep);
+}
+.p-home-header h1 { font-size: 26px; line-height: 1.2; margin-bottom: 4px; }
+.p-home-content { max-width: 1336px; margin: auto; padding: 40px 28px; }
+.p-home-directory { display: grid; gap: 48px; }
+.p-home-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+.p-home-group > h2 { font-size: 22px; margin-bottom: 6px; }
+.p-home-group-description { margin-bottom: 16px; }
+.p-home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.p-home-item { display: flex; flex-direction: column; min-width: 0; }
+.p-home-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--game-paper);
+  text-decoration: none;
+  border: 1px solid var(--game-edge);
+  border-radius: 6px;
+  background: var(--game-ink);
+}
+.p-home-card > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 5px 5px 0 0;
+  background: var(--game-stage);
+}
+.p-home-caption { padding: 18px; }
+.p-home-card h3 { font-size: 16px; margin-bottom: 8px; }
+.p-home-card:hover { border-color: var(--game-paper); }
+.p-home-card:hover h3 { color: var(--game-active); text-decoration: underline; text-underline-offset: 4px; }
+.p-home-card:active { background: var(--game-deep); border-color: var(--game-active); }
+.p-home-variations { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 8px 0; }
+.p-home-variations a { display: inline-flex; align-items: center; min-height: 32px; color: var(--game-muted); text-underline-offset: 4px; }
+.p-home-variations a:hover, .p-home-variations a:active { color: var(--game-active); }
+@media (max-width: 1000px) {
+  .p-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .p-home-header { padding: 20px; }
+  .p-home-header h1 { font-size: 22px; }
+  .p-home-content { padding: 28px 20px; }
+  .p-home-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .p-home-directory { gap: 36px; }
+}

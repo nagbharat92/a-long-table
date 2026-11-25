@@ -1,5 +1,35 @@
 # a long table: browser edition
 
+Browser tabs use demo-only names through `pilot/title.ts` and the route directory
+(for example **Island Explorer**), without a project-name suffix. Future demos get
+readable defaults. This does not change rendering or held-preview update behavior.
+
+## Retained island study navigation
+
+Island Explorer, including settlement placement, uses checkout-local
+`pilot/study`, `retained-study` and `study-navigation` adapters. One/Four caches
+at most four generated islands, generates missing cells once and pauses hidden
+views. Generate random replaces visible subjects with distinct seeds while
+preserving settings/cameras. Shared settlement, lighting and inspection settings
+reach all cells without altering terrain or placement algorithms.
+`studyView=grid` and `studySeeds` extend existing URLs. The bottom View HUD shows
+the available layout and camera controls; in Four islands, each island keeps its
+own camera bar. The inset sidebar's editable Seed field shows the current
+seed for the first island; the other islands show their seeds in the scene.
+Use **Random** for new seeds or edit the field and choose **Generate** for a
+specific island. Drag/WASD pans, wheel zoom is
+pointer-anchored, two-finger scroll pans and ctrl-wheel/pinch zooms. Fit/0 centers
+with padding, zoom stays between 1–6 times Fit and pan keeps content recoverable.
+Cameras are independent per cell/layout. Held updates remain explicit Apply;
+Apply/reload resets in-memory cameras/clocks, not URL settings or seeds.
+Synthetic gesture checks do not verify native Mac trackpad direction.
+
+The active island study previews use checkout-local copies of the shared
+`pilot/view-hud`, `pixel-frame`, and `study-side-panel` components. Only Base
+Shapes offers the Current/Proposed split comparison. Its toggle stays in a
+separate local bar and does not change any other island. Home and Play are not
+study shells.
+
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
 ## Integrated island review
@@ -31,6 +61,91 @@ Beach-road identity follows the final, unified sand mask. For example, seeds
 former three and four; adjoining sandy regions no longer create redundant
 entrances. Newly enlarged or separated eligible regions can still report an
 unsupported grassy connection rather than crossing protected terrain.
+
+## Settlement placement study
+
+The first settlement pass is an opt-in footprint study, not building or road
+generation. In Whole island, enable **Settlement placement study**, or open
+`#/island?seed=902479&mainRoad=1&settlements=1&water=still`. The existing commons
+stays fixed. A gold circle marks a supported main-village envelope; blue circles
+mark the smaller farming-settlement envelopes supported by the island's land budget.
+The former fixed limit of two smaller settlements is superseded. Circles describe the whole
+potential settlement, not another filled road-material commons.
+
+The initial targets are a 24-unit main radius, 16-unit smaller radius, a two-unit
+terrain margin, and a 16-unit gap between envelope boundaries. These are adjustable
+layout-study choices, not physical village dimensions. Main radius (18–64),
+smaller radius (12–48), gap (8–64), and countryside reserve (0–90%) are editable in
+the shared panel and persist as `settlementMain`, `settlementHamlet`,
+`settlementGap`, and `settlementCountryside` URL parameters.
+Each smaller site also requires nearby connected field opportunity of at least
+twice its disk area. Reserved field opportunity is analysis only, not visible
+crops, field geometry, ownership, or a promise of future agricultural simulation.
+
+Placement uses the final top mesh and grassy-ground classification. Full buffered
+disks must fit level lowland outside sand, water, gullies and raised terrain.
+Road-width-safe access is checked separately; a walkable gully landing does not
+become settlement land. Existing roads remain reserved access space. Selected
+envelopes stay separated, and smaller sites do not share the same reserved field
+pixels. Constrained seeds return fewer sites with an explicit readout. A main
+envelope that cannot fit is reported, not moved or silently reduced.
+
+**Capacity-based count (November 16, 2026):** The default countryside reserve is
+50% of reachable, buildable lowland excluding existing roads. This is a tunable
+rural-composition choice, not a population or agricultural productivity model.
+The intended main envelope is reserved first, including its supported land even
+when the complete envelope cannot fit. Each smaller site spends its buffered
+footprint plus exclusive, connected field squares from the remaining allocation.
+Footprints, fields and the main reserve are not double-counted. The budget reports
+usable area, each commitment, open land remaining and any countryside shortfall
+already caused by the fixed main reserve. That reserve is never silently relaxed.
+
+The planner collects terrain-safe candidates across the island before choosing
+the count. Nearby alternatives in a connected clearing form an opportunity;
+larger clearings can support several sufficiently separated opportunities.
+It compares up to three deterministic greedy layouts, using separation, room
+around the site and a modest roadside preference. The preferred layout maximizes
+the count within the land/field/spacing constraints, then favors distribution.
+This is a bounded layout search, not a globally optimal packing guarantee.
+Roads may pass through settlement envelopes and organize their later lanes;
+off-road sites remain valid too. No new road is generated in this pass.
+
+Selection stops at land capacity or supported opportunities, not a target count.
+A 32-site technical safety ceiling remains explicit in the settings and reports
+a partial result if reached; it is not the normal density rule. Bounded candidate
+sampling is distributed across the map instead of taking only the first region.
+**Show other settlement opportunities** (`settlementCandidates=1`) adds dashed
+grey outlines for unselected terrain opportunities, with budget, spacing or field
+exclusions in the panel. These are alternatives, not extra villages or proven
+farm-supported sites. Toggling them does not change the selected layout.
+
+The study can run with road visualization off, using the existing road planner
+only as an access/commons reference. It never changes that planner's result.
+Outlines share world-space placement across software, WebGL, rotations and the
+elevation plan, with normal terrain occlusion. Geometry, material, checker and
+ground-mask inspections suppress the overlay. Disabling it restores the prior
+presentation. The read-only snapshot includes `settlements`, settings, circle
+IDs, roadside flags, field-opportunity areas, the land budget, terrain opportunities
+and exclusion counts. All areas are square world units of the sampled lowland,
+not total island area.
+
+Implementation follows the terrain-suitability distinction in
+[Emilien et al.'s village-generation research](https://inria.hal.science/hal-00694525),
+the boundary-clearance principle described by
+[Mapbox Polylabel](https://github.com/mapbox/polylabel), and connected-region
+analysis explained by
+[Amit Patel](https://www.redblobgames.com/pathfinding/distance-to-any/).
+The implementation reuses the bounded raster-distance helper for candidate
+ranking and verifies complete footprints independently; it does not add Polylabel
+or claim the helper is an exact Euclidean distance transform.
+Shape distortion, internal lanes, connecting paths, buildings, castle placement
+and terrain changes remain separate later passes.
+
+The fixed-commons main-envelope constraint remains independent of settlement
+count. It is not permission to relocate the approved center. An explicit comparison,
+`#/island?seed=5&mainRoad=1&settlements=1&settlementMain=18&water=still`,
+fits the main envelope with the smaller requested radius; smaller settlement
+count still follows land capacity. Defaults never shrink automatically.
 
 ## Cloud-reflection variation
 
@@ -72,6 +187,106 @@ physically exact rough-surface transport.
 
 ## Run
 
+Base Shapes V2 opens with **Custom** sea fog: **Haze strength** 40%,
+**Clear-water reach** 90%, and **Low mist strength** 30%.
+
+**Water** in Base Shapes V2 anchors the shallow, shelf, and deep color blend to
+the calm waterline. The transition follows the entire coastline, including
+cliffs and islets, with broad seeded bends. Visible seabed depth can lighten
+shelves and reefs, but wave height and wave normals don't shift the tint or
+smear seabed color. **Deep water color** still controls the open-ocean tint.
+**Shallow water width** and **Shelf water width** set the reach of the coastal
+bands; **Deep water transition width** sets how far the shelf-to-ocean blend
+extends. The final water defaults are 5 units of shallow water, 3.5 units of
+shelf water, 9 units of deep-water transition, 0% color breakup, and 36%
+opacity. Raising **Water color breakup** adds clustered, world-aligned patches
+without changing the widths or offshore color.
+
+In Base Shapes V2, **Waves** has separate **Shore wake thickness** and
+**Moving wake thickness** controls for the attached band and the outer ribbon.
+Defaults are 100% strength, 1.25 units thick at the shore, 1 unit of edge
+softness, 4 units of travel, 1.5 units thick on the moving wake, and 100% wake
+speed. Wet sand strength remains 100%. The sidebar accordions start collapsed.
+Both bands follow the same continuous waterline. Their width tapers gradually
+into the shore before beaches, separately from the opacity fade. The outer
+ribbon blends four- and six-second release cycles along the coast at default
+speed, so nearby stretches can release or rest at different times.
+**Shore wake travel** at zero removes
+the outer ribbon; **Shore wake speed** at zero freezes it without changing the
+beach surf. **Animate waves** pauses both; **Show waves** hides only breakers.
+
+**Lighting (V2)** opens from Home or at
+<http://localhost:5185/studies/lighting/index.html#/lighting>. It uses the Base
+Shapes Lowlands with seed `902479` by default, the Textures study's **World-space
+volume** cliff material (wet-rock height measured from beach level), and Base
+Shapes' water, arc-driven surf, still sea fog, cloud shadows, and cloud
+reflections. **Terrain shadows** compares **Off**, **Hard** (the default), and
+**Contact hardening**. The shadow comes from the rendered contour, relief and
+tapered cliffs. Contact hardening uses the cached blocker distance to keep nearby
+edges crisp and widen the transition farther away. **Shadow softness** is an
+art-directed angular sun diameter (0–8°); zero gives the hard result exactly.
+**Shadow strength** still controls direct light removed, not edge width or sky
+fill. Water and foam receive the same terrain visibility without changing the surf,
+seabed or reflections. The world-space field refreshes for terrain or sun-angle
+changes, not for mode, softness, strength or camera changes. This is a bounded
+approximation, not a ray-traced penumbra.
+Cliff faces trace direct-light visibility from the visible rock surface instead
+of sampling the interpolated blocker map at the wall. This avoids false
+self-shadow patches on sun-facing cliffs at low sun angles. Hard mode uses the
+central ray; Contact hardening also samples the sun disk. Ground, water and
+foam retain the cached field.
+**Light color** compares **Neutral daylight** with **Late afternoon**. These
+presets change only Sun warmth and Sky coolness, not light direction, elevation,
+intensity, sky fill, shadows, or the camera. The afternoon preset pairs pale
+yellow sunlight with cooler fill instead of recoloring the rock, sand, or water.
+Both sliders remain editable. **Reset sun** restores the original slider
+defaults without changing the shadow mode. Base Shapes and Textures keep their
+own settings and baselines.
+
+**AO strength** defaults to 0%. It reduces sky fill on exposed terrain and rock
+where nearby land obstructs the sky. Ground occlusion is baked in world space
+from the final terrain and cached; cliffs sample the same geometry in front of
+the visible face. Open slopes and exposed cliff crests are not darkened just
+because they are near the coast. Direct light, cast shadows, the water shader,
+and submerged surfaces are unchanged. **AO multiplier** (1–5×) amplifies the
+same occlusion without extending its reach; 1× preserves the original response.
+The multiplier retains at least 15% of the existing sky contribution in the
+most occluded areas. Changing the sun, strength, or multiplier does not rebuild
+the AO field. Both controls are disabled with no sky fill or with Sun lighting
+off; the multiplier is also disabled at 0% strength. Color presets and Reset sun
+keep both AO settings.
+
+**Bounce strength** defaults to 0%. Exposed rock faces can receive one local,
+diffuse contribution from nearby sunlit sand or grass. It samples the existing
+beach mask, surface color, and terrain; blocked paths and submerged sources
+do not contribute, and grass reflects less than sand. Direct terrain and cloud
+shadows affect the source. It adds light separately from sky fill and AO, with
+no changes to terrain, water, fog, or the material palettes. It is not full GI.
+The control is inactive without direct sun and is retained by Reset sun and
+the color presets.
+
+For a fixed comparison, add `?seed=902479&waveMotion=still&cloudMotion=still` to
+the Lighting hash. Add `&sunAzimuth=135&sunElevation=15` for a lower side light,
+or `&terrainShadows=0` for the same scene without cast shadows. For the cliff
+self-shadow comparison, use seed `902479`, `view=3`, `sunElevation=12`, and
+compare azimuths `112` and `238` with motion paused. Try seed `138560`
+with that lower side light and `&shadowMode=contact&shadowSoftness=8` to compare
+the offshore edge at the rocky point. Sun settings and the shadow comparison
+are stored in the URL. For the color comparison, try `sunAzimuth=235`,
+`sunElevation=24`, `sunIntensity=1.35`, `skyFill=0.4`, `shadowMode=contact`,
+and `shadowSoftness=3` with motion paused. `sunWarmth=1&skyCoolness=0.75`
+selects Late afternoon; `sunWarmth=0&skyCoolness=0` selects Neutral daylight.
+Add `&aoStrength=65&aoMultiplier=3` to compare stronger ambient occlusion at the
+same light and camera. Omit the multiplier or set `aoMultiplier=1` for the
+original response.
+For bounce, use the same light on seed `902486` with `bounceStrength=100`
+and compare against 0%. The effect is intentionally local; islands without
+a visible rock face near directly lit ground can show little or no change.
+Reloading resets the
+camera and animation clocks. To rebuild only the local Lighting bundle without
+rebuilding the other studies, run `node scripts/build-v2-studies.mjs public --only lighting`
+from `browser/`.
+
 Requires Node.js 22.12 or newer.
 
 ```sh
@@ -82,11 +297,13 @@ npm run dev
 
 Open <http://localhost:5185/>.
 
-**Current V2 ascent rule:** Gullies only. Generated stairs and their fitting/fallback code are retired. Earlier dated notes mentioning V2 stairs describe superseded behavior; the gully-only decision below is authoritative. Beach roads stop before supported gully mouths, never at unbuilt source connections.
+**Current V2 ascent rule:** Gullies only. Generated stairs and their fitting/fallback code are retired. Earlier dated notes mentioning V2 stairs describe superseded behavior; the gully-only decision below is authoritative. The shared road now continues through a reachable gully onto its upland; it never targets an unbuilt source connection.
 
 **Current beach-road origin rule:** Only connected coastal sand patches of at least 512 square world units qualify for roads. Smaller shores remain untouched and do not influence commons placement or count as failed connections. The road readout counts eligible beaches and separately reports small shores skipped. This supersedes the earlier one-road-from-every-beach rule; beach and island geometry are unchanged.
 
-**Current beach-road connectivity rule:** The beach network and village commons do not require uplands or a supported gully. Flat islands also receive a shared lowland center. A reachable gully adds an optional approach that stops before the climb; it never gates beach-road generation. Each commons mouth has an aligned outer lead-in so a valid route is not rejected because its final grid step points sideways or back out. Roads may share an existing mouth when no additional spaced entrance fits, rather than dropping an otherwise reachable beach. Full-width grassy clearance, settlement frontage and the small-shore exclusion remain unchanged. The earlier gully-required behavior is superseded.
+**Current beach-road connectivity rule:** The beach network and village commons do not require uplands or a supported gully. Flat islands also receive a shared lowland center. A reachable gully adds an optional shared approach and climb; it never gates beach-road generation. Each commons mouth has an aligned outer lead-in so a valid route is not rejected because its final grid step points sideways or back out. Roads may share an existing mouth when no additional spaced entrance fits, rather than dropping an otherwise reachable beach. Full-width grassy clearance, settlement frontage and the small-shore exclusion remain unchanged. The earlier gully-required behavior is superseded.
+
+**Commons-region correction (November 16, 2026):** Among regions with equal eligible-beach access, prefer one containing a reachable gully before comparing approach distances. A region without gully access must not win by treating its missing approach as zero distance. Within the selected region, retain the existing beach-distance and gully-proximity scoring. Seed 902506 covers this regression: both beaches connect to commons near the gully, and the road climbs to the sixteen-unit summit. Its constrained crest still reports a partial result because no open arrival meets the existing clearance rules; terrain and arrival standards are unchanged. Flat islands retain their lowland-only network.
 
 **Beach entrance rule, corrected November 15, 2026:** The earlier small-flare and road-fading-onto-sand treatment is rejected. Each path opens into a concave funnel: quarter-circle shoulders widen from the four-unit road toward the beach, with an eight-unit fillet radius. Their width follows distance to the actual dry-sand boundary, not a straight invented beach edge. Only supported lowland grass is overlaid; the beach itself is never recolored or reshaped. Beach sand covers the mouth and thins inland over the road, reaching farther along the edges than the center. It uses the existing dry-sand texture and finish, not a new sand tint. Small deterministic variations affect the inland reach rather than adding scattered grain. Shared trunks, commons, wet sand, lower treads and island geometry remain unchanged by the entrance treatment. Oblique views, turns and the elevation plan share the same world-space shape and sand field; diagnostic masks retain the original materials.
 
@@ -94,15 +311,21 @@ The visual target is Bharat's concave funnel and sand-carry direction. The inspe
 
 **Junction and commons correction (November 15, 2026):** The village commons is now a true twelve-unit-radius circle, sampled on the one-unit pixel grid. Seeded radial lobes and the former two-unit outline quantization are removed. This supersedes the irregular-commons description below; the conservative site/frontage reservation remains unchanged. Road mouths still attach to its boundary rather than crossing its interior.
 
-Beach approaches reserve an eight-unit beach-aligned lead before searching or merging inland. Up to eight spaced entrance candidates per connected lowland region can be tried. The complete widened footprint is checked with the same coverage routine used to draw it, so a supported centerline cannot hide a clipped shoulder. Unsupported sites are rejected rather than straightened into elbows. Remaining abrupt approach corners are rounded with terrain-checked tangent joins, preserving already shared tails; candidates retaining turns of sixty degrees or more are rejected. A three-unit morphological closing of the combined beach/road outline fills small reentrant grass wedges locally at beach junctions, without blurring the pixel grid, changing sand, crossing protected terrain, or modifying the commons. The approved broad concave funnels and inland sand carry are retained. The lazy-loaded fitting and outline code has a bounded additional 2 KB raw / 1 KB gzip allowance; Home limits are unchanged.
+Beach approaches reserve an eight-unit inland lead before searching or merging. The road-to-mouth tangent may curve within a 45-degree inland cone; the cubic mouth preserves its road tangent and still meets the beach boundary normally. Full widened-footprint fitting, rather than a rigid near-straight heading cutoff, remains required. Up to eight spaced entrance candidates per connected lowland region can be tried. The complete widened footprint is checked with the same coverage routine used to draw it, so a supported centerline cannot hide a clipped shoulder. Unsupported sites are rejected rather than straightened into elbows. Remaining abrupt approach corners are rounded with terrain-checked tangent joins, preserving already shared tails; candidates retaining turns of sixty degrees or more are rejected. A three-unit morphological closing of the combined beach/road outline fills small reentrant grass wedges locally at beach junctions, without blurring the pixel grid, changing sand, crossing protected terrain, or modifying the commons. The approved broad concave funnels and inland sand carry are retained. The lazy-loaded fitting and outline code has a bounded additional 2 KB raw / 1 KB gzip allowance; Home limits are unchanged.
+
+**Ground-level gully junctions (November 16, 2026):** A gully's visible, flat terminal pocket at height zero is walkable ground shared by the lowland road network, not an obstacle to route around. The shared approach begins at the uphill edge of that landing, where the actual grade starts. Beach branches can merge across the landing into the same commons-bound trunk; the uphill continuation starts at that same network endpoint. This removes artificial beachward hooks caused by excluding the entire gully footprint, without adding separate crossing road strips. The exception is limited to the last flat, zero-height pocket: slopes, banks, raised pockets, beach sand and unsupported mesh remain blocked to lowland planning. Commons and settlement frontage remain outside the landing. Terrain and beach masks are unchanged.
 
 **Current road-layout rule (November 15, 2026):** Roads form a shared network rooted at the commons, not independent overlapping beach-to-center lines. Aligned approaches within 45 degrees seek a merge when they remain within six road widths for six road widths of travel and can retain at least six road widths of shared trunk. Actual road contact joins immediately, even when the original commons mouths differ. Only the new branch is curved into the junction; it then follows the existing root-directed geometry without splitting again. Crossings encountered during shaping are absorbed into the first existing road rather than left as X junctions or triangles. Roads terminate at the commons boundary and blend into its filled surface. Full-width clearance is required for every merge, so nearby roads across cliffs or sand never snap together.
 
 Long approaches prefer open lowland corridors over cliff-hugging shortcuts. New, unshared stretches can take a broad, deterministic bow into clear ground, capped at five road widths of displacement and 25% additional length per shaping operation. The bow fades at its ends and contracts near obstacles; short roads and constrained corridors need not curve. Shared trunks are never reshaped independently for each beach. This supersedes the earlier same-mouth-only merge and shortest-distance-led appearance; commons siting and island geometry remain unchanged.
 
-**Main-road prototype:** In Whole island, enable **Main road prototype**, or open `#/island?seed=902479&mainRoad=1`. Four-unit-wide beach approaches meet a filled village commons on broad lowland grass below the uplands. The commons uses the same sunlit road material, a roughly twelve-unit radius, restrained irregularity and two-unit square-stepped edges. Site selection prioritizes reachable beaches, then balances their approach distances with proximity to a supported gully. Six units of surrounding frontage are required, beyond the commons boundary and road clearance; this is a planning allowance, not a building placement. Roads use spaced, gently flared mouths, with nearby approaches sharing a trunk and entrance. Searches stay outside the commons until their assigned mouth. One shared upland branch stops just outside an existing downhill gully mouth, before the climb. No circle is squeezed into narrow terrain and no fallback gully is invented: disconnected beaches and unsupported sites are reported explicitly. This is a provisional settlement anchor only, with no buildings, props, fields, bridges or terrain changes. Planning uses the visible top mesh, final sand mask and full-width clearance. The toggle defaults off, persists in the URL, and restores original ground when disabled. Oblique views, quarter turns, and the elevation plan share the same world-space network; the plan retains its elevation colours outside the roads. Blockout and material/mask diagnostics retain their existing meanings. This is a visual layout test, not gameplay navigation integration. Shared-network junction and curvature planning add a bounded 2 KB raw / 1 KB gzip to the earlier 9 KB / 2 KB prototype allowance, for 11 KB raw / 3 KB gzip total; initial-load budgets are unchanged.
+**Upland road continuation (November 15, 2026):** The optional shared commons-to-gully branch continues over the existing gully floor to an open arrival on the reached upland. This supersedes the earlier stop-before-the-climb rule, not the shared-network rules or gully geometry. The lowland branch normally reserves a terrain-checked four-to-eight-unit aligned lead at the foot. A nearby commons can connect directly at its facing perimeter instead of rejecting an otherwise aligned short approach. If a gully's nose meets beach sand, candidate side exits from its flat lower pocket are retained across connected lowland regions; the road does not cross sand or reshape the gully. The four-unit road follows the slope sections at their actual heights. Its internal turns now use true tangent circular arcs, preferring a three-road-width radius and never shrinking below two road widths. Straight-run space is reserved along both adjoining legs, with neighboring turns sharing the available length. This supersedes the earlier small quadratic rounds and quarter-size fallback, not just at the summit but throughout the climb. A side-entry bend uses the selected entry's position along the flat terminal pocket rather than detouring through its midpoint. Full-footprint fitting keeps the complete road width plus a half-unit spare shoulder on floors at least three road widths across; narrower gullies retain a quarter-unit shoulder instead of rejecting an otherwise supported broad turn. Banks, cliff faces, beach sand and other elevations at the same map coordinates are not painted. Full-climb circular fitting has a bounded additional 2 KB raw / 1 KB gzip lazy-code allowance; Home limits are unchanged.
 
-Home pairs a live island preview with pinned Play and a directory of complete explorer families: `#/character`, `#/foliage`, `#/island` and `#/navigation`. `#/ui` is development tooling. Old `#/foraging` and `#/trees` links open Foliage. Hash destinations work in static project subdirectories. Phaser and reference data remain separately chunked, but the live Home now requests them asynchronously. In `#/foliage?tab=trees`, the ground always matches the preview backdrop; **Sun and shadows** starts enabled and controls the cast shadows on the existing individual and layered tree previews. It shares the island sun's settings, defaults and URL parameters, but uses a 2D pixel approximation rather than the island's terrain shadow map. The transparent tree PNG export remains unchanged; this does not yet place trees on the island.
+At the crest, the arrival is fitted as one heading-continuous road rather than a short lead connected to a separately chosen endpoint. Candidate curves preserve the outgoing gully tangent, use a minimum centerline bend radius of two road widths, and meet any final straight tangentially. Turning is capped at 120 degrees and travel at twelve road widths. Short optional leads are tested as part of the complete curve, never as forced elbows. Endpoints are ranked together with turn and curvature costs; candidates requiring tighter bends or unsupported road footprints are rejected and alternatives tried. The arrival endpoint must still have ten world units of clear ground in every direction, keeping the road edge at least eight units from higher tiers or drops. This supersedes both the earlier straight stub and the grid-connector-then-rounding approach. The rules apply to all seeds without seed-specific overrides. No castle footprint, gate, courtyard or second commons is placed. A constrained summit retains the fitted climb with an explicit partial result rather than forcing an extension. Missing connections to existing lowland gullies also report a partial result instead of describing the island as having no gully approach. The existing road toggle controls the entire route, including software, WebGL and elevation-plan rendering; material and ground-mask diagnostics stay unchanged. `mainRoad.ascentRoad` in the read-only snapshot reports status, height-bearing points, the summit entrance and any supported arrival; `mainRoad.uplandIssue` explains a missing lowland connection. Flat islands and gullies disconnected from the lowland network do not gain invented climbs.
+
+**Main-road prototype:** In Whole island, enable **Main road prototype**, or open `#/island?seed=902479&mainRoad=1`. Four-unit-wide beach approaches meet a filled village commons on broad lowland grass below the uplands. The commons uses the same sunlit road material and a true twelve-unit-radius circle with one-unit pixel-stepped edges. Site selection prioritizes reachable beaches, then balances their approach distances with proximity to a supported gully. Six units of surrounding frontage are required, beyond the commons boundary and road clearance; this is a planning allowance, not a building placement. Roads use spaced, gently flared mouths, with nearby approaches sharing a trunk and entrance. Searches stay outside the commons until their assigned mouth. One optional shared upland branch continues through the gully as described above. No circle is squeezed into narrow terrain and no fallback gully is invented: disconnected beaches and unsupported sites are reported explicitly. This is a provisional settlement anchor only, with no buildings, props, fields, bridges or terrain changes. Planning uses the visible top mesh, final sand mask and full-width clearance. The toggle defaults off, persists in the URL, and restores original ground when disabled. Oblique views, quarter turns, and the elevation plan share the same world-space network; the plan retains its elevation colours outside the roads. Blockout and material/mask diagnostics retain their existing meanings. This is a visual layout test, not gameplay navigation integration. Shared-network junction and curvature planning add a bounded 2 KB raw / 1 KB gzip to the earlier 9 KB / 2 KB prototype allowance, for 11 KB raw / 3 KB gzip total; initial-load budgets are unchanged.
+
+Home groups the library into V3, V2, V1, and Shared. Cards open the demos directly. Alternate views are linked below their related cards, and old `#/demo?id=<id>` bookmarks redirect to the demo. When adding a demo, update `src/pilot/demo-catalog.ts` and add a real capture to `public/demo-thumbnails/`. The build writes the standalone studies to `dist/studies/` alongside the main app. Run `npm run build && npm run preview` to exercise all of them locally without starting separate servers. Home does not mount a game scene. Old `#/foraging` and `#/trees` links open Foliage. Hash destinations and assets work in static project subdirectories. In `#/foliage?tab=trees`, the ground always matches the preview backdrop; **Sun and shadows** starts enabled and controls the cast shadows on the existing individual and layered tree previews. It shares the island sun's settings, defaults and URL parameters, but uses a 2D pixel approximation rather than the island's terrain shadow map. The transparent tree PNG export remains unchanged; this does not yet place trees on the island.
 
 The first plant-family pass updates only `#/foliage?tab=moss`: muted tree-adjacent palettes, broad upper planes, shaded lower skirts and fewer surface marks, while retaining the three moss shapes, seed recipes, sizes and mirrored facing. Other plants and the approved trees are unchanged.
 
@@ -112,11 +335,11 @@ The approved right-panel UI was migrated into this main project on October 28, 2
 
 The retired standalone UI and frozen UI deployments have been removed. The `a-long-table-web` development entry is only a loopback redirect to this app, not an alternative UI. Its old port 5193 preserves the route and seed while forwarding to port 5185. Use this main project for all feature work.
 
-Island Explorer defaults to V2's whole-island generator at `#/island?seed=77`. Every normal generation runs procedural coastal placement as well as the seeded terrace-composition and connectivity rules. There is no coast-study dropdown, fixed-seed enablement or extra cove/neck focus control. Old `coast=cove` and `coast=coordinated` browser URLs now open the normal generator too. Explicit `version=v1` retains the historical terrain; `version=v2&source=reference` opens the authored Landform study. Both V2 views are non-playable. Whole island contains only the environment, without the former rabbit scale references.
+Island Explorer defaults to V2's whole-island generator at `#/island?seed=77`. Every normal generation runs procedural coastal placement as well as the seeded terrace-composition and connectivity rules. The experimental winding channel belongs to the separate Base shapes demo, not Island Explorer. There is no coast-study dropdown, fixed-seed enablement or extra cove/neck focus control. Old `coast=cove` and `coast=coordinated` browser URLs now open the normal generator too. Explicit `version=v1` retains the historical terrain. The standalone Landform study, comparison sheet, shape-review storage UI, exclusive generator, duplicate reference renderer and thumbnail have been removed. Old `version=v2&source=reference` links report removal with a Home recovery link. Shared geometry, mesh and rendering helpers remain in use by Island Explorer; no package dependency was exclusive to the removed study. V2 remains non-playable and contains only the environment, without the former rabbit scale references.
 
 The V1 Island generator (`browser-seeded-highlands-v4`) preserves the first 24 highland layouts. If none connect, it tries 24 deterministic mass-placement variations while retaining the seed's elevation-coverage targets and coastline. This repairs cramped summit layouts such as seed 71 without relaxing ramp clearance or substituting a flat island. Exhaustion still reports an explicit error.
 
-V2's Whole island preview selects seeded height compositions from **0, 8, 16, 24, 32 world units**, with summits capped at 32 and adjacent height gaps at 16. Islands vary their maximum height, terrace count and coverage instead of always using the V1 20/48-unit proportions. Supported islands receive one to three raised tiers; some are intentionally flat. Each selected tier is a coherent, sufficiently broad landform, not per-cell height noise. Masses can be offset, elongated or lobed, with separated raised landforms where space supports them; dense multi-tier stacks use tighter placement constraints. The chosen composition stays fixed across bounded connectivity retries, and every selected tier must be present. The subsequent coast pass can reshape unprotected lowland coast and expand sand without changing this height composition, raised terrain or stair supports. The authored reference and isolated shape studies retain their existing layouts.
+V2's Whole island preview selects seeded height compositions from **0, 8, 16, 24, 32 world units**, with summits capped at 32 and adjacent height gaps at 16. Islands vary their maximum height, terrace count and coverage instead of always using the V1 20/48-unit proportions. Supported islands receive one to three raised tiers; some are intentionally flat. Each selected tier is a coherent, sufficiently broad landform, not per-cell height noise. Masses can be offset, elongated or lobed, with separated raised landforms where space supports them; dense multi-tier stacks use tighter placement constraints. The chosen composition stays fixed across bounded connectivity retries, and every selected tier must be present. The subsequent coast pass can reshape unprotected lowland coast and expand sand without changing this height composition, raised terrain or stair supports.
 
 `world.elevations` contains logical terrace indices; `world.elevationHeights` supplies their actual world-space heights. Mesh generation, surface queries, stair rise/count, shadows, scale placements and elevation-plan colors all use this mapping. V1 and legacy fixtures without this metadata retain `[0, 20, 48]`; malformed V2 height metadata fails explicitly. The **Terrace heights** readout lists the current composition, and seed URLs reproduce it through reloads and projection changes.
 
@@ -168,7 +391,7 @@ Research basis: [Crest foam generation, shading and dissipation](https://docs.cr
 
 **Depth palette, quiet variation and tapered wave ends (November 14, 2026, in review):** Normal water now has three editable encoded-RGB anchors: shallow blue, middle blue and the retained offshore colour. A continuous cubic/quintic blend follows the existing smoothed, camera-independent terrain depth, including its bounded offshore continuation. Hiding the seabed does not remove this colour geography. The original seeded scalar patch field is reused for gently moving, bilinearly sampled world-space colour variation. Noise strength blends from shallow to deep using the same depth response; conservative initial amplitudes are two shallow and half a deep colour byte, not white marks or moving depth contours. Drift closes continuously over the shared 2560-second clock for every supported speed and scale. The existing sunlight/sky response remains separate.
 
-**Water art** exposes three native colour pickers, depth-blend softness, shallow/deep noise strengths and wave-tip softness. **Advanced water** adds middle/deep anchor depths, patch size and drift speed. Values are validated, saved in the URL, retained through the Landform study return link and shared by GPU presentation, software reference and the full-scene fallback backdrop. **Reset water** changes only these settings; it does not regenerate terrain, change sunlight/layers/view/zoom or restart paused water. Noise contributes to motion eligibility independently of sheen and foam; zero speed, zero amplitudes or disabled colour patches remove that contribution. Pause, reduced motion, hidden-tab suspension and held per-tab updates remain intact.
+**Water art** exposes three native colour pickers, depth-blend softness, shallow/deep noise strengths and wave-tip softness. **Advanced water** adds middle/deep anchor depths, patch size and drift speed. Values are validated, saved in the URL and shared by GPU presentation, software reference and the full-scene fallback backdrop. **Reset water** changes only these settings; it does not regenerate terrain, change sunlight/layers/view/zoom or restart paused water. Noise contributes to motion eligibility independently of sheen and foam; zero speed, zero amplitudes or disabled colour patches remove that contribution. Pause, reduced motion, hidden-tab suspension and held per-tab updates remain intact.
 
 Local waves reuse the existing continuous beach-support field to soften their ends. Crest/run-up, coverage and foam each apply the support attenuation once, leaving full-strength beach interiors and the eight-second phase groups unchanged. The shared analytic normal includes both across-shore and beach-support derivatives. The cached mesh appends two beach-gradient attributes; GPU pixel-centre shoreline reconstruction includes them. No new terrain geometry, ribbon mesh, texture sampler, render pass or animation-time GPU upload is added. This is support-field tapering, not an explicit along-beach endpoint-distance model.
 
@@ -290,7 +513,7 @@ Blockout, Elevation plan, Projection checker and Material regions remain lightin
 
 V2 terrain uses distinct, one-world-unit material masks instead of broad blended tints. Inland land tops currently have a uniform turf mask, including uplands and gullies: meadow, moss and earth patches are not applied to tops. Meadow and moss palettes and textures remain available for future patch logic. The original habitat field and boundary noise remain only for existing cliff-lip selection and grass-placement inputs, preserving the sides. Wet and dry sand remain separate shoreline materials. Each region samples a cached, locally generated 256 × 256 pixel texture with a restrained material-specific palette, sparse grass/moss clusters, earth flecks, sand granules or irregular rock facets. Texture coordinates come from world position: XY on level ground, YZ / XZ on cliffs, with the same normal-weighted projections used by the checker on slants. Lighting is applied after texture sampling. Cliffs retain a thin surface-material lip and exposed-soil band above the rock. Material projection itself requires no image downloads, mesh UV unwraps or texture-driven subdivision.
 
-**Material regions** in Whole island's Surface diagnostics shows the exact unlit material masks, without texture detail, grass tufts or lighting. It also works in Elevation plan. `regions=1` retains this inspection mode through seed changes, reloads and visits to Landform study. Checker takes priority, and material inspection is disabled in Blockout; the setting is retained when returning to Environment. Turning it off restores normal projected textures.
+**Material regions** in Whole island's Surface diagnostics shows the exact unlit material masks, without texture detail, grass tufts or lighting. It also works in Elevation plan. `regions=1` retains this inspection mode through seed changes and reloads. Checker takes priority, and material inspection is disabled in Blockout; the setting is retained when returning to Environment. Turning it off restores normal projected textures.
 
 V2's beach-aware shoreline shares one world-space field between coastal materials and water. Only low, non-ramp sand at the actual coastline is classified as beach; other coast sections receive cliff contact. Wet sand follows a narrow seeded distance band and tapers at beach/cliff junctions, while inland sand and ramps stay dry. Shallow-water influence is approximately 9–15 world units at beaches and 3–5 at cliffs, replacing the former uniform halo. Broken foam approaches eligible beaches only; cliff water has a narrow dark contact edge instead. Shore geometry and seeded variation are fixed per island; render frames cache their water samples. Animation updates visible water surfaces at the existing maximum of eight updates per second. Wet sand is static. The shoreline field itself does not modify source world data, inland grass/meadow/moss/earth masks, V1 or camera controls.
 
@@ -318,7 +541,7 @@ Review at `http://localhost:5185/#/island?seed=153025&water=still&view=3`, then 
 
 **Blockout** preserves the flat-palette comparison on the identical geometry and framing. `appearance=environment|blockout` and `water=animated|still` reproduce the visual settings in the URL. Reduced-motion preferences start water still unless the URL explicitly requests animation. Elevation plan remains an untextured diagnostic. V1 generation, textures, movement and cameras are unchanged.
 
-V2's Whole island and Landform study have independent **Surface diagnostics** toggles. **Projection checker** replaces terrain colors with unlit gray checker squares, eight world units wide: XY projection on horizontal surfaces, YZ / XZ on vertical cliffs, and normal-weighted triplanar blending on slopes. This is a mapping diagnostic, not stored mesh UVs or a change to the environment materials. **Triangle wireframe** overlays depth-tested visible edges of the actual mesh, including triangulation diagonals; hidden faces do not show through foreground terrain. Both work together, in every projection, and retain the same geometry and zoom. Grass details are hidden while either diagnostic is active. `checker=1` and `wireframe=1` reproduce the settings through reloads, seed generation and links between the two V2 previews. Turning both off restores the selected appearance.
+V2's Whole island has **Surface diagnostics** toggles. **Projection checker** replaces terrain colors with unlit gray checker squares, eight world units wide: XY projection on horizontal surfaces, YZ / XZ on vertical cliffs, and normal-weighted triplanar blending on slopes. This is a mapping diagnostic, not stored mesh UVs or a change to the environment materials. **Triangle wireframe** overlays depth-tested visible edges of the actual mesh, including triangulation diagonals; hidden faces do not show through foreground terrain. Both work together, in every projection, and retain the same geometry and zoom. Grass details are hidden while either diagnostic is active. `checker=1` and `wireframe=1` reproduce the settings through reloads and seed generation. Turning both off restores the selected appearance.
 
 The Whole island render mesh is independent of the simulation grid. Coplanar top, ramp and cliff triangles are joined into boundary polygons, with collinear interior grid edges removed, then triangulated with Earcut, including holes around raised ground. Coastline steps, elevation boundaries, ramp slope breaks, outward normals and cliff lip shading are retained. The world cells and navigation queries are not simplified. Surface diagnostics reports the actual rendered triangle count against the unmerged cell-and-ascent mesh; the wireframe draws the optimized triangles, not a filtered subset of old edges. Materials remain sampled in world space, so fewer triangles do not reduce texture detail. The core builder's `optimize: false` option retains a reference mesh for equivalence checks, not a second runtime renderer.
 
@@ -338,7 +561,7 @@ Base inspection fills only the footprints of hidden layers. With Beaches hidden,
 
 Mesh-boundary inspection cancels partially shared edges at their actual 3D height. A long edge joined to multiple shorter edges is not an opening; a partially exposed edge highlights only its exposed segments. CPU plan/Blockout and GPU surface inspection use the same segments, while Triangle wireframe continues to show every rendered triangulation edge. With the new beach risers, regression mesh budgets retain at least 68% geometry-only and 66% layer-preserving reduction from unmerged terrain; real tread/riser silhouette edges cannot be merged away. The CPU reference uses half-open triangle coverage so a pixel exactly on a shared edge has one consistent owner, rather than changing sand/soil shading when coplanar optimization reorders adjacent walls.
 
-Surface-height callers pass the island's precomputed `ascents`, `edges`, `beach` and `shoulders` fields. The low-level `conditionEdges: true` builder option remains only for internal regression comparisons, not normal explorer generation or legacy URL behavior. V1 and authored Landform study shapes are unchanged.
+Surface-height callers pass the island's precomputed `ascents`, `edges`, `beach` and `shoulders` fields. The low-level `conditionEdges: true` builder option remains only for internal regression comparisons, not normal explorer generation or legacy URL behavior. V1 is unchanged.
 
 **Gully-only decision (November 15, 2026):** Generated V2 stairs are removed, including broad/compact/terraced recipes, riser and tread constraints, stair corridor fitting, fallback stairs, stair readouts and stair-count diagnostics. This supersedes earlier descriptions of retaining stairs. The island keeps its four-unit grid, square-stepped terrain masses, beach terraces and submerged shelves. V1 and authored reference studies are historical views and are unchanged.
 
@@ -450,6 +673,8 @@ Generation is deterministic and capped at 256 scene attempts. Exhaustion reports
 Year-round accents add one small connected pocket of muted ochre/tawny foliage at a cluster edge. Green remains dominant. No more than eight construction sites, 10% of a scene or 25% of the selected group, locate that pocket. Both the warm pocket and the two or three green shade groups use actual merged crown silhouettes, composited back-to-front so foreground green foliage can overlap brown. The elliptical brown stencil and unrelated sinusoidal green colour masks were rejected. Each shade group contributes a small rise to the shared height field, giving it sun-facing volume and coherent shadows without adding separate render objects or tracing every dome. Other groups remain green, and some seeds have no warm pocket. Colour selection uses a separate seeded stream after layout. Warm shades do not depend on depth or calendar date. **Warm shrub pockets** defaults on; turning it off changes colour only, retaining the crown contours and raised volume without regenerating the scene. The URL preserves this comparison setting. Seasons, trees, berry bushes and island placement are unchanged.
 
 `src/core/contracts.ts` defines world, traversal and actor data. World generation and terrain classification live in `world.ts`, pathfinding in `navigation.ts`, and character/gathering state in `game.ts`. `src/render/` is the shared Phaser adapter. Destinations compose these modules instead of copying them.
+
+The world and character family paths for `sandy-steps`, `island-steps` and `island-contour-field` re-export the identical, stateless implementations in `src/render/`. This keeps one production copy while preserving family import paths, pixel recipes and generator isolation. Their shared source retains the default shared held-update scope; private family files retain their existing route scopes.
 
 `src/pilot/directory.ts` is the Home and route registry; `src/main.ts` mounts one explorer at a time and disposes its renderer and listeners on navigation. Home uses a live island. Hidden tabs pause simulation rather than replaying elapsed wall time.
 

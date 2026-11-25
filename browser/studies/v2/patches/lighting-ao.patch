@@ -1,0 +1,525 @@
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 5601739..170ce63 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -62,7 +62,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+   for (const key of ['seed', 'view', 'studyView', 'studySeeds',
+-    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
++    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+     if (value !== null) parameters.set(key, value);
+@@ -148,6 +148,20 @@ async function mountView(
+   }
+   let sun = readSun(parameters);
+   let skyCoolness = lighting ? readSkyCoolness(parameters) : DEFAULT_SKY_COOLNESS;
++  function readAo(params: URLSearchParams) {
++    const raw = params.get('aoStrength') ?? '0';
++    const value = Number(raw);
++    if (!/^\d{1,3}$/.test(raw) || value > 100) throw new Error('AO strength must be a whole percentage from 0 to 100.');
++    return value;
++  }
++  let aoStrength = lighting ? readAo(parameters) : 0;
++  function readAoMultiplier(params: URLSearchParams) {
++    const raw = params.get('aoMultiplier') ?? '1';
++    const value = Number(raw);
++    if (!/^[1-5](?:\.\d)?$/.test(raw) || value > 5) throw new Error('AO multiplier must be from 1 to 5 in steps of 0.1.');
++    return value;
++  }
++  let aoMultiplier = lighting ? readAoMultiplier(parameters) : 1;
+   let water = terrain ? waterPlaneFromParameters(parameters) : undefined;
+   let seaFog = terrain?.readSeaFog(parameters);
+   let waves = terrain?.readWaves(parameters);
+@@ -274,7 +288,7 @@ async function mountView(
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+       lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+         showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined);
++        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined, aoStrength * aoMultiplier / 100);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -497,6 +511,32 @@ async function mountView(
+         changeSun(sun);
+       },
+     }) : undefined;
++    const aoControl = lighting ? kitSlider('AO strength', {
++      min: 0, max: 100, value: aoStrength, signal: shell.signal,
++      format: value => `${value}%`,
++      onInput(value) {
++        aoStrength = value;
++        changeAo();
++      },
++    }) : undefined;
++    const multiplierControl = lighting ? kitSlider('AO multiplier', {
++      min: 1, max: 5, step: 0.1, value: aoMultiplier, signal: shell.signal,
++      format: value => `${value}×`,
++      onInput(value) {
++        aoMultiplier = value;
++        changeAo();
++      },
++    }) : undefined;
++    function changeAo() {
++      try {
++        updateAoControls();
++        drawProposal();
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        if (aoStrength) url.set('aoStrength', String(aoStrength)); else url.delete('aoStrength');
++        if (aoMultiplier !== 1) url.set('aoMultiplier', String(aoMultiplier)); else url.delete('aoMultiplier');
++        options.change(url);
++      } catch (error) { shell.showError(error); }
++    }
+     if (colorPreset) colorPreset.input.querySelector('option[value="custom"]')!.disabled = true;
+     if (skyControl) sunControls.content.querySelector('input[aria-label="Sun warmth"]')?.closest('label')?.after(skyControl.root);
+     function updateLightControls() {
+@@ -513,8 +553,20 @@ async function mountView(
+         skyControl.setValue(skyCoolness);
+         skyControl.input.disabled = !sunEnabled || sun.skyFill === 0;
+       }
++      updateAoControls();
+       sunControls.update(sun, !sunEnabled, !castShadows || sun.intensity === 0);
+     }
++    function updateAoControls() {
++      const noFill = !sunEnabled || sun.skyFill === 0;
++      if (aoControl) {
++        aoControl.input.setAttribute('aria-valuetext', `${aoStrength}%`);
++        aoControl.input.disabled = noFill;
++      }
++      if (multiplierControl) {
++        multiplierControl.input.setAttribute('aria-valuetext', `${aoMultiplier}×`);
++        multiplierControl.input.disabled = noFill || aoStrength === 0;
++      }
++    }
+     function changeSun(next: SunSettings) {
+       try {
+         sun = validateSunSettings(next);
+@@ -640,7 +692,11 @@ async function mountView(
+         panel.append(row);
+       }
+     }
+-    if (lighting) shell.toolsContent.append(sunControls.content);
++    if (lighting) {
++      if (aoControl) sunControls.content.querySelector('button')?.before(aoControl.root);
++      if (multiplierControl) sunControls.content.querySelector('button')?.before(multiplierControl.root);
++      shell.toolsContent.append(sunControls.content);
++    }
+     else accordion('Sun').replaceWith(sunControls.content);
+   }
+   figure.append(proposed ? comparison : frame, row, hud.identity);
+@@ -721,6 +777,10 @@ async function mountView(
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+       sun = readSun(next);
+       if (lighting) skyCoolness = readSkyCoolness(next);
++      if (lighting) {
++        aoStrength = readAo(next);
++        aoMultiplier = readAoMultiplier(next);
++      }
+       sunEnabled = readToggle(next, 'coastSun');
+       castShadows = lighting && readCastShadows(next);
+       showSeabed = readToggle(next, 'coastSeabed');
+@@ -758,7 +818,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness,
++      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier,
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index eb4d646..9e2213d 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -25,7 +25,8 @@ import { createShoreGuides, GUIDE_FRAGMENT, GUIDE_VERTEX } from './shore-guides'
+ import { SURF_DOMAIN_GLSL, SURF_FRAGMENT, SURF_GLSL, SURF_VERTEX } from './shore-wave';
+ import { ISLAND_WATER_HEIGHT } from '../../world-family/core/island-water-level';
+ import { BED_REFRACTION, MIRROR_FRAGMENT, WATER_OPTICS } from './water-optics';
+-import { MAX_SHADOW_REACH, SHADOW_CASTERS, SHADOW_HORIZON, SHADOW_RECEIVER } from './terrain-shadow';
++import { MAX_SHADOW_REACH, SHADOW_CASTERS, SHADOW_HORIZON, SHADOW_RECEIVER, casterSurface } from './terrain-shadow';
++import { AO_TOP_BAKE, AO_RECEIVERS } from './terrain-ao';
+ 
+ const heightTrace = `#version 300 es
+ precision highp float;
+@@ -35,14 +36,15 @@ ${contourSurface}
+ ${beachSurface}
+ ${reliefSurface}`;
+ const surfFragment = heightTrace+beachBoundary+SURF_FRAGMENT;
+-const casterFragment = heightTrace+`
++const casterHeader = heightTrace+`
+ uniform sampler2D cliffShore;
+ uniform vec2 minPoint, edgeWarp;
+ uniform float cliffTaper, cliffLedge, sourceTile;
+ uniform uint shoreSeed;
+ ${coastNoise}
+-${cliffSurface}
+-${SHADOW_CASTERS}`;
++${cliffSurface}`;
++const casterFragment = casterHeader+SHADOW_CASTERS;
++const aoFragment = casterHeader+casterSurface+AO_TOP_BAKE;
+ const surfClear = new Float32Array(4), farDepth = new Float32Array([1]);
+ const wakeFieldReach = 22;
+ const wakeWaterline = heightTrace+beachBoundary+`
+@@ -141,6 +143,7 @@ ${coastNoise}
+ ${beachBoundary}
+ ${cliffSurface}
+ ${SHADOW_RECEIVER}
++${AO_RECEIVERS}
+ ${seabed ? seabedSurface : ''}
+ ${optics ? WATER_PLANE_GLSL : ''}
+ ${optics ? SURF_GLSL : ''}
+@@ -182,11 +185,12 @@ vec3 pixelTone(vec3 tone, vec2 point) {
+ }
+ 
+ float receiverSun = 1.0;
++float receiverSky = 1.0;
+ vec3 sunlit(vec3 tone, vec3 normal) {
+   if (!useSun) return tone;
+   vec3 srgb = tone/255.0;
+   vec3 linear = mix(pow((srgb+0.055)/1.055,vec3(2.4)),srgb/12.92,lessThanEqual(srgb,vec3(0.04045)));
+-  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection))*receiverSun + sunSky*(0.8+0.2*max(0.0,normal.z));
++  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection))*receiverSun + sunSky*(0.8+0.2*max(0.0,normal.z))*receiverSky;
+   linear = clamp(linear*light,0.0,1.0);
+   return 255.0*mix(1.055*pow(linear,vec3(1.0/2.4))-0.055,12.92*linear,lessThanEqual(linear,vec3(0.0031308)));
+ }
+@@ -327,6 +331,7 @@ void main() {
+   if (inside > 0.5) {
+     landHit = z;
+     receiverSun = terrainSunAt(vec3(start*grid+minPoint,z));
++    receiverSky = aoTopSky(vec3(start*grid+minPoint,z));
+     #if SEA_FOG == 2
+     fogStopZ = plan && hasElevation ? elevationAt(start) : z;
+     #endif
+@@ -374,6 +379,7 @@ void main() {
+           vec3 normal = profiled >= 0.0 ? face : vec3(coastNormal(point-0.5),0.0);
+           vec2 wall = point*grid+minPoint;
+           receiverSun = cliffSunAt(vec3(wall,landHit),normal);
++          receiverSky = aoCliffSky(vec3(wall,landHit),normal);
+           if (rockMaterialEnabled) {
+             vec2 rim = profiled >= 0.0 ? point-normal.xy*(cliffDistance(point)/grid) : point;
+             float rimHeight = max(elevationAt(rim),landHit);
+@@ -622,7 +628,10 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+   let casterProgram: WebGLProgram | undefined, horizonProgram: WebGLProgram | undefined;
+   let casterTexture: WebGLTexture | null = null, horizonTexture: WebGLTexture | null = null;
+   let casterKey = '', horizonKey = '', shadowBakes = 0;
++  let casterWidth = 0, casterHeight = 0;
+   let shadowWidth = 0, shadowHeight = 0;
++  let aoProgram: WebGLProgram | undefined, aoTexture: WebGLTexture | null = null;
++  let aoKey = '', aoBakes = 0, aoWidth = 0, aoHeight = 0;
+   let worldWidth = 0, worldHeight = 0, tile = 4;
+   let last: CoastSettings | undefined;
+   let lastStrait: Strait | undefined;
+@@ -748,41 +757,82 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     if (ctx.checkFramebufferStatus(ctx.FRAMEBUFFER) !== ctx.FRAMEBUFFER_COMPLETE) throw new Error('Could not allocate a terrain edge field.');
+     ctx.viewport(0, 0, w, h);
+   }
+-  function bakeTerrainShadow(w: number, h: number, relief: WebGLTexture, settings: CoastSettings,
+-    tapered: boolean, beachWidth: number, sun: SunSettings) {
++  function bakeCasters(w: number, h: number, relief: WebGLTexture, settings: CoastSettings,
++    tapered: boolean, beachWidth: number) {
+     const ctx = gl!;
+     const taper = tapered ? settings.taper : 0, ledge = tapered ? settings.ledge : 0;
+     const geometry = `${terrainBakes}/${settings.relief}/${taper}/${ledge}/${beachWidth}`;
+-    const key = `${geometry}/${sun.azimuth % 360}/${sun.elevation}`;
+-    if (key === horizonKey) return;
++    if (geometry === casterKey) return;
+     casterTexture ??= ctx.createTexture();
++    if (!casterTexture) throw new Error('Could not allocate the terrain caster field.');
++    ctx.bindFramebuffer(ctx.FRAMEBUFFER, framebuffer);
++    try {
++      const pass = casterProgram ??= program(casterFragment);
++      ctx.activeTexture(ctx.TEXTURE0);
++      configureTexture(casterTexture, ctx.LINEAR);
++      target(casterTexture,w,h,'RG',w !== casterWidth || h !== casterHeight);
++      ctx.useProgram(pass);
++      const uniform = (name: string) => ctx.getUniformLocation(pass,name);
++      ctx.uniform2f(uniform('minPoint'),min,min);
++      ctx.uniform1f(uniform('grid'),settings.grid);
++      ctx.uniform1f(uniform('reliefHeight'),settings.relief);
++      ctx.uniform1f(uniform('beachWidth'),beachWidth);
++      ctx.uniform1f(uniform('cliffTaper'),taper);
++      ctx.uniform1f(uniform('cliffLedge'),ledge);
++      ctx.uniform1f(uniform('sourceTile'),tile);
++      ctx.uniform2f(uniform('edgeWarp'),settings.variation,settings.size);
++      ctx.uniform1ui(uniform('shoreSeed'),settings.seed);
++      bindInput(pass,0,'land',outline);
++      bindInput(pass,1,'reliefMap',relief);
++      bindInput(pass,2,'cliffField',cliffDistance ?? shore);
++      bindInput(pass,3,'cliffShore',shore);
++      ctx.drawArrays(ctx.TRIANGLES,0,3);
++    } finally {
++      ctx.bindFramebuffer(ctx.FRAMEBUFFER,null);
++      ctx.activeTexture(ctx.TEXTURE0);
++    }
++    casterKey = geometry;
++    casterWidth = w; casterHeight = h;
++  }
++  function bakeAmbientOcclusion(w: number, h: number, relief: WebGLTexture, settings: CoastSettings, beachWidth: number) {
++    if (aoKey === casterKey || !casterTexture) return;
++    const ctx = gl!;
++    aoTexture ??= ctx.createTexture();
++    if (!aoTexture) throw new Error('Could not allocate the ambient occlusion field.');
++    const pass = aoProgram ??= program(aoFragment);
++    ctx.bindFramebuffer(ctx.FRAMEBUFFER, framebuffer);
++    try {
++      ctx.activeTexture(ctx.TEXTURE0);
++      configureTexture(aoTexture,ctx.LINEAR);
++      target(aoTexture,w,h,'R',w !== aoWidth || h !== aoHeight);
++      ctx.useProgram(pass);
++      const uniform = (name: string) => ctx.getUniformLocation(pass,name);
++      ctx.uniform1f(uniform('grid'),settings.grid);
++      ctx.uniform1f(uniform('reliefHeight'),settings.relief);
++      ctx.uniform1f(uniform('beachWidth'),beachWidth);
++      ctx.uniform1f(uniform('pixelStyle'),settings.pixel / 100);
++      bindInput(pass,0,'land',outline);
++      bindInput(pass,1,'reliefMap',relief);
++      bindInput(pass,2,'cliffField',cliffDistance ?? shore);
++      bindInput(pass,3,'aoCasters',casterTexture);
++      ctx.drawArrays(ctx.TRIANGLES,0,3);
++    } finally {
++      ctx.bindFramebuffer(ctx.FRAMEBUFFER,null);
++      ctx.activeTexture(ctx.TEXTURE0);
++    }
++    aoKey = casterKey;
++    aoWidth = w; aoHeight = h;
++    canvas.dataset.aoBakes = String(++aoBakes);
++  }
++  function bakeTerrainShadow(w: number, h: number, settings: CoastSettings, sun: SunSettings) {
++    const key = `${casterKey}/${sun.azimuth % 360}/${sun.elevation}`;
++    if (key === horizonKey || !casterTexture) return;
++    const ctx = gl!;
+     horizonTexture ??= ctx.createTexture();
+-    if (!casterTexture || !horizonTexture) throw new Error('Could not allocate the terrain shadow field.');
++    if (!horizonTexture) throw new Error('Could not allocate the terrain shadow field.');
+     const allocate = w !== shadowWidth || h !== shadowHeight;
+     ctx.bindFramebuffer(ctx.FRAMEBUFFER, framebuffer);
+     try {
+-      if (geometry !== casterKey) {
+-        const pass = casterProgram ??= program(casterFragment);
+-        ctx.activeTexture(ctx.TEXTURE0);
+-        configureTexture(casterTexture, ctx.NEAREST);
+-        target(casterTexture,w,h,'RG',allocate);
+-        ctx.useProgram(pass);
+-        const uniform = (name: string) => ctx.getUniformLocation(pass,name);
+-        ctx.uniform2f(uniform('minPoint'),min,min);
+-        ctx.uniform1f(uniform('grid'),settings.grid);
+-        ctx.uniform1f(uniform('reliefHeight'),settings.relief);
+-        ctx.uniform1f(uniform('beachWidth'),beachWidth);
+-        ctx.uniform1f(uniform('cliffTaper'),taper);
+-        ctx.uniform1f(uniform('cliffLedge'),ledge);
+-        ctx.uniform1f(uniform('sourceTile'),tile);
+-        ctx.uniform2f(uniform('edgeWarp'),settings.variation,settings.size);
+-        ctx.uniform1ui(uniform('shoreSeed'),settings.seed);
+-        bindInput(pass,0,'land',outline);
+-        bindInput(pass,1,'reliefMap',relief);
+-        bindInput(pass,2,'cliffField',cliffDistance ?? shore);
+-        bindInput(pass,3,'cliffShore',shore);
+-        ctx.drawArrays(ctx.TRIANGLES,0,3);
+-      }
+       const pass = horizonProgram ??= program(SHADOW_HORIZON);
+       const { axis } = sunLighting(sun);
+       ctx.activeTexture(ctx.TEXTURE0);
+@@ -799,7 +849,6 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       ctx.bindFramebuffer(ctx.FRAMEBUFFER,null);
+       ctx.activeTexture(ctx.TEXTURE0);
+     }
+-    casterKey = geometry;
+     horizonKey = key;
+     shadowWidth = w; shadowHeight = h;
+     canvas.dataset.shadowBakes = String(++shadowBakes);
+@@ -1004,7 +1053,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
+       strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
+       beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame,
+-      castShadows = false, skyColor?: readonly [number, number, number]) {
++      castShadows = false, skyColor?: readonly [number, number, number], ambientOcclusion = 0) {
+       if (gl.isContextLost()) return;
+       const fogView = fog?.view;
+       let terrainBaked = false;
+@@ -1221,9 +1270,12 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       const softShadow = shadowStrength > 0 && sun?.shadowMode === 'contact' && sun.softness > 0;
+       const shadowRadius = softShadow && sun ? Math.tan(sun.softness * Math.PI / 360) /
+         Math.cos(sun.elevation * Math.PI / 180) : 0;
+-      if (shadowStrength && sun) bakeTerrainShadow(shelfWidth,shelfHeight,relief,settings,
+-        cliffActive,beachActive ? settings.beachWidth : 0,sun);
+       const wetView = !plan && water?.plane && water.opacity > 0 ? water : undefined;
++      const ao = !plan && sun && sun.skyFill > 0 ? ambientOcclusion : 0;
++      const beachHeightWidth = beachActive ? settings.beachWidth : 0;
++      if (shadowStrength || ao) bakeCasters(shelfWidth,shelfHeight,relief,settings,cliffActive,beachHeightWidth);
++      if (shadowStrength && sun) bakeTerrainShadow(shelfWidth,shelfHeight,settings,sun);
++      if (ao) bakeAmbientOcclusion(shelfWidth,shelfHeight,relief,settings,beachHeightWidth);
+       const reflect = wetView?.islandReflection ?? 0;
+       const wakeStrength = wetView && waves && interpolate ? waves.wake / 100 : 0;
+       if (wakeStrength && wetView) bakeWake(shelfWidth,shelfHeight,ISLAND_WATER_HEIGHT+wetView.height,
+@@ -1241,6 +1293,10 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       const draw = fogProgram ?? (shelfActive ? (shelfViewProgram ??= program(surface(true)))
+         : water ? (waterViewProgram ??= program(surface(false, true))) : landProgram);
+       gl.useProgram(draw);
++      bindInput(draw,14,'aoCasters',casterTexture ?? shore);
++      bindInput(draw,15,'aoTops',aoTexture ?? shore);
++      gl.uniform1f(gl.getUniformLocation(draw,'aoStrength'),ao);
++      gl.uniform1f(gl.getUniformLocation(draw,'aoWaterline'),wetView ? ISLAND_WATER_HEIGHT+wetView.height : -4);
+       bindInput(draw,13,'terrainShadow',horizonTexture ?? shore);
+       gl.uniform2f(gl.getUniformLocation(draw,'shadowPad'),MAX_SHADOW_REACH,MAX_SHADOW_REACH);
+       gl.uniform1f(gl.getUniformLocation(draw,'terrainShadowStrength'),shadowStrength);
+@@ -1354,6 +1410,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       canvas.dataset.projection = plan ? 'plan' : 'oblique';
+       canvas.dataset.cliffMode = rock?.mode ?? 'off';
+       canvas.dataset.terrainShadows = shadowStrength ? (softShadow ? 'contact' : 'hard') : 'off';
++      canvas.dataset.aoStrength = String(ao);
+       canvas.dataset.seaFogPass = String(fog?.pass ?? 0);
+       canvas.dataset.gridUnit = String(grid);
+       canvas.dataset.reliefTriangles = meshActive ? String(meshTriangles) : '0';
+@@ -1362,6 +1419,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       lost.abort();
+       if (casterProgram) gl.deleteProgram(casterProgram);
+       if (horizonProgram) gl.deleteProgram(horizonProgram);
++      if (aoProgram) gl.deleteProgram(aoProgram);
++      gl.deleteTexture(aoTexture);
+       gl.deleteTexture(casterTexture);
+       gl.deleteTexture(horizonTexture);
+       gl.deleteProgram(build);
+diff --git a/src/texture-study/lowlands/terrain-ao.ts b/src/texture-study/lowlands/terrain-ao.ts
+new file mode 100644
+index 0000000..fc4c13c
+--- /dev/null
++++ b/src/texture-study/lowlands/terrain-ao.ts
+@@ -0,0 +1,72 @@
++import { shadowHeightEncoding } from './terrain-shadow';
++
++const horizons = `
++uniform sampler2D aoCasters;
++const vec2 aoAxes[8] = vec2[8](
++  vec2(1,0),vec2(0.707,0.707),vec2(0,1),vec2(-0.707,0.707),
++  vec2(-1,0),vec2(-0.707,-0.707),vec2(0,-1),vec2(0.707,-0.707)
++);
++const float aoDistance[5] = float[5](1.5,2.5,4.0,6.5,10.0);
++float aoHorizon(vec3 local, vec2 axis, float tangent) {
++  vec2 size = vec2(textureSize(aoCasters,0));
++  float occlusion = 0.0;
++  for (int i=0;i<5;i++) {
++    float reach = aoDistance[i];
++    vec2 sampleAt = local.xy+axis*reach;
++    if (any(lessThan(sampleAt,vec2(0.0))) || any(greaterThanEqual(sampleAt,size))) break;
++    float rise = unpackShadowHeight(texture(aoCasters,sampleAt/size).rg)-local.z-0.18;
++    float slope = max(0.0,rise/reach-tangent);
++    float blocked = slope*slope/(0.18+slope*slope);
++    occlusion = max(occlusion,blocked*(1.0-0.50*reach/10.0));
++  }
++  return occlusion;
++}`;
++
++export const AO_TOP_BAKE = `
++${shadowHeightEncoding}
++${horizons}
++out vec4 color;
++void main() {
++  vec2 p = gl_FragCoord.xy/grid;
++  if (!shadowLand(p)) {
++    color = vec4(0.0,0.0,0.0,1.0);
++    return;
++  }
++  vec3 local = vec3(gl_FragCoord.xy,elevationAt(p));
++  vec2 grade = reliefGrade(p);
++  float occlusion = 0.0;
++  for (int i=0;i<8;i++) {
++    vec2 axis = aoAxes[i];
++    // A continuous incline is not a crevice. Count only blockers above its tangent.
++    occlusion += aoHorizon(local,axis,max(0.0,dot(grade,axis)));
++  }
++  color = vec4(min(0.65,occlusion*0.20),0.0,0.0,1.0);
++}`;
++
++export const AO_RECEIVERS = `
++${horizons}
++uniform sampler2D aoTops;
++uniform float aoStrength, aoWaterline;
++float aoSkyTransmission(float occlusion) {
++  return 1.0-min(0.85,aoStrength*occlusion);
++}
++float aoTopSky(vec3 world) {
++  if (aoStrength <= 0.0 || world.z < aoWaterline) return 1.0;
++  vec2 uv = (world.xy-minPoint)/vec2(textureSize(aoTops,0));
++  return aoSkyTransmission(texture(aoTops,uv).r);
++}
++float aoCliffSky(vec3 world, vec3 normal) {
++  if (aoStrength <= 0.0 || world.z < aoWaterline || length(normal.xy) < 0.1) return 1.0;
++  vec2 outward = normalize(normal.xy);
++  // Sample the hemisphere in front of the rock, not the cliff's own interior.
++  vec3 local = vec3(world.xy-minPoint+outward*0.65,world.z+0.12);
++  float occlusion = 0.0, weights = 0.0;
++  for (int i=0;i<8;i++) {
++    vec2 axis = aoAxes[i];
++    float weight = max(0.0,dot(outward,axis));
++    if (weight <= 0.08) continue;
++    occlusion += weight*aoHorizon(local,axis,0.0);
++    weights += weight;
++  }
++  return aoSkyTransmission(min(0.65,1.15*occlusion/max(weights,0.01)));
++}`;
+diff --git a/src/texture-study/lowlands/terrain-shadow.ts b/src/texture-study/lowlands/terrain-shadow.ts
+index 70a7e94..7425217 100644
+--- a/src/texture-study/lowlands/terrain-shadow.ts
++++ b/src/texture-study/lowlands/terrain-shadow.ts
+@@ -4,7 +4,7 @@ const floor = -4;
+ const heightRange = MAX_RELIEF_HEIGHT - floor;
+ const step = 0.75;
+ export const MAX_SHADOW_REACH = Math.ceil(heightRange / Math.tan(Math.PI / 18));
+-const encoding = `
++export const shadowHeightEncoding = `
+ vec2 packShadowHeight(float z) {
+   float code = floor(clamp((z + ${-floor}.0) / ${heightRange}.0,0.0,1.0)*65535.0+0.5);
+   float hi = floor(code/256.0);
+@@ -14,7 +14,7 @@ float unpackShadowHeight(vec2 encoded) {
+   return dot(encoded,vec2(65280.0,255.0))*${heightRange}.0/65535.0-${-floor}.0;
+ }`;
+ 
+-const casterSurface = `
++export const casterSurface = `
+ bool shadowLand(vec2 p) {
+   vec2 cell = p-0.5;
+   vec4 contour = coastCorners(ivec2(floor(cell)));
+@@ -36,7 +36,7 @@ vec2 shadowCliffProfile(vec2 p, float distance, out float rimHeight) {
+ 
+ // Appended to the same coast, relief and cliff functions used by the visible pass.
+ export const SHADOW_CASTERS = `
+-${encoding}
++${shadowHeightEncoding}
+ ${casterSurface}
+ out vec4 color;
+ void main() {
+@@ -66,7 +66,7 @@ uniform sampler2D casters;
+ uniform vec2 axis, fieldPad;
+ uniform float rise, highest;
+ out vec4 color;
+-${encoding}
++${shadowHeightEncoding}
+ void main() {
+   vec2 point = gl_FragCoord.xy-fieldPad;
+   ivec2 size = textureSize(casters,0);
+@@ -88,7 +88,7 @@ void main() {
+ }`;
+ 
+ export const SHADOW_RECEIVER = `
+-${encoding}
++${shadowHeightEncoding}
+ ${casterSurface}
+ uniform sampler2D terrainShadow;
+ uniform vec2 shadowPad;
+diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts
+index 03f40d9..f9f765a 100644
+--- a/src/texture-study/terrain-surface.ts
++++ b/src/texture-study/terrain-surface.ts
+@@ -31,9 +31,10 @@ export function createFlatLowlandsTerrain(canvas: HTMLCanvasElement, onLost: ()
+       beaches: boolean, water: Parameters<typeof gpu.render>[12], fog?: SeaFogFrame, waves?: Parameters<typeof gpu.render>[14],
+       castShadows = false,
+       skyColor?: Parameters<typeof gpu.render>[16],
++      ambientOcclusion = 0,
+     ) {
+       gpu.render(frame, camera, plan, settings, ground, sun, showSeabed, strait,
+-        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows, skyColor);
++        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows, skyColor, ambientOcclusion);
+     },
+   };
+ }

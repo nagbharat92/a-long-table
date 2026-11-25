@@ -229,18 +229,6 @@ test('unlit views and hidden water disable controls consistently without losing 
   await expect(page.getByRole('slider', { name: 'Shallow color noise', exact: true })).toHaveValue('12');
 });
 
-test('Landform study round-trip preserves the water palette and noise settings', async ({ page }) => {
-  await ready(page, `${islandURL}&waterDeep=20,90,115&waterNoiseShallow=4`);
-  await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-  await expect.poll(() => parameters(page)).toMatchObject({ waterDeep: '20,90,115', waterNoiseShallow: '4' });
-  await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-  await expect(surface(page)).toHaveAttribute('data-presentation', 'webgl');
-  await expect(page.getByLabel('Deep water color', { exact: true })).toHaveValue('#145a73');
-  await expect(page.getByRole('slider', { name: 'Shallow color noise', exact: true })).toHaveValue('4');
-  await expect.poll(() => parameters(page)).toMatchObject({ seed: '153025', waterDeep: '20,90,115', waterNoiseShallow: '4' });
-});
-
 test('noise alone animates water, but disabled patches, zero speed or zero amplitudes are calm', async ({ page }) => {
   const layers = 'water:surfaceResponse=0,surfaceHighlights=0,waves=0,shoreFoam=0,colorPatches=1';
   await ready(page, `${islandURL.replace('water=still', 'water=animated')}&layers=${layers}&waterNoiseShallow=12&waterNoiseDeep=3`);

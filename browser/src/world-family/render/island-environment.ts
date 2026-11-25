@@ -25,6 +25,8 @@ import { createIslandShoreMesh, shoreMeshSample, shoreMeshTriangles, type Island
 import { cloudTransmission } from './island-cloud-shadows';
 import { cloudLitChannel } from './island-cloud-lighting';
 import type { CloudReflectionField } from './island-cloud-reflections';
+import type { SettlementSettings } from './island-settlements';
+import { settlementOverlayColor } from './island-settlement-overlay';
 
 export { ISLAND_SEA } from './island-shore-water';
 export { createCoastField } from './island-shore-field';
@@ -85,7 +87,7 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
-  options: { mainRoad?: boolean; clouds?: boolean } = {},
+  options: { mainRoad?: boolean; clouds?: boolean; settlements?: Partial<SettlementSettings>; settlementCandidates?: boolean } = {},
 ) {
   const mainRoadEnabled = options.mainRoad === true;
   let cloudsEnabled = options.clouds === true, cloudSeconds = 0, cloudReflectionsEnabled = false;
@@ -104,7 +106,8 @@ export function createIslandEnvironment(
   const cloudReflection: CloudReflectionField = {
     seed: world.seed, seconds: () => cloudSeconds, enabled: () => cloudsEnabled && cloudReflectionsEnabled,
   };
-  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
+  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun,
+    profile, island.triangles, true, mainRoadEnabled, options.settlements);
   const unlitOcean = createIslandOcean(world.seed);
   let waterDepth: IslandWaterDepth | undefined;
   let depthLand = island.triangles, depthBed = island.beach.underwaterTriangles;
@@ -150,6 +153,7 @@ export function createIslandEnvironment(
     shadowSeabed = island.beach.underwaterTriangles;
   }
   return {
+    get settlementCandidates() { return options.settlementCandidates === true; },
     get surface() { return surface; },
     get shore() { return shore; },
     get shoreMesh() { return beachMesh(); },
@@ -199,11 +203,11 @@ export function createIslandEnvironment(
         : activeIslandSeabedTriangles(island, { seabed: layers.seabed.visible });
       const roadPlan = projection === 'plan' && mainRoadEnabled && !customLayers && !diagnostics.groundMask
         && !inspect;
-      const shadeTriangle = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
+      const shadeBase = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
         const base = colors.levels[triangle.level];
-        const weight = triangle.level === 0 && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
-          ? surface.mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
-        const road = surface.roadColor(point.x, point.y);
+        const weight = triangle.plane === 'top' && !triangle.submerged
+          ? surface.mainRoad?.coverage(point.x, point.y, point.z) ?? 0 : 0;
+        const road = surface.roadColor(point.x, point.y, point.z);
         return [
           base[0] + (road[0] - base[0]) * weight,
           base[1] + (road[1] - base[1]) * weight,
@@ -213,18 +217,23 @@ export function createIslandEnvironment(
         ? (triangle: LandTriangle, point: { x: number; y: number; z: number }) =>
           surface.shadeLayer(triangle, point, layers[classifyTriangleLayer(triangle)], diagnostics)
         : diagnostics.regions ? surface.regions : surface.shade;
+      const shadeTriangle = (triangle: LandTriangle, point: LandVertex) => {
+        const base = projection === 'plan' && !roadPlan && !customLayers && !inspect && !diagnostics.groundMask
+          ? colors.levels[triangle.level] : shadeBase(triangle, point);
+        return settlementOverlayColor(surface.settlements, triangle, point, base, diagnostics, options.settlementCandidates);
+      };
       const raster = rasterLandform(projection, colors, [], {
         triangles: projection === 'plan' ? landTriangles : [...landTriangles, ...seabedTriangles],
         viewport, diagnostics, camera,
-        shade: shadeTriangle, shadePlan: Boolean(diagnostics.regions || diagnostics.groundMask || customLayers || mainRoadEnabled),
+        shade: shadeTriangle, shadePlan: Boolean(diagnostics.regions || diagnostics.groundMask || customLayers || mainRoadEnabled || options.settlements),
       });
       const cloudActive = cloudsEnabled && projection !== 'plan' && !inspect
         && !diagnostics.groundMask && !hasActiveMeshInspection(diagnostics.layers);
       const ambientRaster = cloudActive ? rasterLandform(projection, colors, [], {
         triangles: [...landTriangles, ...seabedTriangles], viewport, camera,
-        shade: (triangle, point) => customLayers
+        shade: (triangle, point) => settlementOverlayColor(surface.settlements, triangle, point, customLayers
           ? surface.shadeLayer(triangle, point, layers[classifyTriangleLayer(triangle)], diagnostics, 1, 0)
-          : surface.shade(triangle, point, 0),
+          : surface.shade(triangle, point, 0), diagnostics, options.settlementCandidates),
       }) : undefined;
       const width = viewport.width, height = viewport.height, size = width * height;
       if (projection !== 'plan' && rabbit) {

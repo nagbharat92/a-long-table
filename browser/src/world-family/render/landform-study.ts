@@ -38,11 +38,6 @@ export interface LandRenderOptions {
   diagnostics?: LandDiagnostics;
 }
 
-export function studyScreenPoint(point: LandVertex, projection: LandProjection): LandVertex {
-  const p = projectLandVertex(point, projection);
-  return { x: p.x + STUDY_ORIGIN.x, y: p.y + STUDY_ORIGIN.y, z: p.z };
-}
-
 function rasterTriangle(
   raster: LandRaster, triangle: LandTriangle, projection: LandProjection, color: readonly number[],
   shade?: LandRenderOptions['shade'],

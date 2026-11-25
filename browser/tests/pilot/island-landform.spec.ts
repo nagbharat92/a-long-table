@@ -37,12 +37,12 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
     expect(triangles).toBeGreaterThan(0);
     // Curved beaches retain their non-coplanar faces; only coplanar faces merge.
     expect(triangles).toBeLessThan(Number(await canvas.getAttribute('data-source-triangles')));
-    const primary = page.locator('.p-primary-controls').getByRole('button', { name: 'Generate', exact: true });
+    const form = page.locator('.study-seed-form');
+    const primary = form.getByRole('button');
     await expect(primary).toBeInViewport();
+    await expect(form.getByRole('textbox')).toHaveValue('41');
+    await form.getByRole('textbox').fill('12');
     await primary.click();
-    await expect(canvas).toHaveAttribute('data-seed', '42');
-    await page.getByLabel('Island seed', { exact: true }).fill('12');
-    await page.getByRole('button', { name: 'Use seed', exact: true }).click();
     await expect(canvas).toHaveAttribute('data-seed', '12');
     await page.getByRole('button', { name: 'Elevation plan', exact: true }).click();
     await expect(canvas).toHaveAttribute('data-projection', 'plan');
@@ -51,12 +51,7 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
     await page.locator('.p-panel-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
     expect(await primary.boundingBox()).toEqual(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-    await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-    await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-    await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-    await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-    await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'island-landform');
-    await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+    await expect(page.getByRole('link', { name: 'Landform study', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'View V1 with this seed', exact: true }).click();
     await expect(page.locator('.pilot')).toHaveAttribute('data-world-version', 'v1');
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
@@ -65,3 +60,13 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
     expect(errors).toEqual([]);
   });
 }
+
+test('retired Landform study links report removal and recover through Home', async ({ page }) => {
+  await page.goto('/#/island?version=v2&source=reference&projection=compare');
+  await expect(page.getByRole('alert')).toContainText('The Landform study has been removed');
+  await expect(page.locator('.p-stage canvas')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Island Explorer', exact: true }).click();
+  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('[data-island-surface="true"]')).toHaveAttribute('data-seed', '902479');
+});

@@ -1,14 +1,53 @@
 import { describe, expect, it } from 'vitest';
+import type { Point } from './core/contracts';
 import { generateIslandLandform } from './core/island-landform';
 import { COMMONS_FRONTAGE, COMMONS_RADIUS, createIslandMainRoad, MAIN_ROAD_MIN_BEACH_AREA, MAIN_ROAD_WIDTH } from './render/island-main-road';
 import { createIslandShoreField } from './render/island-shore-field';
 import { createIslandSurface } from './render/island-surface';
 import { rasterLandform, type LandPalette } from './render/landform-study';
-import { ascentHeightAt, ascentSectionPosition } from './core/island-ascents';
+import { ascentHeightAt, ascentSectionPolygon, ascentSectionPosition, type IslandAscent } from './core/island-ascents';
+import { containsLandPoint } from './core/landform-study';
 import { crossesItself } from './render/island-road-layout';
+import { createGroundBeachClearance } from './render/island-ground-mask';
+
+function onFlatLanding(ascents: readonly IslandAscent[], point: Point): boolean {
+  return ascents.some(ascent => {
+    const section = ascent.sections.at(-1);
+    return ascent.lowerLevel === 0 && section?.role === 'pocket'
+      && section.fromHeight === 0 && section.toHeight === 0
+      && containsLandPoint(ascentSectionPolygon(ascent, section), point);
+  });
+}
 
 describe('village commons road prototype', () => {
-  it.each([902497, 902498, 902500, 902502, 902486, 902479, 153028, 77, 5, 19])('connects every eligible beach with deterministic safe routes for seed %i', seed => {
+  it('keeps the commons connected to the gully on seed 902506', () => {
+    const island = generateIslandLandform(902506), before = structuredClone(island);
+    const shore = createIslandShoreField(island.world);
+    const surface = createIslandSurface(island.world, shore, island.ascents, island.edges, island.beach,
+      undefined, island.coast ?? island.cove, island.triangles);
+    const road = createIslandMainRoad(island.world, island.triangles, island.ascents, shore,
+      (x, y) => surface.material(x, y) === 'turf',
+      (x, y) => ['dry-sand', 'wet-sand'].includes(surface.material(x, y)),
+      (x, y) => surface.material(x, y) === 'dry-sand');
+    expect(road.routes).toHaveLength(road.beaches);
+    expect(road.unconnected).toEqual([]);
+    expect(road.uplandRoutes).toHaveLength(1);
+    expect(road.uplandIssue).toBeUndefined();
+    const approach = road.uplandRoutes[0], commons = road.commons!, climb = road.ascentRoad!;
+    expect(Math.hypot(commons.center.x - approach.slopeEntrance.x, commons.center.y - approach.slopeEntrance.y))
+      .toBeLessThanOrEqual(COMMONS_RADIUS + MAIN_ROAD_WIDTH * 6);
+    expect(climb.points[0]).toEqual({ ...approach.points[0], z: 0 });
+    expect(climb.points.at(-1)).toEqual(climb.summitEntrance);
+    expect(climb.summitEntrance.z).toBe(16);
+    expect(climb.status).toBe('partial');
+    expect(climb.message).toContain('no open upland arrival fits');
+    expect(climb.arrival).toBeUndefined();
+    for (const point of climb.points) {
+      expect(road.coverage(point.x, point.y, point.z)).toBeGreaterThan(0.9);
+    }
+    expect(island).toEqual(before);
+  });
+  it.each([902497, 902498, 902500, 902502, 902486, 902479, 902482, 902488, 153028, 77, 5, 19, 2])('connects every eligible beach with deterministic safe routes for seed %i', seed => {
     const island = generateIslandLandform(seed), before = structuredClone(island);
     const shore = createIslandShoreField(island.world);
     const surface = createIslandSurface(island.world, shore, island.ascents, island.edges, island.beach,
@@ -65,7 +104,11 @@ describe('village commons road prototype', () => {
         expect(route.mouth.boundary).toEqual(route.beachEntrance);
         const next = route.points[1], head = Math.hypot(next.x - start.x, next.y - start.y);
         expect(((start.x - next.x) * route.mouth.outward.x
-          + (start.y - next.y) * route.mouth.outward.y) / head).toBeGreaterThanOrEqual(0.9);
+          + (start.y - next.y) * route.mouth.outward.y) / head).toBeGreaterThanOrEqual(Math.SQRT1_2);
+        const mouthHeading = route.mouth.points[1];
+        const mouthLength = Math.hypot(mouthHeading.x - start.x, mouthHeading.y - start.y);
+        expect(-((next.x - start.x) * (mouthHeading.x - start.x)
+          + (next.y - start.y) * (mouthHeading.y - start.y)) / (head * mouthLength)).toBeGreaterThan(0.98);
         for (let i = 1; i < route.points.length - 1; i++) {
           const a = route.points[i - 1], b = route.points[i], c = route.points[i + 1];
           const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y);
@@ -156,8 +199,16 @@ describe('village commons road prototype', () => {
         const ascent = island.ascents.find(item => item.id === route.ascentId)!;
         expect(ascent.lowerLevel).toBe(0);
         const last = ascent.sections.at(-1)!;
-        expect(route.slopeEntrance).toEqual(ascentSectionPosition(ascent, last, last.to));
+        expect(route.slopeEntrance).toEqual(ascentSectionPosition(ascent, last, last.from));
         expect(Math.hypot(end.x - route.slopeEntrance.x, end.y - route.slopeEntrance.y)).toBeLessThanOrEqual(8);
+        const climb = road.ascentRoad!;
+        expect(climb.ascentId).toBe(route.ascentId);
+        expect(climb.status).toBe('ready');
+        expect(climb.points[0]).toEqual({ ...end, z: 0 });
+        const before = route.points[1], after = climb.points[1];
+        expect(((end.x - before.x) * (after.x - end.x) + (end.y - before.y) * (after.y - end.y))
+          / (Math.hypot(end.x - before.x, end.y - before.y) * Math.hypot(after.x - end.x, after.y - end.y)))
+          .toBeGreaterThanOrEqual(0.9);
       }
       for (const route of network) {
         expect(route.points.at(-1)).toEqual(route.commonsEntrance);
@@ -199,11 +250,13 @@ describe('village commons road prototype', () => {
         const i = y * width + x;
         covered++;
         expect(raster.depth[i]).toBeCloseTo(0, 7);
-        expect(raster.levels[i]).toBe(0);
+        const point = { x: x + 0.5, y: y + 0.5 };
+        expect(raster.levels[i] === 0 || onFlatLanding(island.ascents, point)).toBe(true);
         expect(raster.beach?.[i]).toBe(0);
         expect(grass(x + 0.5, y + 0.5)).toBe(true);
         if (road.sandCoverage(x + 0.5, y + 0.5) > 0) sandCarried++;
-        expect(island.ascents.some(ascent => ascentHeightAt(ascent, { x: x + 0.5, y: y + 0.5 }) !== undefined)).toBe(false);
+        const onAscent = island.ascents.some(ascent => ascentHeightAt(ascent, point) !== undefined);
+        expect(!onAscent || onFlatLanding(island.ascents, point)).toBe(true);
       }
       expect(covered).toBeGreaterThan(0);
       expect(sandCarried).toBeGreaterThan(road.routes.length * 8);
@@ -231,16 +284,47 @@ describe('village commons road prototype', () => {
     expect(island).toEqual(before);
   });
 
+  it('joins the marked beach entrance through the flat gully landing instead of folding back toward the sand', () => {
+    const island = generateIslandLandform(902492), before = structuredClone(island);
+    const surface = createIslandSurface(island.world, undefined, island.ascents, island.edges, island.beach,
+      undefined, island.coast, island.triangles, true, true);
+    const road = surface.mainRoad!;
+    expect(road.status, road.message).toBe('ready');
+    const beach = road.routes.find(route => route.beachEntrance.y > 250)!;
+    expect(beach.beachEntrance).toEqual({ x: 179.5, y: 264.5 });
+    const width = island.world.width * island.world.tileSize, height = island.world.height * island.world.tileSize;
+    const sand = Uint8Array.from({ length: width * height }, (_, i) =>
+      Number(surface.material(i % width + 0.5, Math.floor(i / width) + 0.5) === 'dry-sand'));
+    const clearance = createGroundBeachClearance(width, height, sand);
+    let peak = 0, escaped = false;
+    for (let i = 1; i < beach.points.length && !escaped; i++) {
+      const a = beach.points[i - 1], b = beach.points[i], steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
+      for (let step = 0; step <= steps; step++) {
+        const point = { x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps, z: 0 };
+        const inland = clearance(point);
+        expect(inland, 'beach approach folded back before clearing the funnel').toBeGreaterThanOrEqual(peak - road.width / 2);
+        peak = Math.max(peak, inland);
+        if (inland >= road.width * 4) { escaped = true; break; }
+      }
+    }
+    expect(escaped).toBe(true);
+    const foot = road.uplandRoutes[0].points[0];
+    expect(onFlatLanding(island.ascents, foot)).toBe(true);
+    expect(road.coverage(foot.x, foot.y)).toBeGreaterThan(0.9);
+    expect(road.ascentRoad!.points[0]).toEqual({ ...foot, z: 0 });
+    expect(island).toEqual(before);
+  });
+
   it.each([0, 1, 2, 3, 7, 11, 41, 71])('preserves beach connectivity on additional seed %i', seed => {
     const island = generateIslandLandform(seed), shore = createIslandShoreField(island.world);
     const surface = createIslandSurface(island.world, shore, island.ascents, island.edges, island.beach,
       undefined, island.coast, island.triangles, true, true);
     const road = surface.mainRoad!;
-    if (seed === 1 || seed === 2) {
+    if (seed === 1) {
       expect(road.status).toBe('partial');
       expect(road.beaches).toBe(4);
       expect(road.routes).toHaveLength(3);
-      expect(road.unconnected.map(issue => issue.beachId)).toEqual(seed === 1 ? [2] : [0]);
+      expect(road.unconnected.map(issue => issue.beachId)).toEqual([2]);
     } else {
       expect(road.status, road.message).toBe('ready');
       expect(road.routes).toHaveLength(road.beaches);

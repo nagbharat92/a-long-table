@@ -15,6 +15,9 @@ describe('canonical shell', () => {
       'src/debug.ts', 'src/destinations.ts',
       'src/island-versions.ts', 'src/island-versions.css',
       'src/landform-study.ts', 'src/landform-study.css', 'src/styles.css',
+      'src/world-family/landform-study.ts', 'src/world-family/core/landform-generation.ts',
+      'src/core/landform-study.ts', 'src/render/landform-study.ts',
+      'public/demo-thumbnails/landforms.jpg',
       'public/world-family/v1', 'public/previews',
       'tests/capture-previews.mjs', 'playwright.config.ts',
     ]) {

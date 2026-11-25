@@ -31,7 +31,7 @@ export function mountFoliageFamily(shell: PilotShell, params: URLSearchParams): 
     lifecycle.abort();
     shell.signal.removeEventListener('abort', destroy);
     host.release();
-    shell.root.classList.remove('foliage-family');
+    shell.root.classList.remove('foliage-family', 'has-study-side-panel');
     shell.stage.replaceChildren();
     shell.subject.replaceChildren();
     shell.primary.replaceChildren();
@@ -48,7 +48,8 @@ export function mountFoliageFamily(shell: PilotShell, params: URLSearchParams): 
     },
   };
   if (shell.signal.aborted) { destroy(); return controller; }
-  shell.root.classList.add('foliage-family');
+  shell.root.classList.add('foliage-family', 'has-study-side-panel');
+  shell.root.querySelector('.p-route-nav')?.remove();
   if (!asset) {
     shell.subject.append(el('h1', '', 'Foliage Explorer'));
     shell.showError(new RangeError(`Unknown foliage asset "${requested}". Choose a supported foliage tab.`));

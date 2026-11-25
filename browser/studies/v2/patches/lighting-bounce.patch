@@ -1,0 +1,299 @@
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 170ce63..44aaa50 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -62,7 +62,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+   for (const key of ['seed', 'view', 'studyView', 'studySeeds',
+-    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
++    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', 'bounceStrength', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+     if (value !== null) parameters.set(key, value);
+@@ -148,13 +148,14 @@ async function mountView(
+   }
+   let sun = readSun(parameters);
+   let skyCoolness = lighting ? readSkyCoolness(parameters) : DEFAULT_SKY_COOLNESS;
+-  function readAo(params: URLSearchParams) {
+-    const raw = params.get('aoStrength') ?? '0';
++  function readPercent(params: URLSearchParams, key: 'aoStrength' | 'bounceStrength', label: string) {
++    const raw = params.get(key) ?? '0';
+     const value = Number(raw);
+-    if (!/^\d{1,3}$/.test(raw) || value > 100) throw new Error('AO strength must be a whole percentage from 0 to 100.');
++    if (!/^\d{1,3}$/.test(raw) || value > 100) throw new Error(`${label} must be a whole percentage from 0 to 100.`);
+     return value;
+   }
+-  let aoStrength = lighting ? readAo(parameters) : 0;
++  let aoStrength = lighting ? readPercent(parameters, 'aoStrength', 'AO strength') : 0;
++  let bounceStrength = lighting ? readPercent(parameters, 'bounceStrength', 'Bounce strength') : 0;
+   function readAoMultiplier(params: URLSearchParams) {
+     const raw = params.get('aoMultiplier') ?? '1';
+     const value = Number(raw);
+@@ -288,7 +289,7 @@ async function mountView(
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+       lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+         showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined, aoStrength * aoMultiplier / 100);
++        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined, aoStrength * aoMultiplier / 100, bounceStrength / 100);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -516,7 +517,7 @@ async function mountView(
+       format: value => `${value}%`,
+       onInput(value) {
+         aoStrength = value;
+-        changeAo();
++        changeIndirectLight();
+       },
+     }) : undefined;
+     const multiplierControl = lighting ? kitSlider('AO multiplier', {
+@@ -524,16 +525,25 @@ async function mountView(
+       format: value => `${value}×`,
+       onInput(value) {
+         aoMultiplier = value;
+-        changeAo();
++        changeIndirectLight();
+       },
+     }) : undefined;
+-    function changeAo() {
++    const bounceControl = lighting ? kitSlider('Bounce strength', {
++      min: 0, max: 100, value: bounceStrength, signal: shell.signal,
++      format: value => `${value}%`,
++      onInput(value) {
++        bounceStrength = value;
++        changeIndirectLight();
++      },
++    }) : undefined;
++    function changeIndirectLight() {
+       try {
+         updateAoControls();
+         drawProposal();
+         const url = new URLSearchParams(location.hash.split('?')[1]);
+         if (aoStrength) url.set('aoStrength', String(aoStrength)); else url.delete('aoStrength');
+         if (aoMultiplier !== 1) url.set('aoMultiplier', String(aoMultiplier)); else url.delete('aoMultiplier');
++        if (bounceStrength) url.set('bounceStrength', String(bounceStrength)); else url.delete('bounceStrength');
+         options.change(url);
+       } catch (error) { shell.showError(error); }
+     }
+@@ -566,6 +576,10 @@ async function mountView(
+         multiplierControl.input.setAttribute('aria-valuetext', `${aoMultiplier}×`);
+         multiplierControl.input.disabled = noFill || aoStrength === 0;
+       }
++      if (bounceControl) {
++        bounceControl.input.setAttribute('aria-valuetext', `${bounceStrength}%`);
++        bounceControl.input.disabled = !sunEnabled || sun.intensity === 0;
++      }
+     }
+     function changeSun(next: SunSettings) {
+       try {
+@@ -695,6 +709,7 @@ async function mountView(
+     if (lighting) {
+       if (aoControl) sunControls.content.querySelector('button')?.before(aoControl.root);
+       if (multiplierControl) sunControls.content.querySelector('button')?.before(multiplierControl.root);
++      if (bounceControl) sunControls.content.querySelector('button')?.before(bounceControl.root);
+       shell.toolsContent.append(sunControls.content);
+     }
+     else accordion('Sun').replaceWith(sunControls.content);
+@@ -778,8 +793,9 @@ async function mountView(
+       sun = readSun(next);
+       if (lighting) skyCoolness = readSkyCoolness(next);
+       if (lighting) {
+-        aoStrength = readAo(next);
++        aoStrength = readPercent(next, 'aoStrength', 'AO strength');
+         aoMultiplier = readAoMultiplier(next);
++        bounceStrength = readPercent(next, 'bounceStrength', 'Bounce strength');
+       }
+       sunEnabled = readToggle(next, 'coastSun');
+       castShadows = lighting && readCastShadows(next);
+@@ -818,7 +834,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier,
++      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength,
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/texture-study/lowlands/beach-bounce.ts b/src/texture-study/lowlands/beach-bounce.ts
+new file mode 100644
+index 0000000..a702ba8
+--- /dev/null
++++ b/src/texture-study/lowlands/beach-bounce.ts
+@@ -0,0 +1,63 @@
++export const BEACH_BOUNCE = `
++uniform float bounceStrength;
++const float bounceOffsets[9] = float[9](-1.5,-1.15,-0.77,-0.38,0.0,0.38,0.77,1.15,1.5);
++const float bounceDistances[6] = float[6](2.5,5.5,9.0,14.0,20.0,27.0);
++
++bool clearBouncePath(vec3 origin, vec3 source) {
++  for (int i=1;i<=5;i++) {
++    vec3 at = mix(origin,source,float(i)/6.0);
++    vec2 p = (at.xy-minPoint)/grid;
++    if (shadowLand(p)) {
++      if (elevationAt(p)>at.z) return false;
++    } else {
++      float distance = cliffDistance(p);
++      float rim;
++      vec2 profile = shadowCliffProfile(p,distance,rim);
++      float fraction = (rim-at.z)/max(4.0,rim+4.0);
++      if (fraction>0.0 && distance<profileOffset(profile,min(fraction,1.0))) return false;
++    }
++  }
++  return true;
++}
++
++vec3 beachBounce(vec3 rock, vec3 normal, float directVisibility) {
++  if (bounceStrength <= 0.0 || sandReach <= 0.0 || rock.z < aoWaterline || length(normal.xy)<0.1) return vec3(0.0);
++  float facingSun = max(0.0,dot(normal,sunDirection))*directVisibility;
++  float shade = 1.0-0.8*smoothstep(0.1,0.65,facingSun);
++  if (shade<=0.0) return vec3(0.0);
++  vec2 outward = normalize(normal.xy), tangent = vec2(-outward.y,outward.x);
++  vec3 start = rock+0.28*normal+vec3(0.0,0.0,0.12);
++  vec3 bounced = vec3(0.0);
++  for (int j=0;j<9;j++) {
++    float angle = bounceOffsets[j];
++    vec2 direction = cos(angle)*outward+sin(angle)*tangent;
++    for (int i=0;i<6;i++) {
++      float distance = bounceDistances[i];
++      vec2 world = start.xy + direction*distance;
++      vec2 p = (world-minPoint)/grid;
++      if (!shadowLand(p)) continue;
++      vec2 sand = beachSample(p);
++      float z = elevationAt(p);
++      if (z<aoWaterline || z>start.z-0.18) continue;
++      vec3 source = vec3(world,z+0.08);
++      vec3 toSand = normalize(source-start);
++      float receive = max(0.0,dot(normal,toSand));
++      if (receive<=0.0) continue;
++      vec2 grade = reliefGrade(p);
++      vec3 sandNormal = normalize(vec3(-grade*1.7,1.0));
++      float direct = max(0.0,dot(sandNormal,sunDirection));
++      float emit = max(0.0,dot(sandNormal,-toSand));
++      if (direct<=0.0 || emit<=0.0) continue;
++      vec2 uv = (world-minPoint+shadowPad)/vec2(textureSize(terrainShadow,0));
++      float blocker = unpackShadowHeight(texture(terrainShadow,uv).rg);
++      float visibility = 1.0-smoothstep(0.13,0.38,blocker-z);
++      if (visibility<=0.0 || !clearBouncePath(start,source)) continue;
++      if (cloudShadows) visibility *= cloudTransmission(source,sunDirection,cloudSeconds,cloudSeed);
++      float weight = 1.0-smoothstep(8.0,30.0,distance);
++      vec3 albedo = mix(groundColor,beachAlbedo(world,sand.y),sand.x);
++      vec3 reflectance = cloudDecode(albedo/255.0)*mix(0.55,1.0,sand.x);
++      bounced += reflectance*(direct*emit*receive*visibility*weight);
++    }
++  }
++  return shade*bounceStrength*min(vec3(0.27),sunDirect*bounced*0.78);
++}`;
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index 9e2213d..c0c2260 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -27,6 +27,7 @@ import { ISLAND_WATER_HEIGHT } from '../../world-family/core/island-water-level'
+ import { BED_REFRACTION, MIRROR_FRAGMENT, WATER_OPTICS } from './water-optics';
+ import { MAX_SHADOW_REACH, SHADOW_CASTERS, SHADOW_HORIZON, SHADOW_RECEIVER, casterSurface } from './terrain-shadow';
+ import { AO_TOP_BAKE, AO_RECEIVERS } from './terrain-ao';
++import { BEACH_BOUNCE } from './beach-bounce';
+ 
+ const heightTrace = `#version 300 es
+ precision highp float;
+@@ -186,16 +187,17 @@ vec3 pixelTone(vec3 tone, vec2 point) {
+ 
+ float receiverSun = 1.0;
+ float receiverSky = 1.0;
++vec3 receiverBounce = vec3(0.0);
+ vec3 sunlit(vec3 tone, vec3 normal) {
+   if (!useSun) return tone;
+   vec3 srgb = tone/255.0;
+   vec3 linear = mix(pow((srgb+0.055)/1.055,vec3(2.4)),srgb/12.92,lessThanEqual(srgb,vec3(0.04045)));
+-  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection))*receiverSun + sunSky*(0.8+0.2*max(0.0,normal.z))*receiverSky;
++  vec3 light = sunDirect*max(0.0,dot(normal,sunDirection))*receiverSun + sunSky*(0.8+0.2*max(0.0,normal.z))*receiverSky + receiverBounce;
+   linear = clamp(linear*light,0.0,1.0);
+   return 255.0*mix(1.055*pow(linear,vec3(1.0/2.4))-0.055,12.92*linear,lessThanEqual(linear,vec3(0.0031308)));
+ }
+ 
+-vec3 beachTone(vec2 world, float inland, vec3 normal) {
++vec3 beachAlbedo(vec2 world, float inland) {
+   // Break the color bands without moving the waterline or the sand mask.
+   float bends = 0.36*(noise(world/12.0,shoreSeed+1061u)-0.5)
+     + 0.14*(noise(world/3.0,shoreSeed+1063u)-0.5);
+@@ -205,7 +207,15 @@ vec3 beachTone(vec2 world, float inland, vec3 normal) {
+   int high = min(low+1,int(last));
+   float fringe = smoothstep(0.18,0.82,fract(band));
+   fringe = mix(fringe,step(pixelThreshold(world),fringe),ditherStrength);
+-  vec3 tone = mix(beachPalette[low],beachPalette[high],fringe);
++  return mix(beachPalette[low],beachPalette[high],fringe);
++}
++
++#if OPTICS
++${BEACH_BOUNCE}
++#endif
++
++vec3 beachTone(vec2 world, float inland, vec3 normal) {
++  vec3 tone = beachAlbedo(world,inland);
+   if (useSun) tone = sunlit(tone,normal);
+   return ditherStrength > 0.0 ? pixelTone(tone,world+vec2(2.0,1.0)) : tone;
+ }
+@@ -380,6 +390,9 @@ void main() {
+           vec2 wall = point*grid+minPoint;
+           receiverSun = cliffSunAt(vec3(wall,landHit),normal);
+           receiverSky = aoCliffSky(vec3(wall,landHit),normal);
++          #if OPTICS
++          receiverBounce = beachBounce(vec3(wall,landHit),normal,receiverSun);
++          #endif
+           if (rockMaterialEnabled) {
+             vec2 rim = profiled >= 0.0 ? point-normal.xy*(cliffDistance(point)/grid) : point;
+             float rimHeight = max(elevationAt(rim),landHit);
+@@ -1053,7 +1066,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
+       strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
+       beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame,
+-      castShadows = false, skyColor?: readonly [number, number, number], ambientOcclusion = 0) {
++      castShadows = false, skyColor?: readonly [number, number, number], ambientOcclusion = 0, beachBounce = 0) {
+       if (gl.isContextLost()) return;
+       const fogView = fog?.view;
+       let terrainBaked = false;
+@@ -1272,9 +1285,10 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+         Math.cos(sun.elevation * Math.PI / 180) : 0;
+       const wetView = !plan && water?.plane && water.opacity > 0 ? water : undefined;
+       const ao = !plan && sun && sun.skyFill > 0 ? ambientOcclusion : 0;
++      const bounce = !plan && sun && sun.intensity > 0 && water ? beachBounce : 0;
+       const beachHeightWidth = beachActive ? settings.beachWidth : 0;
+-      if (shadowStrength || ao) bakeCasters(shelfWidth,shelfHeight,relief,settings,cliffActive,beachHeightWidth);
+-      if (shadowStrength && sun) bakeTerrainShadow(shelfWidth,shelfHeight,settings,sun);
++      if (shadowStrength || ao || bounce) bakeCasters(shelfWidth,shelfHeight,relief,settings,cliffActive,beachHeightWidth);
++      if ((shadowStrength || bounce) && sun) bakeTerrainShadow(shelfWidth,shelfHeight,settings,sun);
+       if (ao) bakeAmbientOcclusion(shelfWidth,shelfHeight,relief,settings,beachHeightWidth);
+       const reflect = wetView?.islandReflection ?? 0;
+       const wakeStrength = wetView && waves && interpolate ? waves.wake / 100 : 0;
+@@ -1296,6 +1310,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       bindInput(draw,14,'aoCasters',casterTexture ?? shore);
+       bindInput(draw,15,'aoTops',aoTexture ?? shore);
+       gl.uniform1f(gl.getUniformLocation(draw,'aoStrength'),ao);
++      gl.uniform1f(gl.getUniformLocation(draw,'bounceStrength'),bounce);
+       gl.uniform1f(gl.getUniformLocation(draw,'aoWaterline'),wetView ? ISLAND_WATER_HEIGHT+wetView.height : -4);
+       bindInput(draw,13,'terrainShadow',horizonTexture ?? shore);
+       gl.uniform2f(gl.getUniformLocation(draw,'shadowPad'),MAX_SHADOW_REACH,MAX_SHADOW_REACH);
+@@ -1411,6 +1426,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       canvas.dataset.cliffMode = rock?.mode ?? 'off';
+       canvas.dataset.terrainShadows = shadowStrength ? (softShadow ? 'contact' : 'hard') : 'off';
+       canvas.dataset.aoStrength = String(ao);
++      canvas.dataset.bounceStrength = String(bounce);
+       canvas.dataset.seaFogPass = String(fog?.pass ?? 0);
+       canvas.dataset.gridUnit = String(grid);
+       canvas.dataset.reliefTriangles = meshActive ? String(meshTriangles) : '0';
+diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts
+index f9f765a..9635657 100644
+--- a/src/texture-study/terrain-surface.ts
++++ b/src/texture-study/terrain-surface.ts
+@@ -32,9 +32,10 @@ export function createFlatLowlandsTerrain(canvas: HTMLCanvasElement, onLost: ()
+       castShadows = false,
+       skyColor?: Parameters<typeof gpu.render>[16],
+       ambientOcclusion = 0,
++      beachBounce = 0,
+     ) {
+       gpu.render(frame, camera, plan, settings, ground, sun, showSeabed, strait,
+-        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows, skyColor, ambientOcclusion);
++        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, castShadows, skyColor, ambientOcclusion, beachBounce);
+     },
+   };
+ }

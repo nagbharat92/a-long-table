@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('Home is the entry point, with gameplay separate from complete explorer families', async ({ page }) => {
+test('Home organizes the demo library by version without changing the shared routes', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
@@ -9,36 +9,74 @@ test('Home is the entry point, with gameplay separate from complete explorer fam
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toHaveAttribute('href', '#/play?seed=42');
   const directory = page.getByRole('navigation', { name: 'Explorers', exact: true });
-  await expect(directory.getByRole('link')).toHaveCount(4);
+  await expect(directory.getByRole('heading', { level: 2 })).toHaveText(['V3', 'V2', 'V1', 'Shared']);
   for (const [title, route] of [
     ['Character Explorer', 'character'], ['Foliage Explorer', 'foliage'],
-    ['Island Explorer', 'island'], ['Navigation Explorer', 'navigation'],
+    ['Navigation Explorer', 'navigation'],
   ]) {
-    await expect(directory.getByRole('link', { name: new RegExp(title) })).toHaveAttribute('href', `#/${route}`);
+    await expect(directory.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', `#/${route}`);
   }
+  await expect(directory.getByRole('region', { name: 'V1', exact: true }).getByRole('link', { name: 'Original Island' })).toHaveAttribute('href', '#/island?version=v1&seed=902479&paused=1');
+  await expect(directory.getByRole('region', { name: 'V3', exact: true }).getByRole('link')).toHaveCount(1);
   await expect(directory.getByRole('link', { name: 'Trees', exact: true })).toHaveCount(0);
-  await expect(directory.getByRole('link', { name: 'Play', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Development', exact: true })).toBeVisible();
-  await expect(page.locator('.p-stage canvas')).toBeVisible();
+  await expect(directory.getByRole('link', { name: 'Play', exact: true })).toHaveClass('p-home-card');
+  await expect(directory.getByRole('link', { name: 'Landform study', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Demo sections' }).getByRole('link')).toHaveCount(4);
+  await expect(page.getByText('Explore the demos', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/demos and studies/)).toHaveCount(0);
+  await expect(page.locator('.p-home-footer')).toHaveCount(0);
+  await expect(page.getByText('Preview settings', { exact: true })).toBeHidden();
+  await expect(page.getByText(/Local studies open in a new tab/)).toHaveCount(0);
+  await expect(page.locator('.p-home-card img')).toHaveCount(await page.locator('.p-home-card').count());
+  await expect(page.locator('.p-stage canvas')).toHaveCount(0);
+  for (const image of await page.locator('.p-home-card img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate(node => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0)).toBe(true);
+  }
   expect(errors).toEqual([]);
 });
 
-test('Home keeps Play pinned while its directory scrolls, at desktop and narrow widths', async ({ page }) => {
+test('old gallery bookmarks open the corresponding demo or variant immediately', async ({ page }) => {
+  await page.goto('/#/demo?id=opposing-cliffs');
+  await expect(page).toHaveURL(/\/studies\/benches\/index\.html#\/benches\?benchLayout=opposing$/);
+  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+  await page.goto('/#/demo?id=play');
+  await expect(page).toHaveURL(/#\/play\?seed=42$/);
+  await expect(page.locator('.p-stage canvas')).toBeVisible();
+});
+
+test('missing demo pages recover to Home', async ({ page }) => {
+  await page.goto('/#/demo?id=unknown');
+  await expect(page.getByRole('alert')).toContainText('That demo is not available here.');
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
+});
+
+test('Home uses a responsive scrolling gallery with Play as a normal card', async ({ page }) => {
   for (const viewport of [{ width: 1440, height: 960 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/#/');
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-    const play = page.getByRole('link', { name: 'Play', exact: true });
-    const before = await play.boundingBox();
-    const stage = await page.locator('.p-stage').boundingBox();
-    const panel = await page.locator('.p-panel').boundingBox();
-    if (viewport.width > 700) expect(stage!.x + stage!.width).toBeLessThanOrEqual(panel!.x);
-    else expect(stage!.y + stage!.height).toBeLessThanOrEqual(panel!.y);
-    await page.locator('.p-panel-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
-    expect(await play.boundingBox()).toEqual(before);
-    await expect(play).toBeInViewport();
+    await page.locator('.p-stage').evaluate(node => { node.scrollTop = 0; });
+    const sculpting = page.getByRole('link', { name: 'Base Shapes V3', exact: true });
+    await expect(sculpting).toBeInViewport();
+    await expect(page.locator('.p-panel')).toBeHidden();
+    await page.locator('.p-stage').evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(sculpting).not.toBeInViewport();
+    await expect(page.getByRole('link', { name: 'UI Explorer', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+});
+
+test('the Play demo card opens gameplay and returns to the gallery', async ({ page }) => {
+  await page.goto('/#/');
+  await page.getByRole('link', { name: 'Play', exact: true }).click();
+  await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'play');
+  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('.p-stage canvas')).toBeVisible();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
+  await expect(page.getByRole('heading', { name: 'V3', exact: true })).toBeVisible();
 });
 
 test('the explorer entry path returns Home without global experience tabs', async ({ page }) => {
@@ -46,9 +84,8 @@ test('the explorer entry path returns Home without global experience tabs', asyn
   await page.getByRole('navigation', { name: 'Explorers', exact: true }).getByRole('link', { name: /Character Explorer/ }).click();
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'character');
-  const project = page.getByRole('navigation', { name: 'Project', exact: true });
-  await expect(project.getByRole('link')).toHaveCount(1);
-  await project.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Project', exact: true })).toHaveCount(0);
+  await page.goBack();
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
 });

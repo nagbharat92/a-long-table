@@ -201,7 +201,7 @@ test('generation and navigation cancel an in-progress turn cleanly', async ({ pa
   await expect(surface(page)).toHaveAttribute('data-seed', '152942');
   await settled(page, 1);
   await right(page).click();
-  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.evaluate(() => { location.hash = '/'; });
   await expect(surface(page)).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

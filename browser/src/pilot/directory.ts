@@ -1,3 +1,5 @@
+import { studyTitle } from './title';
+
 export const explorers = [
   { id: 'character', title: 'Character Explorer', description: 'Bunny, Bear and Cat', detail: 'Creation, motion and customization' },
   { id: 'foliage', title: 'Foliage Explorer', description: 'Plants, trees and ground assets', detail: 'Forest floor, stone, wood, fungi, harvest and shoreline' },
@@ -23,6 +25,5 @@ export function resolveRoute(path: string, parameters: URLSearchParams): PilotRo
 }
 
 export function routeTitle(route: PilotRoute): string {
-  return explorers.find(item => item.id === route)?.title
-    ?? (route === 'home' ? 'a long table' : route === 'ui' ? 'UI Explorer' : route === 'bush-patch' ? 'Bush patch study' : 'Play');
+  return studyTitle(route, explorers.find(item => item.id === route)?.title);
 }

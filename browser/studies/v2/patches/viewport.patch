@@ -1,0 +1,444 @@
+diff --git a/src/pilot/pixel-frame.css b/src/pilot/pixel-frame.css
+new file mode 100644
+index 0000000..416fe5d
+--- /dev/null
++++ b/src/pilot/pixel-frame.css
+@@ -0,0 +1,46 @@
++.view-hud,
++.has-study-side-panel > .p-panel,
++.view-hud .view-hud-button::before,
++.view-hud .view-hud-button::after {
++  --pixel-cut: calc(2 * var(--pixel-step));
++  clip-path: polygon(
++    var(--pixel-cut) 0, calc(100% - var(--pixel-cut)) 0,
++    calc(100% - var(--pixel-cut)) var(--pixel-step), calc(100% - var(--pixel-step)) var(--pixel-step),
++    calc(100% - var(--pixel-step)) var(--pixel-cut), 100% var(--pixel-cut),
++    100% calc(100% - var(--pixel-cut)), calc(100% - var(--pixel-step)) calc(100% - var(--pixel-cut)),
++    calc(100% - var(--pixel-step)) calc(100% - var(--pixel-step)), calc(100% - var(--pixel-cut)) calc(100% - var(--pixel-step)),
++    calc(100% - var(--pixel-cut)) 100%, var(--pixel-cut) 100%,
++    var(--pixel-cut) calc(100% - var(--pixel-step)), var(--pixel-step) calc(100% - var(--pixel-step)),
++    var(--pixel-step) calc(100% - var(--pixel-cut)), 0 calc(100% - var(--pixel-cut)),
++    0 var(--pixel-cut), var(--pixel-step) var(--pixel-cut),
++    var(--pixel-step) var(--pixel-step), var(--pixel-cut) var(--pixel-step)
++  );
++}
++
++.view-hud,
++.has-study-side-panel > .p-panel {
++  --pixel-step: calc(var(--pixel-frame-corner, 12px) / 4);
++  border: 1px solid transparent;
++}
++
++.view-hud::after,
++.has-study-side-panel > .p-panel::after {
++  content: "";
++  position: absolute;
++  inset: -1px;
++  border: 1px solid transparent;
++  border-image: url("./pixel-frame.svg") 16 / var(--pixel-frame-corner, 12px);
++  pointer-events: none;
++}
++
++.has-study-side-panel > .p-panel { --pixel-frame-corner: 16px; }
++
++@media (forced-colors: active) {
++  .view-hud,
++  .has-study-side-panel > .p-panel {
++    clip-path: none;
++    border-color: CanvasText;
++  }
++  .view-hud::after,
++  .has-study-side-panel > .p-panel::after { display: none; }
++}
+diff --git a/src/pilot/pixel-frame.svg b/src/pilot/pixel-frame.svg
+new file mode 100644
+index 0000000..8d01a35
+--- /dev/null
++++ b/src/pilot/pixel-frame.svg
+@@ -0,0 +1,13 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" shape-rendering="crispEdges">
++  <defs>
++    <g id="corner">
++      <path fill="#81918a" d="M0 16V8H4V4H8V0H16V1H9V5H5V9H1V16Z"/>
++      <path fill="#cbbd91" d="M0 13V8H4V4H8V0H13V2H10V6H6V10H2V13Z"/>
++    </g>
++  </defs>
++  <path fill="#81918a" d="M16 0h4v1h-4zM16 35h4v1h-4zM0 16h1v4H0zM35 16h1v4h-1z"/>
++  <use href="#corner"/>
++  <use href="#corner" transform="translate(36 0) scale(-1 1)"/>
++  <use href="#corner" transform="translate(0 36) scale(1 -1)"/>
++  <use href="#corner" transform="rotate(180 18 18)"/>
++</svg>
+diff --git a/src/pilot/view-hud.css b/src/pilot/view-hud.css
+new file mode 100644
+index 0000000..84bb98b
+--- /dev/null
++++ b/src/pilot/view-hud.css
+@@ -0,0 +1,138 @@
++@import "./pixel-frame.css";
++
++.view-hud-host, .study-view-dock {
++  --view-hud-inset: 12px;
++  --view-hud-face: color-mix(in srgb, var(--game-deep) 60%, black);
++}
++.view-hud-host { position: relative; isolation: isolate; }
++.study-view-dock {
++  grid-area: 1 / 1 / 2 / 2;
++  position: absolute;
++  inset: 0;
++  z-index: 2;
++  pointer-events: none;
++}
++.p-world-family .study-grid.has-study-view-dock { padding-bottom: 68px; }
++.view-hud-row {
++  position: absolute;
++  z-index: 2;
++  inset-inline: var(--view-hud-inset);
++  inset-block-end: var(--view-hud-inset);
++  display: flex;
++  justify-content: center;
++  align-items: flex-end;
++  gap: 8px;
++  pointer-events: none;
++}
++.view-hud {
++  position: relative;
++  box-sizing: border-box;
++  width: max-content;
++  min-width: 0;
++  max-width: 100%;
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  gap: 4px 10px;
++  padding: 4px;
++  background: var(--view-hud-face);
++  pointer-events: none;
++}
++.view-hud:empty { display: none; }
++.view-hud-local { flex: none; }
++@container (max-width: 220px) {
++  .view-hud-host .view-hud-row:has(.view-hud-local) { flex-wrap: wrap; }
++}
++.view-hud-group {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  gap: 4px;
++  min-width: 0;
++}
++.view-hud-host .view-hud-seed,
++.p-world-family .view-hud-host .view-hud-seed {
++  position: absolute;
++  z-index: 2;
++  inset: var(--view-hud-inset) auto auto var(--view-hud-inset);
++  display: flex;
++  align-items: baseline;
++  gap: 6px;
++  padding: 0;
++  background: none;
++  color: var(--game-muted);
++  font-size: 12px;
++  line-height: 1.3;
++  font-variant-numeric: tabular-nums;
++  text-shadow: 0 1px 2px black;
++  pointer-events: none;
++}
++.view-hud-seed strong { color: var(--game-paper); }
++.view-hud .view-hud-button {
++  display: inline-grid;
++  min-width: 44px;
++  min-height: 44px;
++  place-items: center;
++  padding: 0;
++  border-radius: 2px;
++  background: var(--view-hud-face);
++  box-shadow: inset 0 -2px color-mix(in srgb, var(--game-edge) 50%, transparent);
++  font-size: 21px;
++  line-height: 1;
++  pointer-events: auto;
++  touch-action: manipulation;
++}
++.view-hud-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
++.view-hud .view-hud-button[aria-pressed="true"]::before { content: none; }
++.view-hud .view-hud-button:hover { background: var(--game-ink); }
++.view-hud .view-hud-button:active {
++  border-color: var(--game-active);
++  background: var(--game-deep);
++  box-shadow: inset 0 2px color-mix(in srgb, var(--game-edge) 50%, transparent);
++}
++.view-hud .view-hud-button:focus-visible { outline-offset: 0; }
++
++@media (forced-colors: none) {
++  .view-hud .p-button.view-hud-button {
++    position: relative;
++    isolation: isolate;
++    border-color: transparent;
++    border-radius: 0;
++    background: transparent;
++    box-shadow: none;
++  }
++  .view-hud .p-button.view-hud-button::before,
++  .view-hud .p-button.view-hud-button::after {
++    --pixel-step: 2px;
++    content: "";
++    position: absolute;
++    pointer-events: none;
++    width: auto;
++    height: auto;
++    transition: background-color 100ms;
++  }
++  .view-hud .p-button.view-hud-button::before {
++    inset: 0;
++    z-index: -2;
++    background: var(--key-edge, var(--game-edge));
++  }
++  .view-hud .p-button.view-hud-button::after {
++    inset: var(--key-stroke, 1px);
++    z-index: -1;
++    background: var(--key-face, var(--view-hud-face));
++  }
++  .view-hud .view-hud-button:hover { --key-edge: var(--game-paper); --key-face: var(--game-ink); }
++  .view-hud .view-hud-button:is(:active, [aria-pressed="true"]) {
++    --key-edge: var(--game-active);
++    --key-face: var(--game-deep);
++  }
++  .view-hud .view-hud-button:focus-visible {
++    --key-edge: var(--game-active);
++    --key-stroke: 3px;
++    outline: none;
++  }
++  @media (prefers-reduced-motion: reduce) {
++    .view-hud .p-button.view-hud-button::before,
++    .view-hud .p-button.view-hud-button::after { transition: none; }
++  }
++}
+diff --git a/src/pilot/view-hud.ts b/src/pilot/view-hud.ts
+new file mode 100644
+index 0000000..4b7fd21
+--- /dev/null
++++ b/src/pilot/view-hud.ts
+@@ -0,0 +1,89 @@
++import './view-hud.css';
++import { action, choices, el } from './ui';
++
++const icons = {
++  single: 'M3 4h14v12H3z',
++  grid: 'M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z',
++  split: 'M2 4h16v12H2zM10 4v12',
++  plan: 'M10 1v6m-2-2 2 2 2-2M3 9h14v7H3z',
++  oblique: 'm2 12 8-5 8 5-8 5zM10 1v4m-2-2 2 2 2-2',
++  orbit: 'M17.5 9.5A7.5 7.5 0 1 1 10 2m-2-1.5L10 2 8 4.5M6.5 10.5 10 8.5l3.5 2-3.5 2z',
++  fit: 'M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4',
++};
++
++function iconize(button: HTMLButtonElement, icon: keyof typeof icons, mirror = false): void {
++  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
++  const path = document.createElementNS(svg.namespaceURI, 'path');
++  svg.setAttribute('viewBox', '0 0 20 20');
++  svg.setAttribute('aria-hidden', 'true');
++  path.setAttribute('d', icons[icon]);
++  if (mirror) path.setAttribute('transform', 'translate(20 0) scale(-1 1)');
++  svg.append(path);
++  button.ariaLabel = button.title = button.textContent;
++  button.classList.add('view-hud-button');
++  button.replaceChildren(svg);
++}
++
++export function viewChoices<T extends keyof typeof icons>(
++  label: string, items: readonly { value: T; label: string }[], selected: T,
++  change: (value: T) => void, signal: AbortSignal,
++) {
++  const choice = choices(label, items, selected, change, signal);
++  choice.element.className = 'view-hud-group';
++  choice.element.querySelectorAll('button').forEach((button, index) => iconize(button, items[index].value));
++  return choice;
++}
++
++export function viewBar(label: string): HTMLDivElement {
++  const bar = el('div', 'view-hud');
++  bar.role = 'group';
++  bar.ariaLabel = label;
++  return bar;
++}
++
++export function viewIconButton(label: string, icon: keyof typeof icons, run: () => void, signal: AbortSignal, mirror = false) {
++  const control = action(label, run, signal);
++  iconize(control, icon, mirror);
++  return control;
++}
++
++function viewTextButton(text: string, label: string, run: () => void, signal: AbortSignal) {
++  const control = action(text, run, signal, 'view-hud-button');
++  control.ariaLabel = control.title = label;
++  return control;
++}
++
++export function viewZoomButtons(zoomOut: () => void, zoomIn: () => void, fit: () => void, signal: AbortSignal) {
++  return [
++    viewTextButton('−', 'Zoom out', zoomOut, signal),
++    viewTextButton('+', 'Zoom in', zoomIn, signal),
++    viewIconButton('Fit', 'fit', fit, signal),
++  ];
++}
++
++interface ViewActions {
++  rotateLeft(): void;
++  rotateRight(): void;
++  zoomOut(): void;
++  zoomIn(): void;
++  fit(): void;
++}
++
++export function createViewHud(seed: number, view: ViewActions, signal: AbortSignal) {
++  const identity = el('figcaption', 'view-hud-seed');
++  const value = el('strong');
++  identity.append(el('span', '', 'Seed '), value);
++
++  const controls = viewBar('View controls');
++  const camera = el('div', 'view-hud-group');
++  camera.role = 'group';
++  camera.ariaLabel = 'Island camera';
++  camera.append(
++    viewIconButton('Rotate island left', 'orbit', view.rotateLeft, signal, true),
++    viewIconButton('Rotate island right', 'orbit', view.rotateRight, signal),
++    ...viewZoomButtons(view.zoomOut, view.zoomIn, view.fit, signal),
++  );
++  controls.append(camera);
++  value.textContent = String(seed);
++  return { identity, controls, camera, setSeed(next: number) { value.textContent = String(next); } };
++}
+diff --git a/src/pilot/viewport-camera.css b/src/pilot/viewport-camera.css
+new file mode 100644
+index 0000000..e65a528
+--- /dev/null
++++ b/src/pilot/viewport-camera.css
+@@ -0,0 +1,8 @@
++.p-map-navigation {
++  cursor: grab;
++  touch-action: none;
++  user-select: none;
++  overscroll-behavior: contain;
++}
++.p-map-navigation[data-dragging="true"] { cursor: grabbing; }
++.p-map-navigation:focus-visible { outline: 2px solid var(--game-active); outline-offset: -3px; }
+diff --git a/src/pilot/viewport-camera.ts b/src/pilot/viewport-camera.ts
+new file mode 100644
+index 0000000..8bec298
+--- /dev/null
++++ b/src/pilot/viewport-camera.ts
+@@ -0,0 +1,114 @@
++export interface ViewportCamera {
++  /** Magnification relative to Fit, independent of the viewport's size. */
++  zoom: number;
++  x: number;
++  y: number;
++}
++
++export interface CameraBounds {
++  width: number;
++  height: number;
++  contentWidth: number;
++  contentHeight: number;
++}
++
++export const initialViewportCamera = (): ViewportCamera => ({ zoom: 1, x: 0, y: 0 });
++
++export function constrainCamera(camera: ViewportCamera, bounds: CameraBounds): ViewportCamera {
++  const zoom = Math.max(1, Math.min(6, camera.zoom));
++  // Near Fit, smoothly reduce the available pan rather than suddenly recentering.
++  const freedom = Math.min(1, (zoom - 1) / 0.75);
++  const limitX = Math.max(0, (bounds.contentWidth * zoom + bounds.width) / 2 - Math.min(bounds.contentWidth * zoom * 0.3, bounds.width * 0.4)) * freedom;
++  const limitY = Math.max(0, (bounds.contentHeight * zoom + bounds.height) / 2 - Math.min(bounds.contentHeight * zoom * 0.3, bounds.height * 0.4)) * freedom;
++  return { zoom, x: Math.max(-limitX, Math.min(limitX, camera.x)) || 0, y: Math.max(-limitY, Math.min(limitY, camera.y)) || 0 };
++}
++
++export function zoomCamera(camera: ViewportCamera, zoom: number, anchor: { x: number; y: number }, bounds: CameraBounds): ViewportCamera {
++  const nextZoom = Math.max(1, Math.min(6, zoom));
++  const ratio = nextZoom / camera.zoom;
++  return constrainCamera({
++    zoom: nextZoom,
++    x: anchor.x - (anchor.x - camera.x) * ratio,
++    y: anchor.y - (anchor.y - camera.y) * ratio,
++  }, bounds);
++}
++
++export function bindViewportNavigation(
++  viewport: HTMLElement,
++  options: {
++    signal: AbortSignal;
++    pan(dx: number, dy: number): void;
++    zoom(factor: number, anchor?: { x: number; y: number }): void;
++    fit(): void;
++  },
++): () => void {
++  const { signal } = options;
++  viewport.classList.add('p-map-navigation');
++  viewport.setAttribute('aria-keyshortcuts', 'W A S D + - 0');
++  let drag: { id: number; x: number; y: number } | undefined;
++  let lastTrackpad = -Infinity;
++  const interactive = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('button, input, select, textarea, a'));
++  viewport.addEventListener('pointerdown', event => {
++    if (event.button !== 0 || !event.isPrimary || interactive(event.target)) return;
++    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
++    viewport.setPointerCapture(event.pointerId);
++    viewport.dataset.dragging = 'true';
++    viewport.focus({ preventScroll: true });
++    event.preventDefault();
++  }, { signal });
++  viewport.addEventListener('pointermove', event => {
++    if (!drag || drag.id !== event.pointerId) return;
++    options.pan(event.clientX - drag.x, event.clientY - drag.y);
++    drag.x = event.clientX;
++    drag.y = event.clientY;
++  }, { signal });
++  const release = () => { drag = undefined; delete viewport.dataset.dragging; };
++  viewport.addEventListener('pointerup', release, { signal });
++  viewport.addEventListener('pointercancel', release, { signal });
++  viewport.addEventListener('lostpointercapture', release, { signal });
++  const anchor = (clientX: number, clientY: number) => {
++    const rect = viewport.getBoundingClientRect();
++    return { x: clientX - rect.left - rect.width / 2, y: clientY - rect.top - rect.height / 2 };
++  };
++  viewport.addEventListener('wheel', event => {
++    if (interactive(event.target)) return;
++    event.preventDefault();
++    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1;
++    const dx = event.deltaX * unit, dy = event.deltaY * unit;
++    // Browsers expose pinch as ctrl+wheel. Fine, two-axis pixel streams are
++    // trackpads; coarse/line-mode detents are mouse wheels. No browser exposes
++    // an authoritative device type, so retain a short trackpad gesture window.
++    const fine = event.deltaMode === 0 && (event.deltaX !== 0 || Math.abs(event.deltaY) < 50 || !Number.isInteger(event.deltaY));
++    const detent = event.deltaMode !== 0 || (dx === 0 && dy !== 0 && (Math.abs(dy) % 100 === 0 || Math.abs(dy) % 120 === 0));
++    if (!event.ctrlKey && !detent && (fine || performance.now() - lastTrackpad < 180)) {
++      lastTrackpad = performance.now();
++      options.pan(-dx, -dy);
++    } else {
++      options.zoom(Math.exp(-Math.max(-240, Math.min(240, dy)) * (event.ctrlKey ? 0.01 : 0.0025)), anchor(event.clientX, event.clientY));
++    }
++  }, { signal, passive: false });
++  viewport.addEventListener('keydown', event => {
++    if (interactive(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
++    const pans: Record<string, [number, number]> = { a: [40, 0], d: [-40, 0], w: [0, 40], s: [0, -40] };
++    const pan = pans[event.key.toLowerCase()];
++    if (pan) options.pan(...pan);
++    else if (event.key === '+' || event.key === '=') options.zoom(1.25);
++    else if (event.key === '-') options.zoom(0.8);
++    else if (event.key === '0' || event.key === 'Home') options.fit();
++    else return;
++    event.preventDefault();
++  }, { signal });
++  let gestureScale = 1;
++  viewport.addEventListener('gesturestart', event => {
++    event.preventDefault();
++    gestureScale = 1;
++  }, { signal, passive: false });
++  viewport.addEventListener('gesturechange', event => {
++    const gesture = event as Event & { scale: number; clientX: number; clientY: number };
++    if (!Number.isFinite(gesture.scale) || gesture.scale <= 0) return;
++    event.preventDefault();
++    options.zoom(gesture.scale / gestureScale, anchor(gesture.clientX, gesture.clientY));
++    gestureScale = gesture.scale;
++  }, { signal, passive: false });
++  return release;
++}

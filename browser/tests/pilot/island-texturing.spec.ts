@@ -44,13 +44,6 @@ test('material masks, projections and checker inspection preserve the textured i
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(canvas).toHaveAttribute('data-seed', '72');
   await expect(canvas).toHaveAttribute('data-regions', 'true');
-  await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'island-landform');
-  await expect(canvas).toHaveAttribute('data-regions', 'true');
-  await expect(canvas).toHaveAttribute('data-seed', '72');
   expect(errors).toEqual([]);
 });
 

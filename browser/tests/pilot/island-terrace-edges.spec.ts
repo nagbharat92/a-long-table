@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { presentationImage } from './island-presentation';
 
-test('square terrace edges persist through old chamfer links, diagnostics, generation and study navigation', async ({ page }) => {
+test('square terrace edges persist through old chamfer links, diagnostics, generation and reload', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/#/island?version=v2&source=island&seed=77&water=still&edges=conditioned&shadowQuality=512');
@@ -30,11 +30,6 @@ test('square terrace edges persist through old chamfer links, diagnostics, gener
   await page.reload();
   await expect(canvas).toHaveAttribute('data-terrace-edges', 'grid');
   expect(await presentationImage(canvas)).toBe(original);
-  await page.getByRole('link', { name: 'Landform study', exact: true }).click();
-  await expect(page.locator('.pilot')).toHaveAttribute('data-study', 'landform');
-  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await page.getByRole('link', { name: 'Whole island', exact: true }).click();
-  await expect(canvas).toHaveAttribute('data-terrace-edges', 'grid');
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(canvas).toHaveAttribute('data-seed', '78');
   await expect(canvas).toHaveAttribute('data-terrace-edges', 'grid');

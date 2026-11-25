@@ -1,0 +1,152 @@
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index 4c9d1a9..23ee153 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -373,7 +373,7 @@ void main() {
+           hitPoint = point;
+           vec3 normal = profiled >= 0.0 ? face : vec3(coastNormal(point-0.5),0.0);
+           vec2 wall = point*grid+minPoint;
+-          receiverSun = terrainSunAt(vec3(wall,landHit));
++          receiverSun = cliffSunAt(vec3(wall,landHit),normal);
+           if (rockMaterialEnabled) {
+             vec2 rim = profiled >= 0.0 ? point-normal.xy*(cliffDistance(point)/grid) : point;
+             float rimHeight = max(elevationAt(rim),landHit);
+@@ -1245,6 +1245,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       gl.uniform2f(gl.getUniformLocation(draw,'shadowPad'),MAX_SHADOW_REACH,MAX_SHADOW_REACH);
+       gl.uniform1f(gl.getUniformLocation(draw,'terrainShadowStrength'),shadowStrength);
+       gl.uniform1f(gl.getUniformLocation(draw,'terrainShadowRadius'),shadowRadius);
++      gl.uniform1f(gl.getUniformLocation(draw,'terrainSunAngularRadius'),
++        softShadow && sun ? Math.tan(sun.softness * Math.PI / 360) : 0);
+       gl.viewport(0, 0, canvas.width, canvas.height);
+       if (fog && fogGroup) {
+         const { x, y, height, stride } = fog.view;
+diff --git a/src/texture-study/lowlands/terrain-shadow.ts b/src/texture-study/lowlands/terrain-shadow.ts
+index cb2aded..70a7e94 100644
+--- a/src/texture-study/lowlands/terrain-shadow.ts
++++ b/src/texture-study/lowlands/terrain-shadow.ts
+@@ -14,37 +14,47 @@ float unpackShadowHeight(vec2 encoded) {
+   return dot(encoded,vec2(65280.0,255.0))*${heightRange}.0/65535.0-${-floor}.0;
+ }`;
+ 
++const casterSurface = `
++bool shadowLand(vec2 p) {
++  vec2 cell = p-0.5;
++  vec4 contour = coastCorners(ivec2(floor(cell)));
++  return coastValue(contour,fract(cell),flipDiagonal(contour))>0.0;
++}
++vec2 shadowCliffProfile(vec2 p, float distance, out float rimHeight) {
++  rimHeight = -4.0;
++  if (distance <= 0.02 || distance >= cliffTaper+cliffLedge) return vec2(0.0);
++  vec2 dx = vec2(1.0/grid,0.0);
++  vec2 gradient = vec2(cliffDistance(p+dx)-cliffDistance(p-dx),
++                       cliffDistance(p+dx.yx)-cliffDistance(p-dx.yx));
++  float grade = length(gradient);
++  if (grade <= 0.05) return vec2(0.0);
++  vec2 outward = gradient/grade;
++  vec2 rim = p-outward*distance/grid;
++  rimHeight = elevationAt(rim);
++  return cliffProfile(p,rim,distance,outward,grade);
++}`;
++
+ // Appended to the same coast, relief and cliff functions used by the visible pass.
+ export const SHADOW_CASTERS = `
+ ${encoding}
++${casterSurface}
+ out vec4 color;
+ void main() {
+   vec2 p = gl_FragCoord.xy/grid;
+-  vec2 cell = p-0.5;
+-  vec4 contour = coastCorners(ivec2(floor(cell)));
+   float top = -4.0;
+-  if (coastValue(contour,fract(cell),flipDiagonal(contour)) > 0.0) {
++  if (shadowLand(p)) {
+     top = elevationAt(p);
+   } else if (cliffTaper+cliffLedge > 0.0) {
+     float distance = cliffDistance(p);
+-    if (distance < cliffTaper+cliffLedge) {
+-      vec2 dx = vec2(1.0/grid,0.0);
+-      vec2 gradient = vec2(cliffDistance(p+dx)-cliffDistance(p-dx),
+-                           cliffDistance(p+dx.yx)-cliffDistance(p-dx.yx));
+-      float grade = length(gradient);
+-      if (grade > 0.05) {
+-        vec2 outward = gradient/grade;
+-        vec2 rim = p-outward*distance/grid;
+-        vec2 profile = cliffProfile(p,rim,distance,outward,grade);
+-        if (distance > 0.02 && distance < profileOffset(profile,1.0)) {
+-          float lo = 0.0, hi = 1.0;
+-          for (int i=0;i<8;i++) {
+-            float t = (lo+hi)*0.5;
+-            if (profileOffset(profile,t) < distance) lo = t; else hi = t;
+-          }
+-          top = mix(elevationAt(rim),-4.0,hi);
+-        }
++    float rim;
++    vec2 profile = shadowCliffProfile(p,distance,rim);
++    if (distance < profileOffset(profile,1.0)) {
++      float lo = 0.0, hi = 1.0;
++      for (int i=0;i<8;i++) {
++        float t = (lo+hi)*0.5;
++        if (profileOffset(profile,t) < distance) lo = t; else hi = t;
+       }
++      top = mix(rim,-4.0,hi);
+     }
+   }
+   color = vec4(packShadowHeight(top),0.0,1.0);
+@@ -79,10 +89,12 @@ void main() {
+ 
+ export const SHADOW_RECEIVER = `
+ ${encoding}
++${casterSurface}
+ uniform sampler2D terrainShadow;
+ uniform vec2 shadowPad;
+ uniform float terrainShadowStrength;
+ uniform float terrainShadowRadius;
++uniform float terrainSunAngularRadius;
+ const vec2 shadowKernel[12] = vec2[12](
+   vec2(0.52,0),vec2(0,0.52),vec2(-0.52,0),vec2(0,-0.52),
+   vec2(1,0),vec2(0,1),vec2(-1,0),vec2(0,-1),
+@@ -117,4 +129,44 @@ float terrainSunAt(vec3 point) {
+     covered += (i<4 ? 1.5 : 1.0)*smoothstep(-feather,feather,blocker-z);
+   }
+   return 1.0-terrainShadowStrength*mix(shade,covered/16.0,blend);
++}
++
++bool cliffRayBlocked(vec3 start, vec3 ray) {
++  float travel = 0.4;
++  float cliffReach = cliffTaper+cliffLedge;
++  for (int i=0;i<${Math.ceil(heightRange / (0.4*Math.sin(Math.PI/36)))};i++) {
++    vec3 at = start+travel*ray;
++    if (at.z >= reliefHeight) break;
++    vec2 p = (at.xy-minPoint)/grid;
++    if (shadowLand(p)) {
++      if (at.z < elevationAt(p)) return true;
++      travel += 0.4;
++    } else {
++      float distance = cliffDistance(p);
++      float rim;
++      vec2 profile = shadowCliffProfile(p,distance,rim);
++      float fraction = (rim-at.z)/max(4.0,rim+4.0);
++      if (fraction > 0.0 && distance < profileOffset(profile,min(fraction,1.0))) return true;
++      travel += max(0.4,(distance-cliffReach)*0.5);
++    }
++  }
++  return false;
++}
++
++float cliffSunAt(vec3 point, vec3 normal) {
++  if (terrainShadowStrength <= 0.0 || dot(normal,sunDirection)<=0.0) return 1.0;
++  // The world-space height map blurs the edge across a whole texel. At a wall
++  // that puts the receiver inside its own caster. Trace from the visible face.
++  vec3 start = point + 0.13*normal + vec3(0,0,0.05);
++  float center = float(cliffRayBlocked(start,sunDirection));
++  if (terrainSunAngularRadius <= 0.0) return 1.0-terrainShadowStrength*center;
++  vec3 side = normalize(vec3(-sunDirection.y,sunDirection.x,0));
++  vec3 up = cross(sunDirection,side);
++  float shade = 2.0*center;
++  for (int i=4; i<12; i++) {
++    vec2 offset = shadowKernel[i]*terrainSunAngularRadius;
++    vec3 ray = normalize(sunDirection+offset.x*side+offset.y*up);
++    shade += dot(ray,normal)>0.0 ? float(cliffRayBlocked(start,ray)) : center;
++  }
++  return 1.0-terrainShadowStrength*shade/10.0;
+ }`;
