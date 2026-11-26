@@ -69,7 +69,7 @@ async function build(output, names) {
         for (const overlay of studies[name]) apply([overlay]);
       } else {
         apply(['viewport', ...studies[name]]);
-        if (name === 'terrain') apply(['terrain-session']);
+        if (name === 'terrain') apply(['terrain-session', 'terrain-contours']);
       }
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));

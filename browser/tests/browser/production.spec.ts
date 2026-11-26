@@ -158,6 +158,59 @@ test('Base Shapes resets to opening settings without resetting the camera or com
   await expect(page.getByRole('alert')).toBeHidden();
 });
 
+test('Base Shapes contours are opt-in vector guides over the existing flat coast', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const route = './studies/terrain/index.html#/base?seed=902479&waveMotion=still&cloudMotion=still';
+  await page.goto(`${route}&coastRelief=8&beachGradeWidth=2`);
+  const panel = page.getByRole('complementary', { name: 'Study controls' });
+  const scene = page.locator('canvas[data-coast="proposed"]');
+  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+  await panel.getByText('Base relief', { exact: true }).click();
+  const mode = panel.getByRole('combobox', { name: 'Relief mode' });
+  const guides = panel.getByRole('checkbox', { name: 'Show contours' });
+  const relief = panel.getByRole('slider', { name: 'Relief height', exact: true });
+  // The scene canvas bleeds behind the sidebar; compare only the unobstructed scene.
+  const screenshot = () => page.screenshot({ scale: 'css', clip: { x: 24, y: 170, width: 820, height: 515 } });
+  const original = await screenshot();
+  const uploads = await scene.getAttribute('data-source-uploads');
+  await expect(mode).toHaveValue('original');
+  await expect(guides).toBeDisabled();
+  await mode.selectOption('contours');
+  await expect(guides).toBeChecked();
+  await expect(relief).toBeDisabled();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  expect(Number(await scene.getAttribute('data-shape-shore-loops'))).toBeGreaterThan(1);
+  const withGuides = await screenshot();
+  await guides.focus();
+  await guides.press('Space');
+  await expect(guides).toBeFocused();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
+  const flat = await screenshot();
+  expect(withGuides.equals(flat)).toBe(false);
+  expect(original.equals(flat)).toBe(false);
+  await expect(scene).toHaveAttribute('data-source-uploads', uploads!);
+  expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('coastRelief')).toBe('8');
+  await mode.selectOption('original');
+  await expect(relief).toHaveValue('8');
+  await expect(relief).toBeEnabled();
+  expect((await screenshot()).equals(original)).toBe(true);
+
+  await page.goto(`${route}&reliefMode=contours&showContours=0`);
+  await page.reload();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
+  expect((await screenshot()).equals(flat)).toBe(true);
+  await panel.getByText('Base relief', { exact: true }).click();
+  await expect(mode).toHaveValue('contours');
+  await expect(guides).not.toBeChecked();
+  await guides.check();
+  await page.getByRole('button', { name: 'Top-down', exact: true }).click();
+  await expect(scene).toHaveAttribute('data-projection', 'plan');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {
   await page.goto('./studies/lighting/index.html#/lighting?seed=902479&waveMotion=still&cloudMotion=still&seaFog=off&waves=0');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');

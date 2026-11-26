@@ -1,0 +1,346 @@
+diff --git a/src/shape-study/base-ui.css b/src/shape-study/base-ui.css
+index e1c4d50..fc604b3 100644
+--- a/src/shape-study/base-ui.css
++++ b/src/shape-study/base-ui.css
+@@ -28,6 +28,8 @@
+ .alt-base .base-coast-controls { border-top: 0; }
+ .alt-base .p-tools .field { margin-top: 0; }
+ .alt-base .p-tools .p-world-stack { gap: 0; }
++.alt-base .base-relief-mode { display: grid; gap: 8px; padding: 8px 12px 4px; }
++.alt-base .p-tools .base-relief-mode > .ui-check { display: flex; margin-top: 0; }
+ .alt-base .p-tools .alt-base-reset-sun { margin: 8px 12px; }
+ .alt-base .base-opening { position: absolute; inset: 0; display: grid; place-items: center; }
+ .alt-base .base-opening .ui-loader { border: 0; }
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index edefadd..2d2c508 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -18,7 +18,7 @@ import { planCoastStrait } from './coast-strait';
+ import { createCoastGpu } from './coast-gpu';
+ import { allCoastFields, beachFields, cliffFields, coastFields, coastUnits, erosionFields, readCoastSettings, reliefFields, seabedFields } from './coast-settings';
+ import { baseFeedback, baseSeedForm, baseViewBar, baseViewControls, prepareBaseUi } from './base-ui';
+-import { accordion as kitAccordion, button as kitButton, checkbox, slider as kitSlider } from './ui-kit/ui-kit.js';
++import { accordion as kitAccordion, button as kitButton, checkbox, selectField, slider as kitSlider } from './ui-kit/ui-kit.js';
+ import { persistWaterPlane, waterBackdrop, waterPlaneFromParameters, type WaterPlaneSettings } from '../water-plane/surface';
+ import { createWaterPlaneControls } from '../water-plane/controls';
+ import { createWaterMotion } from '../water-plane/motion';
+@@ -69,6 +69,8 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+     for (const field of allCoastFields) if (parameters.has(field.param)) parameters.set(field.param, String(settings[field.key]));
+   }
+   if (terrain) {
++    if (input.get('reliefMode') === 'contours') parameters.set('reliefMode', 'contours');
++    if (input.get('showContours') === '0') parameters.set('showContours', '0');
+     persistWaterPlane(parameters, waterPlaneFromParameters(input));
+     terrain.persistSeaFog(parameters, terrain.readSeaFog(input));
+     terrain.persistWaves(parameters, terrain.readWaves(input));
+@@ -151,6 +153,8 @@ async function mountView(
+   };
+   let { triangles, proposed } = generate(seed);
+   let settings = readCoastSettings(parameters, terrain?.LOWLANDS_DEFAULTS);
++  let contourMode = Boolean(terrain && parameters.get('reliefMode') === 'contours');
++  let showContours = parameters.get('showContours') !== '0';
+   let pending = 0;
+   const baseline = { ...readCoastSettings(new URLSearchParams()), grid: 4, variation: 0, channel: 0 };
+   let generationCount = 1;
+@@ -238,12 +242,13 @@ async function mountView(
+     const strait = windingChannel ? proposed.strait : undefined;
+     const light = sunEnabled ? sun : undefined;
+     if (lowlandsGpu) {
++      const surfaceSettings = contourMode ? { ...settings, relief: 0, mesh: 0, beachWidth: 0 } : settings;
+       const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0 };
+       const waveFrame = waves && { ...waves, seconds: waterMotion?.waveSeconds() ?? 0,
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+-      lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
++      lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', surfaceSettings, light,
+         showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame);
++        waveFrame, contourMode && showContours);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -528,7 +533,36 @@ async function mountView(
+     for (const [title, fields] of [['Base relief', reliefFields], ['Beach shape', beachFields], ['Cliff shape', cliffFields], ['Seabed', seabedFields],
+       ['Coastline shape', coastFields], ['Coastal breakup', erosionFields]] as const) {
+       const panel = accordion(title);
++      if (terrain && title === 'Base relief') {
++        const updateContourMode = () => {
++          try {
++            syncPanel.forEach(sync => sync());
++            drawProposal();
++            const next = new URLSearchParams(location.hash.split('?')[1]);
++            if (contourMode) next.set('reliefMode', 'contours'); else next.delete('reliefMode');
++            if (showContours) next.delete('showContours'); else next.set('showContours', '0');
++            options.change(next);
++          } catch (error) { shell.showError(error); }
++        };
++        const mode = selectField('Relief mode', [['original', 'Original'], ['contours', 'Contours']], {
++          signal: shell.signal, onChange(value) { contourMode = value === 'contours'; updateContourMode(); },
++        });
++        const guides = checkbox('Show contours', {
++          signal: shell.signal, onChange(checked) { showContours = checked; updateContourMode(); },
++        });
++        const sync = () => {
++          mode.input.value = contourMode ? 'contours' : 'original';
++          guides.input.checked = showContours;
++          guides.input.disabled = !contourMode;
++        };
++        syncPanel.push(sync);
++        sync();
++        const controls = el('div', 'base-relief-mode');
++        controls.append(mode.root, guides.root);
++        panel.append(controls);
++      }
+       for (const { key, label, min, max, step } of fields) {
++        const requiresRelief = terrain && (key === 'relief' || key === 'heightScale' || key === 'spread' || key === 'mesh' || key === 'beachWidth');
+         const sliderValue = () => key === 'grid' ? coastUnits.indexOf(settings.grid as typeof coastUnits[number]) : settings[key];
+         const change = (value: number) => {
+           settings = { ...settings, [key]: key === 'grid' ? coastUnits[value] : value };
+@@ -560,7 +594,15 @@ async function mountView(
+         }
+         if (key === 'mesh') meshReadout = row.querySelector('output')!;
+         updateUnitLabel();
+-        if (control) syncPanel.push(() => { control.setValue(sliderValue()); updateUnitLabel(); });
++        if (control) {
++          const sync = () => {
++            if (requiresRelief) control.input.disabled = contourMode;
++            control.setValue(sliderValue());
++            updateUnitLabel();
++          };
++          syncPanel.push(sync);
++          sync();
++        }
+         panel.append(row);
+       }
+     }
+@@ -625,6 +667,8 @@ async function mountView(
+     if (!proposed) return;
+     const fogWasOn = Boolean(fogPass());
+     settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
++    contourMode = Boolean(terrain && next.get('reliefMode') === 'contours');
++    showContours = next.get('showContours') !== '0';
+     sun = sunSettingsFromParameters(next);
+     sunEnabled = readToggle(next, 'coastSun');
+     showSeabed = readToggle(next, 'coastSeabed');
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index a5ab287..872d9bd 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -22,6 +22,7 @@ import { reliefMeshFragment, reliefMeshLayout, reliefMeshSteps, reliefMeshVertex
+ import type { WaveFrame } from '../../water-plane/wave-settings';
+ import { bakeShoreWaveField } from './shore-wave-field';
+ import { createShoreGuides, GUIDE_FRAGMENT, GUIDE_VERTEX } from './shore-guides';
++import { createShapeGuides } from './shape-guides';
+ import { SURF_DOMAIN_GLSL, SURF_FRAGMENT, SURF_GLSL, SURF_VERTEX } from './shore-wave';
+ import { ISLAND_WATER_HEIGHT } from '../../world-family/core/island-water-level';
+ import { BED_REFRACTION, MIRROR_FRAGMENT, WATER_OPTICS } from './water-optics';
+@@ -601,6 +602,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+   let guideReach = -1, guideSpacing = -1;
+   let guidePass: WebGLProgram | undefined, guideVao: WebGLVertexArrayObject | null = null;
+   let catchBuffer: WebGLBuffer | null = null, launchBuffer: WebGLBuffer | null = null;
++  let shapeGuides: ReturnType<typeof createShapeGuides> | undefined;
++  let shapeShoreBuffer: WebGLBuffer | null = null, shapeInlandBuffer: WebGLBuffer | null = null;
+   let shelfProgram: WebGLProgram | undefined, shelfMap: WebGLTexture | undefined;
+   let shelfViewProgram: WebGLProgram | undefined;
+   let waterViewProgram: WebGLProgram | undefined;
+@@ -671,6 +674,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     ctx.uniform1f(uniform('waterZ'), waterZ);
+   }
+   function drawGuides(draw: WebGLProgram, frame: Frame, camera: LandCamera, plan: boolean, waterZ: number,
++    lines: readonly (readonly [WebGLBuffer | null, number, number[]])[],
+     view?: SeaFogFrame['view']) {
+     const ctx = gl!;
+     const pass = guidePass ??= program(GUIDE_FRAGMENT, GUIDE_VERTEX);
+@@ -681,10 +685,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     ctx.bindVertexArray(guideVao ??= ctx.createVertexArray());
+     ctx.enableVertexAttribArray(0);
+     ctx.vertexAttribDivisor(0, 1);
+-    for (const [buffer, length, color] of [
+-      [launchBuffer, launch!.lines.length, [0.33, 0.78, 1]],
+-      [catchBuffer, shoreGuides!.catches.length, [1, 0.83, 0.2]],
+-    ] as const) {
++    for (const [buffer, length, color] of lines) {
++      if (!buffer || !length) continue;
+       ctx.uniform3fv(ink, color);
+       ctx.bindBuffer(ctx.ARRAY_BUFFER, buffer);
+       ctx.vertexAttribPointer(0, 4, ctx.FLOAT, false, 0, 0);
+@@ -948,7 +950,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     },
+     render(frame: Frame, camera: LandCamera, plan: boolean, settings: CoastSettings, groundColor: GroundColorRgb, sun?: SunSettings, showShelf = false,
+       strait?: Strait, ditherEnabled = true, rock?: Readonly<CliffSettings>, seabed = DEFAULT_SEABED_SETTINGS,
+-      beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame) {
++      beachMaterial: Readonly<BeachSettings> = DEFAULT_BEACH_SETTINGS, water?: WaterPlaneFrame, fog?: SeaFogFrame, waves?: WaveFrame,
++      showShapeGuides?: boolean) {
+       if (gl.isContextLost()) return;
+       const fogView = fog?.view;
+       let terrainBaked = false;
+@@ -1009,7 +1012,9 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+           gl.drawArrays(gl.TRIANGLES, 0, 3);
+           const samples = new Uint8Array(width * height * 4);
+           gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, samples);
+-          if (waves) { coastSamples = samples; surfSize = undefined; shoreGuides = undefined; }
++          if (waves || showShapeGuides !== undefined) coastSamples = samples;
++          if (waves) { surfSize = undefined; shoreGuides = undefined; }
++          shapeGuides = undefined;
+           fogGroup = seaFogGroup(samples, width, height, grid, min);
+           beachFrontage ??= gl.createTexture();
+           configureTexture(beachFrontage, gl.LINEAR);
+@@ -1023,6 +1028,16 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+         shelfDirty = true;
+         terrainBaked = true;
+       }
++      if (showShapeGuides && !shapeGuides && coastSamples) {
++        shapeGuides = createShapeGuides(coastSamples, width, height, grid);
++        shapeShoreBuffer ??= gl.createBuffer();
++        shapeInlandBuffer ??= gl.createBuffer();
++        if (!shapeShoreBuffer || !shapeInlandBuffer) throw new Error('Could not allocate the contour guides.');
++        gl.bindBuffer(gl.ARRAY_BUFFER, shapeShoreBuffer);
++        gl.bufferData(gl.ARRAY_BUFFER, shapeGuides.shore, gl.STATIC_DRAW);
++        gl.bindBuffer(gl.ARRAY_BUFFER, shapeInlandBuffer);
++        gl.bufferData(gl.ARRAY_BUFFER, shapeGuides.inland, gl.STATIC_DRAW);
++      }
+       const wantSurf = Boolean(waves?.show && !plan && water?.plane && water.opacity > 0);
+       const sandReach = beachMaterial.reach / 100;
+       if (waves && (wantSurf || waves.guides) && coastSamples && frontage) {
+@@ -1277,7 +1292,20 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+           gl.bindBuffer(gl.ARRAY_BUFFER, launchBuffer);
+           gl.bufferData(gl.ARRAY_BUFFER, launch.lines, gl.STATIC_DRAW);
+         }
+-        drawGuides(draw, frame, camera, plan, ISLAND_WATER_HEIGHT + (water?.height ?? 0), fogView);
++        drawGuides(draw, frame, camera, plan, ISLAND_WATER_HEIGHT + (water?.height ?? 0), [
++          [launchBuffer, launch.lines.length, [0.33, 0.78, 1]],
++          [catchBuffer, shoreGuides.catches.length, [1, 0.83, 0.2]],
++        ], fogView);
++      }
++      if (showShapeGuides && shapeGuides) {
++        drawGuides(draw, frame, camera, plan, 0, [
++          [shapeShoreBuffer, shapeGuides.shore.length, [0.36, 0.63, 0.61]],
++          [shapeInlandBuffer, shapeGuides.inland.length, [1, 0.78, 0.3]],
++        ], fogView);
++      }
++      if (showShapeGuides !== undefined) {
++        canvas.dataset.shapeShoreLoops = String(showShapeGuides ? shapeGuides?.shoreLoops ?? 0 : 0);
++        canvas.dataset.shapeInlandLoops = String(Number(Boolean(showShapeGuides && shapeGuides?.inland.length)));
+       }
+       canvas.dataset.projection = plan ? 'plan' : 'oblique';
+       canvas.dataset.seaFogPass = String(fog?.pass ?? 0);
+@@ -1316,6 +1344,8 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       gl.deleteVertexArray(guideVao);
+       gl.deleteBuffer(catchBuffer);
+       gl.deleteBuffer(launchBuffer);
++      gl.deleteBuffer(shapeShoreBuffer);
++      gl.deleteBuffer(shapeInlandBuffer);
+       if (mirrorProgram) gl.deleteProgram(mirrorProgram);
+       if (mirrorTexture) gl.deleteTexture(mirrorTexture);
+       if (wakeWaterlineProgram) gl.deleteProgram(wakeWaterlineProgram);
+diff --git a/src/texture-study/lowlands/shape-guides.ts b/src/texture-study/lowlands/shape-guides.ts
+new file mode 100644
+index 0000000..6296c08
+--- /dev/null
++++ b/src/texture-study/lowlands/shape-guides.ts
+@@ -0,0 +1,90 @@
++import { traceShore, walkShoreChains } from './shore-contour';
++
++type Edge = ReturnType<typeof traceShore>['edges'][number];
++
++function closedLoops(samples: Uint8Array, width: number, height: number, grid: number) {
++  const loops: { edges: Edge[]; area: number }[] = [];
++  walkShoreChains(traceShore(samples, width, height, grid), (edges, _, closed) => {
++    if (!closed) return;
++    const area = Math.abs(edges.reduce((sum, { a, b }) => sum + a.x * b.y - a.y * b.x, 0)) / 2;
++    if (area > 0) loops.push({ edges, area });
++  });
++  return loops.sort((a, b) => b.area - a.area);
++}
++
++function segments(edges: Edge[]) {
++  return new Float32Array(edges.flatMap(({ a, b }) => [a.x, a.y, b.x, b.y]));
++}
++
++function mainland(samples: Uint8Array, width: number, height: number) {
++  const labels = new Int32Array(width * height);
++  const queue = new Int32Array(labels.length);
++  let largest = 0, largestSize = 0, label = 0;
++  for (let i = 0; i < labels.length; i++) {
++    if (labels[i] || samples[i * 4] < 128) continue;
++    label++;
++    let tail = 0;
++    const push = (j: number) => {
++      if (labels[j] || samples[j * 4] < 128) return;
++      labels[j] = label;
++      queue[tail++] = j;
++    };
++    push(i);
++    for (let head = 0; head < tail; head++) {
++      const j = queue[head], x = j % width;
++      if (x > 0) push(j - 1);
++      if (x < width - 1) push(j + 1);
++      if (j >= width) push(j - width);
++      if (j + width < labels.length) push(j + width);
++    }
++    if (tail > largestSize) { largest = label; largestSize = tail; }
++  }
++  return { labels, largest };
++}
++
++export function createShapeGuides(samples: Uint8Array, width: number, height: number, grid: number) {
++  const coast = closedLoops(samples, width, height, grid);
++  const { labels, largest } = mainland(samples, width, height);
++  const shore = segments(coast.flatMap(loop => loop.edges));
++  if (!largest) return { shore, inland: new Float32Array(), shoreLoops: coast.length };
++
++  const distance = new Float32Array(labels.length);
++  for (let i = 0; i < labels.length; i++) {
++    const x = i % width, y = Math.floor(i / width);
++    distance[i] = labels[i] !== largest ? 0
++      : x === 0 || y === 0 || x === width - 1 || y === height - 1 ? 1 : Infinity;
++  }
++  for (const step of [1, -1]) {
++    for (let y = step > 0 ? 0 : height - 1; y >= 0 && y < height; y += step) {
++      for (let x = step > 0 ? 0 : width - 1; x >= 0 && x < width; x += step) {
++        const i = y * width + x;
++        if (x - step >= 0 && x - step < width) distance[i] = Math.min(distance[i], distance[i - step] + 1);
++        const row = y - step;
++        if (row < 0 || row >= height) continue;
++        distance[i] = Math.min(distance[i], distance[row * width + x] + 1);
++        for (const side of [-1, 1]) {
++          if (x + side >= 0 && x + side < width)
++            distance[i] = Math.min(distance[i], distance[row * width + x + side] + Math.SQRT2);
++        }
++      }
++    }
++  }
++  // Soften grid corners without adding support on water or detached islands.
++  const smooth = new Float32Array(distance.length);
++  let deepest = 0;
++  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
++    const i = y * width + x;
++    if (distance[i] > 0) smooth[i] = (4 * distance[i] + distance[i - 1] + distance[i + 1]
++      + distance[i - width] + distance[i + width]) / 8;
++    deepest = Math.max(deepest, smooth[i]);
++  }
++  // Keep the entire inland guide at least a cell away from the traced waterline.
++  const inset = Math.max(2, deepest * 0.27);
++  if (deepest <= inset) return { shore, inland: new Float32Array(), shoreLoops: coast.length };
++  const field = new Uint8Array(samples.length);
++  // Preserve the fractional crossings when reusing the shoreline's vector tracer.
++  for (let i = 0; i < smooth.length; i++)
++    field[4 * i] = Math.max(0, Math.min(255, Math.round(127 + (smooth[i] - inset) * 32)));
++  const interior = closedLoops(field, width, height, grid)[0];
++  return { shore, inland: segments(interior?.edges ?? []), shoreLoops: coast.length };
++}
+diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts
+index 914da41..c9386af 100644
+--- a/src/texture-study/terrain-surface.ts
++++ b/src/texture-study/terrain-surface.ts
+@@ -29,9 +29,10 @@ export function createFlatLowlandsTerrain(canvas: HTMLCanvasElement, onLost: ()
+       plan: boolean, settings: Parameters<typeof gpu.render>[3], sun: Parameters<typeof gpu.render>[5],
+       showSeabed: boolean, strait: Parameters<typeof gpu.render>[7],
+       beaches: boolean, water: Parameters<typeof gpu.render>[12], fog?: SeaFogFrame, waves?: Parameters<typeof gpu.render>[14],
++      showShapeGuides?: boolean,
+     ) {
+       gpu.render(frame, camera, plan, settings, ground, sun, showSeabed, strait,
+-        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves);
++        false, cliffs, seabed, beaches ? beach : { ...beach, reach: 0 }, water, fog, waves, showShapeGuides);
+     },
+   };
+ }

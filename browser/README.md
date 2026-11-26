@@ -188,6 +188,26 @@ physically exact rough-surface transport.
 
 ## Run
 
+### Relief contours prototype
+
+The `prototype/relief-contours` worktree starts from the live Base Shapes V2
+session checkpoint `3043019`. In that worktree's `browser/` directory, run
+`npm run dev -- --port 5202` and open
+<http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=902479&reliefMode=contours>.
+The reference at port 5185 is separate. Apply updates per tab; applying or
+reloading resets unsaved camera framing and animation clocks, not URL settings.
+After editing the V2 overlay, rebuild just the terrain study with
+`node scripts/build-v2-studies.mjs public --only terrain` while the preview is running.
+
+Under **Base relief**, **Original** remains the default. **Contours** renders
+flat land without changing the coastline footprint, water, or seabed settings.
+**Show contours** draws the finished coast in muted teal and the largest
+interior loop in gold. Both derive from the rendered shoreline; detached islets
+get outlines only, and the inset can omit narrow tips. The lines do not encode
+elevation, and switching back restores the original relief and beach grading.
+Placing high points and letting islets follow nearby mainland elevations are
+outside this pass.
+
 Base Shapes V2 opens with **Custom** sea fog: **Haze strength** 40%,
 **Clear-water reach** 90%, and **Low mist strength** 30%.
 
