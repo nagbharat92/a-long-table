@@ -180,11 +180,13 @@ test('Base Shapes contours are opt-in vector guides over the existing flat coast
   await expect(relief).toBeDisabled();
   await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
   expect(Number(await scene.getAttribute('data-shape-shore-loops'))).toBeGreaterThan(1);
+  await expect(scene).toHaveAttribute('data-shape-beach-loops', '5');
   const withGuides = await screenshot();
   await guides.focus();
   await guides.press('Space');
   await expect(guides).toBeFocused();
   await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
+  await expect(scene).toHaveAttribute('data-shape-beach-loops', '0');
   const flat = await screenshot();
   expect(withGuides.equals(flat)).toBe(false);
   expect(original.equals(flat)).toBe(false);
@@ -206,6 +208,9 @@ test('Base Shapes contours are opt-in vector guides over the existing flat coast
   await page.getByRole('button', { name: 'Top-down', exact: true }).click();
   await expect(scene).toHaveAttribute('data-projection', 'plan');
   await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  const beachHighlight = panel.getByRole('checkbox', { name: 'Highlight beaches' });
+  await beachHighlight.uncheck();
+  await expect(scene).toHaveAttribute('data-shape-beach-loops', '5');
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
   await expect(page.getByRole('alert')).toBeHidden();

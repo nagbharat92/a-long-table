@@ -201,10 +201,12 @@ After editing the V2 overlay, rebuild just the terrain study with
 
 Under **Base relief**, **Original** remains the default. **Contours** renders
 flat land without changing the coastline footprint, water, or seabed settings.
-**Show contours** draws the finished coast in muted teal and the largest
-interior loop in gold. Both derive from the rendered shoreline; detached islets
-get outlines only, and the inset can omit narrow tips. The lines do not encode
-elevation, and switching back restores the original relief and beach grading.
+**Show contours** draws the finished coast in muted teal, individual beach
+footprints in coral, and the largest interior loop in gold. Beach outlines
+sample the same sand frontage as the wave guides and remain visible when sand
+highlighting is off. Offshore islets get shoreline outlines and outlines for
+any beaches, but no gold loop. The lines do not encode elevation, and switching
+back restores the original relief and beach grading.
 Placing high points and letting islets follow nearby mainland elevations are
 outside this pass.
 
