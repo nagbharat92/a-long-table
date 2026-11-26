@@ -1,0 +1,251 @@
+diff --git a/src/shape-study/base-ui.css b/src/shape-study/base-ui.css
+index 3d86603..e1c4d50 100644
+--- a/src/shape-study/base-ui.css
++++ b/src/shape-study/base-ui.css
+@@ -9,6 +9,7 @@
+ .alt-base .p-panel-scroll { padding-block-end: 16px; scroll-padding: 6px; }
+ .alt-base .p-session-controls:has(> .base-coast-view-tools) { padding-block-end: 12px; }
+ .alt-base .base-coast-view-tools { margin-block-end: 4px; }
++.alt-base .base-session-reset { justify-self: start; margin-block-start: 4px; }
+ .alt-base .study-seed-form.seed-row { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
+ .alt-base .study-seed-form.seed-row label { display: grid; grid-column: auto; grid-template-columns: 1fr; }
+ .alt-base .study-seed-form .seed-input { width: 100%; }
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 8cef9bd..edefadd 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -179,7 +179,6 @@ async function mountView(
+   const [cameraFrame, cameraCanvas] = proposed ? [nextFrame, nextCanvas] : [frame, canvas];
+   const camera = createStudyNavigation(cameraFrame, cameraCanvas, shell.signal, layout);
+   cameraFrame.style.removeProperty('overflow');
+-  const proposedLabel = el('span', 'base-coast-label', 'Proposed');
+   let meshReadout: HTMLOutputElement | undefined;
+   let currentGpu: ReturnType<typeof createCoastGpu> | undefined;
+   let proposedGpu: ReturnType<typeof createCoastGpu> | undefined;
+@@ -209,7 +208,7 @@ async function mountView(
+     nextCanvas.setAttribute('role', 'img');
+     nextCanvas.setAttribute('aria-label', 'Proposed coastline');
+     nextCanvas.dataset.coast = 'proposed';
+-    nextFrame.append(nextCanvas, proposedLabel);
++    nextFrame.append(nextCanvas);
+     comparison.append(frame, nextFrame);
+     frame.setAttribute('aria-label', 'Current coastline viewport');
+     bindViewportNavigation(frame, { signal: shell.signal, pan: camera.pan, zoom: camera.zoom, fit: camera.fit });
+@@ -431,6 +430,7 @@ async function mountView(
+     if (useKit) baseViewBar(local);
+     row.append(local);
+   }
++  const syncPanel: (() => void)[] = [];
+   if (proposed && !options.embedded) {
+     const viewTools = el('div', 'base-coast-view-tools');
+     const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { uiKit: {
+@@ -452,21 +452,24 @@ async function mountView(
+       } catch (error) { shell.showError(error); }
+     }
+     sunControls.update(sun, !sunEnabled);
+-    const checks: [label: string, param: string, checked: boolean, onValue: (value: boolean) => void][] = [
+-      ['Highlight beaches', 'shoreColors', showShore, value => { showShore = value; }],
+-      ['Show seabed', 'coastSeabed', showSeabed, value => { showSeabed = value; syncWaves(); }],
+-      ['Sun lighting', 'coastSun', sunEnabled, value => {
++    syncPanel.push(() => sunControls.update(sun, !sunEnabled));
++    const checks: [label: string, param: string, getValue: () => boolean, onValue: (value: boolean) => void][] = [
++      ['Highlight beaches', 'shoreColors', () => showShore, value => { showShore = value; }],
++      ['Show seabed', 'coastSeabed', () => showSeabed, value => { showSeabed = value; syncWaves(); }],
++      ['Sun lighting', 'coastSun', () => sunEnabled, value => {
+         sunEnabled = value;
+         sunControls.update(sun, !sunEnabled);
+       }],
+     ];
+-    if (updateWindingAvailability) checks.push(['Winding channel', 'coastStrait', windingChannel, value => { windingChannel = value; }]);
+-    for (const [label, param, checked, onValue] of checks) {
++    if (updateWindingAvailability) checks.push(['Winding channel', 'coastStrait', () => windingChannel, value => { windingChannel = value; }]);
++    for (const [label, param, getValue, onValue] of checks) {
++      const checked = getValue();
+       const styled = useKit ? checkbox(label, { checked }) : undefined;
+       const row = styled?.root ?? el('label', 'landform-checkbox');
+       const check = styled?.input ?? el('input');
+       check.type = 'checkbox';
+       check.checked = checked;
++      syncPanel.push(() => { check.checked = getValue(); });
+       if (param === 'coastStrait') {
+         windingCheckbox = check;
+         check.disabled = true;
+@@ -483,6 +486,11 @@ async function mountView(
+       if (!styled) row.append(check, label);
+       viewTools.append(row);
+     }
++    if (terrain) {
++      const reset = kitButton('Reset settings', { onClick: resetSession, signal: shell.signal });
++      reset.classList.add('base-session-reset');
++      viewTools.append(reset);
++    }
+     shell.sessionControls.append(viewTools);
+     function accordion(title: string, open = false) {
+       const details = useKit ? kitAccordion(title, { open }).root : el('details', 'base-coast-controls');
+@@ -521,10 +529,10 @@ async function mountView(
+       ['Coastline shape', coastFields], ['Coastal breakup', erosionFields]] as const) {
+       const panel = accordion(title);
+       for (const { key, label, min, max, step } of fields) {
+-        const initial = key === 'grid' ? coastUnits.indexOf(settings.grid as typeof coastUnits[number]) : settings[key];
++        const sliderValue = () => key === 'grid' ? coastUnits.indexOf(settings.grid as typeof coastUnits[number]) : settings[key];
+         const change = (value: number) => {
+           settings = { ...settings, [key]: key === 'grid' ? coastUnits[value] : value };
+-          if (key !== 'seed' && key !== 'coverage' && key !== 'spread') updateUnitLabel();
++          updateUnitLabel();
+           if (pending) return;
+           pending = requestAnimationFrame(() => {
+             pending = 0;
+@@ -536,10 +544,11 @@ async function mountView(
+             } catch (error) { shell.showError(error); }
+           });
+         };
+-        const row = useKit ? kitSlider(label, { min, max, step, value: initial, onInput: change, signal: shell.signal }).root
+-          : slider(label, min, max, step, initial, change, shell.signal);
++        const control = useKit ? kitSlider(label, { min, max, step, value: sliderValue(), onInput: change, signal: shell.signal })
++          : undefined;
++        const row = control?.root ?? slider(label, min, max, step, sliderValue(), change, shell.signal);
+         function updateUnitLabel() {
+-          if (key === 'mesh') return;
++          if (key === 'mesh' || key === 'seed' || key === 'coverage' || key === 'spread') return;
+           const text = key === 'pixel' ? (settings.pixel === 0 ? 'Smooth' : settings.pixel === 100 ? 'Pixelated' : `${settings.pixel}%`)
+             : key === 'shelfCount' ? `${settings.shelfCount} ${settings.shelfCount === 1 ? 'shelf' : 'shelves'}`
+             : key === 'beach' || key === 'shelfBreakup' || key === 'shelfFlow' || key === 'reefCoverage'
+@@ -550,7 +559,8 @@ async function mountView(
+           row.querySelector('output')!.value = text;
+         }
+         if (key === 'mesh') meshReadout = row.querySelector('output')!;
+-        if (key !== 'seed' && key !== 'coverage' && key !== 'spread') updateUnitLabel();
++        updateUnitLabel();
++        if (control) syncPanel.push(() => { control.setValue(sliderValue()); updateUnitLabel(); });
+         panel.append(row);
+       }
+     }
+@@ -597,6 +607,45 @@ async function mountView(
+       options.change(url);
+     } catch (error) { shell.showError(error); }
+   }
++  function resetSession() {
++    try {
++      const next = new URLSearchParams(parameters);
++      const current = new URLSearchParams(location.hash.split('?')[1]);
++      for (const key of ['seed', 'view', 'studyView', 'studySeeds', 'coastView', 'coastSplit']) {
++        const value = current.get(key);
++        if (value === null) next.delete(key); else next.set(key, value);
++      }
++      cancelAnimationFrame(pending);
++      pending = 0;
++      applySharedParameters(next);
++      options.change(next);
++    } catch (error) { shell.showError(error); }
++  }
++  function applySharedParameters(next: URLSearchParams) {
++    if (!proposed) return;
++    const fogWasOn = Boolean(fogPass());
++    settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
++    sun = sunSettingsFromParameters(next);
++    sunEnabled = readToggle(next, 'coastSun');
++    showSeabed = readToggle(next, 'coastSeabed');
++    windingChannel = next.get('coastStrait') !== '0';
++    const nextProjection = readProjection(next);
++    const nextShow = next.get('shoreColors') !== '0';
++    const viewChanged = projection !== nextProjection || showShore !== nextShow;
++    projection = nextProjection;
++    showShore = nextShow;
++    if (terrain) {
++      water = waterPlaneFromParameters(next);
++      waves = terrain.readWaves(next);
++      seaFog = terrain.readSeaFog(next);
++      fogControls?.set(seaFog);
++      waterControls?.set(water);
++      refreshWater();
++    } else syncWaves();
++    syncPanel.forEach(sync => sync());
++    projectionChoice?.set(projection);
++    if (viewChanged || fogWasOn !== Boolean(fogPass()) || !visible) render(); else drawProposal();
++  }
+   try { render(); refreshWater(); }
+   catch (error) { currentGpu?.destroy(); proposedGpu?.destroy(); lowlandsGpu?.destroy(); throw error; }
+   syncWindingAvailability();
+@@ -628,30 +677,7 @@ async function mountView(
+       render();
+       syncWindingAvailability();
+     },
+-    applySharedParameters(next) {
+-      if (!proposed) return;
+-      const fogWasOn = Boolean(fogPass());
+-      settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+-      sun = sunSettingsFromParameters(next);
+-      sunEnabled = readToggle(next, 'coastSun');
+-      showSeabed = readToggle(next, 'coastSeabed');
+-      windingChannel = next.get('coastStrait') !== '0';
+-      if (terrain) {
+-        water = waterPlaneFromParameters(next);
+-        waves = terrain.readWaves(next);
+-        seaFog = terrain.readSeaFog(next);
+-        fogControls?.set(seaFog);
+-        refreshWater();
+-      }
+-      const nextProjection = readProjection(next);
+-      const nextShow = next.get('shoreColors') !== '0';
+-      const changed = projection !== nextProjection || showShore !== nextShow || fogWasOn !== Boolean(fogPass());
+-      projection = nextProjection;
+-      syncWaves();
+-      showShore = nextShow;
+-      projectionChoice?.set(projection);
+-      if (changed || !visible) render(); else drawProposal();
+-    },
++    applySharedParameters,
+     setStudyVisible(next) {
+       visible = next;
+       waterMotion?.sync();
+diff --git a/src/water-plane/controls.ts b/src/water-plane/controls.ts
+index b0afdfd..8d05135 100644
+--- a/src/water-plane/controls.ts
++++ b/src/water-plane/controls.ts
+@@ -27,7 +27,7 @@ export function createWaterPlaneControls(initial: Readonly<WaterPlaneSettings>,
+       return { input, root };
+     })();
+     control.input.addEventListener('change', () => update({ [field]: control.input.checked }), { signal });
+-    return control;
++    return { field, ...control };
+   }
+   const plane = toggle('plane', 'Show water plane');
+   const tints = ([
+@@ -39,7 +39,7 @@ export function createWaterPlaneControls(initial: Readonly<WaterPlaneSettings>,
+     input.addEventListener('input', () => update({ [field]: input.value.toUpperCase() }), { signal });
+     const root = el('label', 'water-plane-color');
+     root.append(el('span', '', label), input);
+-    return { input, root };
++    return { field, input, root };
+   });
+   const range = (label: string, min: number, max: number, step: number, value: number, onInput: (value: number) => void) =>
+     widgets?.range(label, min, max, step, value, onInput) ?? slider(label, min, max, step, value, onInput, signal);
+@@ -54,6 +54,10 @@ export function createWaterPlaneControls(initial: Readonly<WaterPlaneSettings>,
+   const shadows = toggle('shadows', 'Cloud shadows');
+   const reflections = toggle('reflections', 'Cloud reflections');
+   const animate = toggle('animate', 'Animate clouds');
++  function setRange(row: HTMLElement, value: number) {
++    row.querySelector('input')!.value = String(value);
++    row.querySelector('output')!.value = String(value);
++  }
+   function sync() {
+     for (const { input } of tints) input.disabled = !settings.plane;
+     height.querySelector('input')!.disabled = opacity.querySelector('input')!.disabled = !settings.plane;
+@@ -80,6 +84,17 @@ export function createWaterPlaneControls(initial: Readonly<WaterPlaneSettings>,
+   return {
+     water: [plane.root, height, ...tints.map(tint => tint.root), ...bands.map(band => band.row), opacity, reflection, refraction],
+     clouds: [shadows.root, reflections.root, animate.root],
++    set(next: Readonly<WaterPlaneSettings>) {
++      settings = { ...next };
++      for (const { field, input } of [plane, shadows, reflections, animate]) input.checked = settings[field];
++      for (const { field, input } of tints) input.value = settings[field];
++      for (const { field, row } of bands) setRange(row, settings[field]);
++      setRange(height, settings.height);
++      setRange(opacity, settings.opacity);
++      setRange(reflection, settings.islandReflection);
++      setRange(refraction, settings.refraction);
++      sync();
++    },
+     setView(isOblique: boolean, showsSeabed: boolean) {
+       oblique = isOblique;
+       seabed = showsSeabed;

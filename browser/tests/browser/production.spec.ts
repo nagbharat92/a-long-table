@@ -100,6 +100,64 @@ for (const [label, app, hash, route] of studyEntries) {
   });
 }
 
+test('Base Shapes resets to opening settings without resetting the camera or comparison', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./studies/terrain/index.html#/base?seed=902479&coastRelief=1&waterPlaneOpacity=42&waterPlaneColor=%23123456&seaFog=off&waveMotion=still&cloudMotion=still&waves=1');
+  await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+  const panel = page.getByRole('complementary', { name: 'Study controls' });
+  const reset = panel.getByRole('button', { name: 'Reset settings' });
+  const params = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+  const opening = params();
+  await expect(page.getByText('Proposed', { exact: true })).toHaveCount(0);
+  const split = page.getByRole('button', { name: 'Split view', exact: true });
+  await split.click();
+  await expect(page.getByText('Current', { exact: true })).toBeVisible();
+  await expect(page.getByText('Proposed', { exact: true })).toHaveCount(0);
+  const comparison = page.locator('.base-coast-comparison.is-split');
+  await expect(comparison.locator('canvas:visible')).toHaveCount(2);
+  const scene = comparison.locator('canvas[data-coast="proposed"]');
+  const snapshot = () => page.evaluate(() => (window as Window & { __pilot: { snapshot(): unknown } }).__pilot.snapshot());
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  const before = await snapshot();
+  const beforeImage = await scene.screenshot({ scale: 'css' });
+  const open = async (label: string) => panel.locator('summary').getByText(label, { exact: true }).click();
+  const relief = panel.getByRole('slider', { name: 'Relief height', exact: true });
+  const opacity = panel.getByRole('slider', { name: 'Opacity (%)', exact: true });
+  const tint = panel.locator('label').filter({ hasText: 'Deep water color' }).locator('input');
+  const waves = panel.getByRole('checkbox', { name: 'Show waves', exact: true });
+  const sun = panel.getByRole('checkbox', { name: 'Sun lighting', exact: true });
+  await open('Base relief');
+  await relief.fill('3');
+  await open('Water');
+  await opacity.fill('65');
+  await tint.fill('#bada55');
+  await open('Waves');
+  await waves.uncheck();
+  await sun.uncheck();
+  await expect.poll(() => params().get('coastRelief')).toBe('3');
+  expect((await scene.screenshot({ scale: 'css' })).equals(beforeImage)).toBe(false);
+  await reset.focus();
+  await reset.press('Enter');
+  await expect(reset).toBeFocused();
+  await expect(relief).toHaveValue('1');
+  await expect(relief).toHaveAttribute('aria-valuetext', '1 world unit');
+  await expect(opacity).toHaveValue('42');
+  await expect(tint).toHaveValue('#123456');
+  await expect(waves).toBeChecked();
+  await expect(sun).toBeChecked();
+  opening.set('coastSplit', '1');
+  expect([...params().entries()].sort()).toEqual([...opening.entries()].sort());
+  expect(await snapshot()).toEqual(before);
+  expect((await scene.screenshot({ scale: 'css' })).equals(beforeImage)).toBe(true);
+  await opacity.fill('65');
+  expect(params().get('waterPlaneColor')).toBe('#123456');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reset.click();
+  await expect(reset).toBeInViewport();
+  await expect(opacity).toHaveValue('42');
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {
   await page.goto('./studies/lighting/index.html#/lighting?seed=902479&waveMotion=still&cloudMotion=still&seaFog=off&waves=0');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');

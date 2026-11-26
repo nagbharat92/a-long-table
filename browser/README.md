@@ -25,10 +25,11 @@ Apply/reload resets in-memory cameras/clocks, not URL settings or seeds.
 Synthetic gesture checks do not verify native Mac trackpad direction.
 
 The active island study previews use checkout-local copies of the shared
-`pilot/view-hud`, `pixel-frame`, and `study-side-panel` components. Only Base
-Shapes offers the Current/Proposed split comparison. Its toggle stays in a
-separate local bar and does not change any other island. Home and Play are not
-study shells.
+`pilot/view-hud`, `pixel-frame`, and `study-side-panel` components. Base Shapes
+offers a split comparison from its local view bar. **Reset settings** restores
+the sidebar values from when Base Shapes and Water opened, including values
+from the opening link. It keeps the current islands, layout, and cameras.
+Home and Play are not study shells.
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
