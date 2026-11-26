@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brushRadii, makeBrush, makeGrid, sculpt, terrainSurface } from './terrain.js';
+import { brushRadii, cliffExample, makeBrush, makeGrid, sculpt, terrainSurface } from './terrain.js';
 
 const grid = makeGrid();
 const nearest = (x, z) => grid.cells.reduce((best, { center: [u, w] }, id) => {
@@ -128,6 +128,84 @@ test('mixed perimeter closes without gaps and a carved cove has an uninterrupted
   assertContinuous(model);
 });
 
+function crestRoughness(model, heights) {
+  const edges = [];
+  model.lineOwners.forEach(([a, b], i) => {
+    if (b < 0 || Boolean(heights[a]) === Boolean(heights[b])) return;
+    const p = model.lines.slice(i * 6, i * 6 + 3), q = model.lines.slice(i * 6 + 3, i * 6 + 6);
+    if (p[1] === 1.018 && q[1] === 1.018) edges.push([p, q]);
+  });
+  return contourRoughness(edges);
+}
+
+function footRoughness(model) {
+  const edges = faces(model).filter(f => f.bank).map(f => f.points.filter(p => p[1] === 0));
+  return contourRoughness(edges.filter(edge => edge.length === 2));
+}
+
+function contourRoughness(edges) {
+  const adjacent = new Map(), points = new Map();
+  for (const [p, q] of edges) {
+    for (const [from, to] of [[p, q], [q, p]]) {
+      const k = from.join(':'), toKey = to.join(':');
+      if (!adjacent.has(k)) adjacent.set(k, new Set());
+      adjacent.get(k).add(toKey);
+      points.set(k, from);
+    }
+  }
+  let sum = 0;
+  for (const [id, neighbors] of adjacent) {
+    if (neighbors.size !== 2) continue;
+    const [x, , z] = points.get(id);
+    const [[a, b], [c, d]] = [...neighbors].map(k => {
+      const [u, , w] = points.get(k);
+      return [u - x, w - z];
+    });
+    const cos = (a * c + b * d) / (Math.hypot(a, b) * Math.hypot(c, d));
+    sum += (Math.PI - Math.acos(Math.max(-1, Math.min(1, cos)))) ** 2;
+  }
+  return sum;
+}
+
+test('outline smoothing reduces crest zigzags without changing height, topology, or edit ownership', () => {
+  const h = cliffExample(grid);
+  const original = terrainSurface(grid, h);
+  const crestOnly = terrainSurface(grid, h, { smooth: true, smoothFoot: false });
+  const smoothed = terrainSurface(grid, h, { smooth: true });
+  assert(crestRoughness(smoothed, h) < crestRoughness(original, h) * 0.65);
+  assert(footRoughness(smoothed) < footRoughness(crestOnly) * 0.5);
+  assert(footRoughness(smoothed) < footRoughness(original) * 0.65);
+  for (const field of ['owners', 'tops', 'banks', 'slopes', 'lineOwners']) {
+    assert.deepEqual(smoothed[field], original[field]);
+  }
+  for (let i = 0; i < original.positions.length; i += 3) {
+    const height = original.positions[i + 1];
+    assert.equal(smoothed.positions[i + 1], height);
+    if (height === 1) assert.deepEqual(smoothed.positions.slice(i, i + 3), crestOnly.positions.slice(i, i + 3));
+    assert(Math.hypot(smoothed.positions[i] - original.positions[i],
+      smoothed.positions[i + 2] - original.positions[i + 2]) <= (height === 1 ? 0.27 : 0.36) + 1e-8);
+  }
+  assertContinuous(smoothed);
+});
+
+test('smoothing preserves a narrow flat channel and leaves flat maps and small rocks unchanged', () => {
+  for (const h of [heightsFor(new Set()), heightsFor(new Set([center]))]) {
+    assert.deepEqual(terrainSurface(grid, h, { smooth: true }), terrainSurface(grid, h));
+  }
+  const h = Uint32Array.from(grid.cells, ({ center: [x, z] }) =>
+    Number(Math.hypot(x, z) < 6 && Math.abs(x) > 0.65));
+  const original = faces(terrainSurface(grid, h));
+  const model = terrainSurface(grid, h, { smooth: true });
+  const smoothed = faces(model);
+  assert.notDeepEqual(smoothed, original, 'The coast away from the constriction should still smooth');
+  for (const [id, { center: [x, z] }] of grid.cells.entries()) {
+    if (Math.abs(x) > 0.65 || Math.abs(z) > 3) continue;
+    const owned = ({ owner }) => owner === id;
+    assert.deepEqual(smoothed.filter(owned), original.filter(owned));
+  }
+  assertContinuous(model);
+});
+
 test('brush radii stay in world units and Alt selects one hex', () => {
   const brush = makeBrush(grid);
   const [x, z] = grid.cells[center].center;
@@ -135,5 +213,193 @@ test('brush radii stay in world units and Alt selects one hex', () => {
     assert.deepEqual(brush(center, radius), grid.cells.flatMap(({ center: [a, b] }, id) =>
       Math.hypot(a - x, b - z) <= radius ? [id] : []));
     assert.deepEqual(brush(center, radius, true), [center]);
+  }
+});
+
+test('paired crest and foot rims form closed bands, one quad per span', () => {
+  const h = cliffExample(grid);
+  const baseline = terrainSurface(grid, h, { smooth: true });
+  const trial = terrainSurface(grid, h, { smooth: true, strip: true });
+  assert.notDeepEqual(trial.positions, baseline.positions);
+  assert.deepEqual(trial.owners.filter((_, i) => trial.banks[i]),
+    baseline.owners.filter((_, i) => baseline.banks[i]));
+  assert.deepEqual(trial.slopes, baseline.slopes);
+  assert.equal(trial.strips.length, 2);
+  const edgeKey = (a, b) => [a.join(':'), b.join(':')].sort().join('/');
+  const bankFaces = faces(trial).filter(f => f.bank);
+  const panels = new Set();
+  for (let i = 0; i < bankFaces.length; i += 2) {
+    const [a, b] = bankFaces.slice(i, i + 2);
+    assert.equal(a.shade, b.shade);
+    panels.add([...new Set([...a.points, ...b.points].map(p => p.join(':')))].sort().join('/'));
+  }
+  const count = trial.strips.reduce((n, loop) => n + loop.length, 0);
+  assert.equal(bankFaces.length, count * 2);
+  const rails = new Set(trial.railLines.map(i => {
+    const a = trial.lines.slice(i * 6, i * 6 + 3), b = trial.lines.slice(i * 6 + 3, i * 6 + 6);
+    a[1] = Math.round(a[1]); b[1] = Math.round(b[1]);
+    return edgeKey(a, b);
+  }));
+  assert(rails.size > count * 2);
+  const mesh = faces(trial);
+  const rowTriangles = trial.rimRows.map(i => mesh[i]);
+  assert(rowTriangles.some(({ points }) => points.every(p => p[1] === 1)));
+  assert(rowTriangles.some(({ points }) => points.every(p => p[1] === 0)));
+  const rowEdges = new Set(rowTriangles.flatMap(({ points }) =>
+    points.map((a, i) => edgeKey(a, points[(i + 1) % 3]))));
+  for (const loop of trial.strips) loop.forEach(([crest, foot], i) => {
+    assert.equal(crest[1], 1);
+    assert.equal(foot[1], 0);
+    const [nextCrest, nextFoot] = loop[(i + 1) % loop.length];
+    assert(rails.has(edgeKey(crest, nextCrest)));
+    assert(rails.has(edgeKey(foot, nextFoot)));
+    assert(rowEdges.has(edgeKey(crest, nextCrest)));
+    assert(rowEdges.has(edgeKey(foot, nextFoot)));
+    assert(panels.has([crest, foot, nextCrest, nextFoot].map(p => p.join(':')).sort().join('/')));
+  });
+  assertContinuous(trial);
+});
+
+test('bevel width separates the two crest loops without moving the cliff foot', () => {
+  const heights = cliffExample(grid);
+  const mesh = bevel => terrainSurface(grid, heights, { smooth: true, strip: true, bevel });
+  const sharp = mesh(0), narrow = mesh(0.14), wide = mesh(0.24), max = mesh(0.5);
+  assert.equal(sharp.shoulders.length, 0);
+  const spans = sharp.strips.reduce((sum, loop) => sum + loop.length, 0);
+  const footEdges = model => faces(model).filter(f => f.bank).flatMap(({ points }) => {
+    const edge = points.filter(p => p[1] === 0);
+    return edge.length === 2 ? [edge.map(p => p.join(':')).sort().join('/')] : [];
+  }).sort();
+  for (const model of [narrow, wide, max]) {
+    assert.equal(model.shoulders.length, spans);
+    assert(model.shoulders.every(([a, b, c, d]) => a[1] === 1 && b[1] === 1
+      && c[1] > 0 && c[1] < 1 && d[1] > 0 && d[1] < 1));
+    assert.deepEqual(model.strips, sharp.strips);
+    assert.deepEqual(footEdges(model), footEdges(sharp));
+    assertContinuous(model);
+  }
+  const gap = ([a, , , d]) => Math.hypot(...a.map((value, i) => value - d[i]));
+  assert(wide.shoulders.every((panel, i) => gap(panel) > gap(narrow.shoulders[i])));
+  assert(max.shoulders.some((panel, i) => gap(panel) > gap(wide.shoulders[i])));
+});
+
+test('paired stations preserve the surface in a one-cell channel', () => {
+  const h = Uint32Array.from(grid.cells, ({ center: [x, z] }) =>
+    Number(Math.hypot(x, z) < 6 && Math.abs(x) > 0.65));
+  const baseline = faces(terrainSurface(grid, h, { smooth: true }));
+  const trial = terrainSurface(grid, h, { smooth: true, strip: true });
+  const channel = ({ owner }) => {
+    const [x, z] = grid.cells[owner].center;
+    return Math.abs(x) <= 0.65 && Math.abs(z) <= 3;
+  };
+  const after = faces(trial).filter(channel), before = baseline.filter(channel);
+  assert.deepEqual(after.filter(f => f.bank), before.filter(f => f.bank));
+  for (const [id, { center: [x, z] }] of grid.cells.entries()) {
+    if (Math.abs(x) > 0.65 || Math.abs(z) > 3) continue;
+    const floor = mesh => mesh.filter(f => f.owner === id && !f.bank).reduce((sum, f) => sum + area(f), 0);
+    assert(Math.abs(floor(after) - floor(before)) < 1e-8);
+  }
+  assertContinuous(trial);
+});
+
+test('bottom bevel widens one strip at the base without moving the top bevel', () => {
+  const heights = cliffExample(grid);
+  const mesh = (footBevel, bevel = 0.24) =>
+    terrainSurface(grid, heights, { smooth: true, strip: true, bevel, footBevel });
+  const topOnly = mesh(0), narrow = mesh(0.08), wide = mesh(0.24), max = mesh(0.5, 0.5);
+  const bottomOnly = mesh(0.24, 0);
+  const count = topOnly.strips.reduce((sum, loop) => sum + loop.length, 0);
+  const width = model => model.toes.reduce((sum, band) => sum + band.reduce((total, a, i) => {
+    const b = band[(i + 1) % band.length];
+    return total + ((a[1] > 0) !== (b[1] > 0) ? Math.hypot(...a.map((value, j) => value - b[j])) : 0);
+  }, 0), 0);
+  assert.equal(topOnly.toes.length, 0);
+  assert.equal(bottomOnly.shoulders.length, 0);
+  assert(width(wide) > width(narrow));
+  assert(width(max) > width(wide));
+  for (const model of [narrow, wide, max, bottomOnly]) {
+    assert.equal(model.toes.length, count);
+    const joins = new Map();
+    for (const [a, b, c, d] of model.toes) {
+      assert(a[1] > 0 && a[1] <= 0.5 && b[1] > 0 && b[1] <= 0.5 && c[1] === 0 && d[1] === 0);
+      for (const [wall, floor] of [[a, d], [b, c]]) {
+        const join = `${wall.join(':')}/${floor.join(':')}`;
+        joins.set(join, (joins.get(join) ?? 0) + 1);
+      }
+    }
+    assert.equal(joins.size, count);
+    assert([...joins.values()].every(n => n === 2), 'Every strip station must join its neighbors without a collapsed face');
+    assert.deepEqual(model.slopes, topOnly.slopes);
+    assertContinuous(model);
+  }
+  assert.deepEqual(wide.shoulders, topOnly.shoulders);
+  assert.deepEqual(max.shoulders, mesh(0, 0.5).shoulders);
+  assert.deepEqual(faces(wide).filter(f => f.top), faces(topOnly).filter(f => f.top));
+});
+
+test('the bevel leaves a flat lane through opposing banks and only refits the local floor', () => {
+  const h = Uint32Array.from(grid.cells, ({ center: [x, z] }) =>
+    Number(Math.hypot(x, z) < 6 && Math.abs(x) > 0.65));
+  const options = { smooth: true, strip: true, bevel: 0.24 };
+  const original = terrainSurface(grid, h, options);
+  const result = terrainSurface(grid, h, { ...options, footBevel: 0.5, crestSegments: 3, footSegments: 3 });
+  const a = faces(original), b = faces(result);
+  const farFloor = face => !face.bank && !face.top && face.points.every(p => Math.hypot(p[0], p[2]) > 9);
+  assert.deepEqual(a.filter(farFloor), b.filter(farFloor));
+  const floor = b.filter(f => !f.bank && !f.top && f.points.some(p => Math.abs(p[0]) < 1.5));
+  let previous;
+  for (let z = -3; z <= 3; z += 0.12) {
+    const crossings = result.toes.flatMap(([, , a, b]) => {
+      if ((a[2] > z) === (b[2] > z)) return [];
+      return [a[0] + (b[0] - a[0]) * (z - a[2]) / (b[2] - a[2])];
+    }).sort((a, b) => a - b);
+    assert.equal(crossings.length, 4);
+    const [, left, right] = crossings;
+    assert(right - left > 0.24, `The flat lane pinched at z=${z}`);
+    for (const t of [0.2, 0.5, 0.8]) {
+      assert(floor.some(f => contains(f, [left + t * (right - left), z])));
+    }
+    if (previous) assert(previous[0] < right && left < previous[1], 'Successive lane sections must overlap');
+    previous = [left, right];
+  }
+  assert.equal(result.toes.length, result.strips.reduce((sum, loop) => sum + loop.length, 0));
+  assertContinuous(result);
+});
+
+test('one or two added rows bend each bevel independently without shifting either rim', () => {
+  const h = cliffExample(grid);
+  const mesh = (crestSegments, footSegments) => terrainSurface(grid, h, {
+    smooth: true, strip: true, bevel: 0.24, footBevel: 0.24, crestSegments, footSegments,
+  });
+  const chamfer = mesh(1, 1);
+  const top = mesh(2, 1), bottom = mesh(1, 2), both = mesh(3, 3);
+  const vertices = model => new Set(faces(model).flatMap(({ points }) => points.map(p => p.join(':'))));
+  const original = vertices(chamfer);
+  for (const [model, side, count] of [
+    [top, 'shoulders', 2], [bottom, 'toes', 2], [both, 'shoulders', 3], [both, 'toes', 3],
+  ]) {
+    const points = vertices(model);
+    for (const [a, , , d] of model[side]) {
+      const [flat, wall] = side === 'shoulders' ? [a, d] : [d, a];
+      assert(points.has(flat.join(':')) && points.has(wall.join(':')));
+      for (let i = 1; i < count; i++) {
+        const t = i / count;
+        const p = flat.map((value, j) => value + (wall[j] - value) * t);
+        const chord = p.join(':');
+        p[1] = flat[1] + (wall[1] - flat[1]) * t * t;
+        assert(points.has(p.join(':')), 'The added row must follow the curved profile');
+        assert(!original.has(p.join(':')) && !points.has(chord), 'Do not merely subdivide the straight chamfer');
+      }
+    }
+    assert.deepEqual(model[side], chamfer[side]);
+  }
+  const meshFaces = faces(chamfer);
+  assert.deepEqual(faces(top).filter(f => f.points.every(p => p[1] < 0.5)),
+    meshFaces.filter(f => f.points.every(p => p[1] < 0.5)));
+  assert.deepEqual(faces(bottom).filter(f => f.points.every(p => p[1] > 0.5)),
+    meshFaces.filter(f => f.points.every(p => p[1] > 0.5)));
+  for (const model of [top, bottom, both]) {
+    assert(model.owners.length > chamfer.owners.length);
+    assertContinuous(model);
   }
 });

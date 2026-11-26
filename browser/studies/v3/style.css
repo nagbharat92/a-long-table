@@ -1,7 +1,9 @@
 .pilot[data-route="base-shapes-v3"] {
   --v3-background: #142a2a;
   --v3-ground: #3d6997;
+  --v3-seabed: #3d757e;
   --v3-raised: #609658;
+  --v3-blocked: #f29b98;
   --v3-wire: #9fafad;
   --v3-pick-wire: #263d49;
   --v3-pivot: #ec695c;

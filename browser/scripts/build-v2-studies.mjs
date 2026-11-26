@@ -67,7 +67,10 @@ async function build(output, names) {
         apply(['viewport', ...terrainOverlays], cliffMaterialFiles.map(path => `--exclude=${path}`));
         apply(['textures'], cliffMaterialFiles.map(path => `--include=${path}`));
         for (const overlay of studies[name]) apply([overlay]);
-      } else apply(['viewport', ...studies[name]]);
+      } else {
+        apply(['viewport', ...studies[name]]);
+        if (name === 'terrain') apply(['terrain-session']);
+      }
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));
 
