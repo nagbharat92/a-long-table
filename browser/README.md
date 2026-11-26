@@ -205,8 +205,11 @@ flat land without changing the coastline footprint, water, or seabed settings.
 footprints in coral, and the largest interior loop in gold. Beach outlines
 sample the same sand frontage as the wave guides and remain visible when sand
 highlighting is off. Offshore islets get shoreline outlines and outlines for
-any beaches, but no gold loop. The lines do not encode elevation, and switching
-back restores the original relief and beach grading.
+any beaches, but no gold loop. The gold loop is inset from the shoreline on
+rocky stretches and from the inland edge of a beach on sandy ones. Use seed
+`15507` in Top-down to see it bend behind the wide beaches. The lines do not
+encode elevation, and switching back restores the original relief and beach
+grading.
 Placing high points and letting islets follow nearby mainland elevations are
 outside this pass.
 

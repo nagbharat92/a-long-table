@@ -245,10 +245,10 @@ index a5ab287..7a14578 100644
        if (wakeWaterlineProgram) gl.deleteProgram(wakeWaterlineProgram);
 diff --git a/src/texture-study/lowlands/shape-guides.ts b/src/texture-study/lowlands/shape-guides.ts
 new file mode 100644
-index 0000000..09f7f7e
+index 0000000..6241dcc
 --- /dev/null
 +++ b/src/texture-study/lowlands/shape-guides.ts
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,117 @@
 +import type { createBeachFrontage } from './coast-beaches';
 +import { paintedSand, traceShore, walkShoreChains } from './shore-contour';
 +
@@ -269,16 +269,16 @@ index 0000000..09f7f7e
 +  return new Float32Array(edges.flatMap(({ a, b }) => [a.x, a.y, b.x, b.y]));
 +}
 +
-+function mainland(samples: Uint8Array, width: number, height: number) {
-+  const labels = new Int32Array(width * height);
++function mainland(land: Uint8Array, width: number) {
++  const labels = new Int32Array(land.length);
 +  const queue = new Int32Array(labels.length);
 +  let largest = 0, largestSize = 0, label = 0;
 +  for (let i = 0; i < labels.length; i++) {
-+    if (labels[i] || samples[i * 4] < 128) continue;
++    if (labels[i] || !land[i]) continue;
 +    label++;
 +    let tail = 0;
 +    const push = (j: number) => {
-+      if (labels[j] || samples[j * 4] < 128) return;
++      if (labels[j] || !land[j]) return;
 +      labels[j] = label;
 +      queue[tail++] = j;
 +    };
@@ -295,36 +295,42 @@ index 0000000..09f7f7e
 +  return { labels, largest };
 +}
 +
-+function beachLoops(shore: Shore, width: number, height: number, grid: number,
++function guideFootprints(shore: Shore, width: number, height: number, grid: number,
 +  frontage: ReturnType<typeof createBeachFrontage>, reach: number) {
-+  if (reach <= 0) return [];
-+  const onSand = paintedSand(width, height, grid, frontage, reach);
++  const onSand = reach > 0 ? paintedSand(width, height, grid, frontage, reach) : undefined;
 +  // Sample narrow sand bands more finely than the coarse coastline grid.
 +  const step = Math.min(grid, 1);
 +  const w = Math.ceil(width * grid / step), h = Math.ceil(height * grid / step);
-+  const field = new Uint8Array(w * h * 4);
++  const land = new Uint8Array(w * h);
++  const beach = new Uint8Array(w * h * 4);
 +  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
 +    const u = (x + 0.5) * step, v = (y + 0.5) * step;
-+    if (shore.onLand(u, v) && onSand(u, v)) field[4 * (y * w + x)] = 255;
++    if (!shore.onLand(u, v)) continue;
++    const i = y * w + x;
++    land[i] = 1;
++    if (onSand?.(u, v)) beach[i * 4] = 255;
 +  }
-+  return closedLoops(traceShore(field, w, h, step));
++  return { land, beach, width: w, height: h, step };
 +}
 +
-+export function createShapeGuides(samples: Uint8Array, width: number, height: number, grid: number,
++export function createShapeGuides(samples: Uint8Array, coastWidth: number, coastHeight: number, grid: number,
 +  frontage: ReturnType<typeof createBeachFrontage>, beachReach: number) {
-+  const coastline = traceShore(samples, width, height, grid);
++  const coastline = traceShore(samples, coastWidth, coastHeight, grid);
 +  const coast = closedLoops(coastline);
-+  const sand = beachLoops(coastline, width, height, grid, frontage, beachReach);
-+  const { labels, largest } = mainland(samples, width, height);
++  const { land, beach, width, height, step: resolution } =
++    guideFootprints(coastline, coastWidth, coastHeight, grid, frontage, beachReach);
++  const sand = closedLoops(traceShore(beach, width, height, resolution));
++  const { labels, largest } = mainland(land, width);
 +  const shore = segments(coast.flatMap(loop => loop.edges));
 +  const beaches = segments(sand.flatMap(loop => loop.edges));
 +  const outlines = { shore, shoreLoops: coast.length, beaches, beachLoops: sand.length };
 +  if (!largest) return { ...outlines, inland: new Float32Array() };
 +
++  // Measure from both water and sand, so the guide follows the back of a beach instead of cutting through it.
 +  const distance = new Float32Array(labels.length);
 +  for (let i = 0; i < labels.length; i++) {
 +    const x = i % width, y = Math.floor(i / width);
-+    distance[i] = labels[i] !== largest ? 0
++    distance[i] = labels[i] !== largest || beach[i * 4] ? 0
 +      : x === 0 || y === 0 || x === width - 1 || y === height - 1 ? 1 : Infinity;
 +  }
 +  for (const step of [1, -1]) {
@@ -342,7 +348,7 @@ index 0000000..09f7f7e
 +      }
 +    }
 +  }
-+  // Soften grid corners without adding support on water or detached islands.
++  // Soften grid corners without expanding the allowed footprint.
 +  const smooth = new Float32Array(distance.length);
 +  let deepest = 0;
 +  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
@@ -351,14 +357,13 @@ index 0000000..09f7f7e
 +      + distance[i - width] + distance[i + width]) / 8;
 +    deepest = Math.max(deepest, smooth[i]);
 +  }
-+  // Keep the entire inland guide at least a cell away from the traced waterline.
-+  const inset = Math.max(2, deepest * 0.27);
++  const inset = Math.max(2 / resolution, deepest * 0.27);
 +  if (deepest <= inset) return { ...outlines, inland: new Float32Array() };
-+  const field = new Uint8Array(samples.length);
++  const field = new Uint8Array(beach.length);
 +  // Preserve the fractional crossings when reusing the shoreline's vector tracer.
 +  for (let i = 0; i < smooth.length; i++)
 +    field[4 * i] = Math.max(0, Math.min(255, Math.round(127 + (smooth[i] - inset) * 32)));
-+  const interior = closedLoops(traceShore(field, width, height, grid))[0];
++  const interior = closedLoops(traceShore(field, width, height, resolution))[0];
 +  return { ...outlines, inland: segments(interior?.edges ?? []) };
 +}
 diff --git a/src/texture-study/terrain-surface.ts b/src/texture-study/terrain-surface.ts

@@ -216,6 +216,43 @@ test('Base Shapes contours are opt-in vector guides over the existing flat coast
   await expect(page.getByRole('alert')).toBeHidden();
 });
 
+test('Base Shapes contours keep the inland guide behind wide beaches', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./studies/terrain/index.html#/base?seed=15507&reliefMode=contours&coastView=plan&waveMotion=still&cloudMotion=still');
+  const scene = page.locator('canvas[data-coast="proposed"]');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  const capture = async () => (await page.screenshot({
+    scale: 'css', clip: { x: 24, y: 120, width: 810, height: 615 },
+  })).toString('base64');
+  const withGuides = await capture();
+  await page.getByText('Base relief', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Show contours' }).uncheck();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
+  const result = await page.evaluate(async images => {
+    const [guides, land] = await Promise.all(images.map(async source => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${source}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let gold = 0, overSand = 0;
+    for (let i = 0; i < guides.length; i += 4) {
+      if (guides[i] < 245 || guides[i + 1] < 180 || guides[i + 1] > 214 || guides[i + 2] >= 100) continue;
+      gold++;
+      // Sand is warm-toned, unlike the green land and blue water on this seed.
+      if (land[i] > land[i + 1] + 5 && land[i + 1] > land[i + 2] + 5) overSand++;
+    }
+    return { gold, overSand };
+  }, [withGuides, await capture()]);
+  expect(result.gold).toBeGreaterThan(100);
+  expect(result.overSand).toBe(0);
+});
+
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {
   await page.goto('./studies/lighting/index.html#/lighting?seed=902479&waveMotion=still&cloudMotion=still&seaFog=off&waves=0');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
