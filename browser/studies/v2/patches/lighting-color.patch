@@ -127,37 +127,10 @@ index 5141f45..5601739 100644
    };
 diff --git a/src/shape-study/lighting-color.ts b/src/shape-study/lighting-color.ts
 new file mode 100644
-index 0000000..b1ae96c
 --- /dev/null
 +++ b/src/shape-study/lighting-color.ts
-@@ -0,0 +1,27 @@
-+import { SUN_SKY_COLOR } from '../world-family/render/island-sun';
-+
-+export const DEFAULT_SKY_COOLNESS = 0.25;
-+export const LIGHT_COLORS = [
-+  { id: 'daylight', label: 'Neutral daylight', warmth: 0, skyCoolness: 0 },
-+  { id: 'afternoon', label: 'Late afternoon', warmth: 1, skyCoolness: 0.75 },
-+] as const;
-+
-+export function readSkyCoolness(params: URLSearchParams): number {
-+  const raw = params.get('skyCoolness');
-+  if (raw === null) return DEFAULT_SKY_COOLNESS;
-+  const value = Number(raw);
-+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !Number.isFinite(value) || value < 0 || value > 1) {
-+    throw new Error('Sky coolness must be between 0 and 1.');
-+  }
-+  return value;
-+}
-+
-+export function skyTint(coolness: number): readonly [number, number, number] {
-+  if (coolness === DEFAULT_SKY_COOLNESS) return SUN_SKY_COLOR;
-+  if (coolness < DEFAULT_SKY_COOLNESS) {
-+    const t = coolness / DEFAULT_SKY_COOLNESS;
-+    return [1 - 0.08*t, 1 - 0.02*t, 1 + 0.08*t];
-+  }
-+  const t = (coolness - DEFAULT_SKY_COOLNESS) / (1 - DEFAULT_SKY_COOLNESS);
-+  return [0.92 - 0.22*t, 0.98 + 0.02*t, 1.08 + 0.35*t];
-+}
+@@ -0,0 +1 @@
++export { DEFAULT_SKY_COOLNESS, LIGHT_COLORS, readSkyCoolness, skyTint } from '../lighting-v2/settings';
 diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
 index 23ee153..eb4d646 100644
 --- a/src/texture-study/lowlands/coast-gpu.ts

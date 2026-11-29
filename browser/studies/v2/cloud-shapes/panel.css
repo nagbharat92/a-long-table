@@ -1,0 +1,15 @@
+.cloud-sample {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  background: var(--game-ink);
+  border: 1px solid var(--game-edge);
+}
+.cloud-generate {
+  margin-block: 0 8px;
+}
+.cloud-noise-reset {
+  justify-self: start;
+  margin-block: 0 8px;
+}

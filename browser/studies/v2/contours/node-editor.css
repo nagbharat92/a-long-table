@@ -1,0 +1,183 @@
+.pilot:has(.contours-editor:not([hidden])) > .study-view-dock:where(:not(.v4-view-dock)) { visibility: hidden; }
+.contours-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  color: var(--game-paper);
+}
+.contours-editor[hidden] { display: none; }
+.contours-graph-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--game-paper) 26%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.contours-graph-viewport[data-dragging] { cursor: grabbing; }
+.contours-graph-viewport:focus-visible { outline: 1px solid var(--game-paper); outline-offset: -2px; }
+.contours-graph { position: absolute; display: grid; grid-template-columns: repeat(3, max-content); width: max-content; gap: 34px; transform-origin: top left; }
+.contours-graph-sculpt { grid-template-columns: repeat(4, max-content); }
+.contours-graph-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.contours-graph-wires path { stroke: var(--game-muted); stroke-width: 1.5; fill: none; }
+.contours-graph-wires path[data-inactive] { opacity: 0.45; }
+.contours-graph-sculpt [data-node-id="terrain-output"] { grid-column: auto; }
+[data-node-id="ridged-noise"] { grid-column: 2; }
+[data-node-id="terrain-output"] { grid-column: 3; }
+.contours-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 184px;
+  border: 1px solid var(--game-edge);
+  background: var(--game-ink);
+}
+.contours-node { cursor: pointer; }
+.contours-node:is(:hover, :focus-within) { border-color: var(--game-muted); }
+.contours-node[data-selected] { border-color: var(--game-paper); z-index: 1; }
+.contours-node[data-node-dragging] { z-index: 2; }
+.contours-node-title {
+  margin: 0;
+  font-size: 15px;
+  background: var(--game-deep);
+}
+.contours-node-select {
+  display: block;
+  width: 100%;
+  padding: 8px 11px;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.contours-node[data-node-dragging] .contours-node-select { cursor: grabbing; }
+.contours-node-select:focus-visible { outline: 1px solid var(--game-paper); outline-offset: -2px; }
+.contours-node-thumbnail {
+  display: block;
+  width: calc(100% - 20px);
+  aspect-ratio: 1;
+  height: auto;
+  margin: 10px auto 0;
+  background: var(--game-deep);
+}
+.contours-node-thumbnail[hidden] { display: none; }
+.contours-node-meta, .contours-node-output {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.contours-node-meta { color: var(--game-muted); }
+.contours-node-output {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: auto;
+  border-top: 1px solid var(--game-edge);
+}
+.contours-node-socket {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--game-paper);
+  border-radius: 50%;
+  background: var(--game-ink);
+  z-index: 1;
+}
+.contours-node-input { position: absolute; left: -5px; bottom: 8px; }
+.contours-editor > .view-hud.contours-editor-bar {
+  position: absolute;
+  inset: 14px 16px auto auto;
+}
+.contours-editor-hint {
+  position: absolute;
+  inset: auto auto 14px 16px;
+  pointer-events: none;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: var(--game-ink);
+}
+.contours-node-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.contours-node-actions > button:first-child { grid-column: 1; }
+.contours-node-actions > button:nth-child(2) { grid-column: 2; grid-row: 1; }
+.contours-node-actions [hidden], .contours-node-inspector[hidden], .pilot .p-tools[data-contours-inspecting] { display: none; }
+.contours-copy-feedback, .contours-copy-manual { grid-column: 1 / -1; }
+.contours-copy-feedback:empty { margin: 0; padding: 0; height: 0; grid-row: 1; pointer-events: none; }
+.contours-copy-manual { width: 100%; min-height: 7em; color: var(--game-paper); background: var(--game-ink); }
+.contours-node-inspector { display: grid; gap: 14px; padding: 4px 12px 12px; }
+.contours-coast-options > summary { cursor: pointer; }
+.contours-coast-options > .contours-node-field { margin-top: 14px; }
+.contours-node-inspector h2 { margin: 0; font-size: 16px; }
+.contours-node-field { display: grid; gap: 3px; }
+.contours-node-field-help { margin: 0; font-size: 12px; line-height: 1.4; color: var(--game-muted); }
+
+.view-hud.contours-graph-launcher {
+  position: absolute;
+  z-index: 3;
+  inset: 14px 16px auto auto;
+}
+.contours-graph-launcher > button { pointer-events: auto; }
+.contours-graph-launcher > button[hidden],
+.contours-node-actions[hidden] { display: none; }
+.contours-editor-custom .contours-graph-viewport { overflow: clip; }
+.contours-editor-custom .contours-graph {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  gap: 28px;
+}
+.contours-editor-custom .contours-graph > .contours-node {
+  grid-column: auto;
+  width: 176px;
+}
+.contours-editor-custom .contours-node-title {
+  display: flex;
+  align-items: stretch;
+  font-size: 16px;
+}
+.contours-editor-custom .contours-node-select { min-width: 0; }
+.contours-editor-custom .contours-node-thumbnail[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.contours-editor-custom .contours-node-output { min-height: 2.4em; }
+.contours-editor-custom .contours-editor-hint { max-width: calc(100% - 32px); }
+.contours-editor-custom .contours-node-eye {
+  display: grid;
+  flex: 0 0 38px;
+  align-content: center;
+  justify-items: center;
+  min-height: 36px;
+  padding: 2px;
+  border: 0;
+  border-inline-start: 1px solid var(--game-edge);
+  color: var(--game-paper);
+  background: transparent;
+  cursor: pointer;
+}
+.contours-editor-custom .contours-node-eye:hover { background: var(--game-ink); }
+.contours-editor-custom .contours-node-eye:focus-visible { outline: 1px solid var(--game-paper); outline-offset: -2px; }
+.contours-editor-custom .contours-node-eye svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.contours-editor-custom .contours-node-eye[aria-pressed="true"] :is(.contours-node-eye-slash, .contours-node-off-label) { display: none; }
+.contours-editor-custom .contours-node-off-label { font-size: 11px; line-height: 1; }
+.contours-editor-custom [data-node-off] .contours-node-thumbnail { opacity: 0.6; }

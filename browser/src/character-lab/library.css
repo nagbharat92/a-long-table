@@ -1,0 +1,39 @@
+.lab-library-lineup { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.lab-library-lineup .lab-unit, .lab-library-matrix .lab-sample {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lab-library .lab-combinations { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.lab-library-showcase[data-background="light"] { background: var(--game-paper); color: var(--game-ink); }
+.lab-library-showcase[data-background="light"] .lab-caption span { color: var(--game-ink); }
+.lab-library-matrix [aria-pressed="true"], .lab-library-lineup [aria-pressed="true"] { border-color: var(--game-active); }
+.lab-art-stage {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 74px;
+}
+.lab-art-stage-large {
+  display: flex;
+  align-items: safe center;
+  justify-content: safe center;
+  height: 226px;
+  overflow: auto;
+}
+.lab-art-status { font-variant-numeric: tabular-nums; min-width: 84px; font-size: 13px; }
+.lab-library-settings { display: grid; gap: 20px; }
+.p-character-lab .p-tools .lab-library-settings .lab-field { display: grid; }
+@media (max-width: 700px) {
+  .lab-library-lineup {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(100px, 1fr);
+    grid-template-columns: none;
+    overflow-x: auto;
+    height: max-content;
+    padding: 4px;
+    margin: -4px;
+  }
+  .lab-film.lab-library-static { inset-block-end: 78px; }
+}

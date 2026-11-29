@@ -1,0 +1,48 @@
+.pilot[data-route="base-shapes-v4"] > .v4-view-dock {
+  z-index: 3;
+}
+
+.v4-view-dock > .view-hud-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.v4-view-dock .v4-project-controls {
+  align-self: stretch;
+  justify-content: center;
+  margin: 0;
+  padding-inline: 12px;
+  gap: 8px;
+}
+
+.v4-project-controls > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  pointer-events: auto;
+}
+
+.v4-view-dock .contours-editor-docked:not([data-node-editor-open]) > .view-hud-button,
+.v4-view-dock .contours-editor-docked > button[hidden] {
+  display: none;
+}
+
+.v4-view-dock .contours-editor-docked > button { pointer-events: auto; }
+
+.pilot[data-route="base-shapes-v4"] .contours-node-actions > button:first-child { grid-row: 1; }
+
+.contours-editor-custom .contours-node-reset {
+  min-height: 28px;
+  min-width: 0;
+  margin-inline-end: auto;
+  padding: 2px 6px;
+  font-size: inherit;
+}
+
+.contours-node-reset[aria-disabled="true"],
+.contours-node-actions > button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
+@media (max-width: 640px) {
+  .v4-view-dock [aria-label="View controls"] { order: -1; }
+}

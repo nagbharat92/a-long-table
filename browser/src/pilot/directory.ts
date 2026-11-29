@@ -7,7 +7,7 @@ export const explorers = [
   { id: 'navigation', title: 'Navigation Explorer', description: 'Movement and paths', detail: 'Fixtures, terrain editing and route inspection' },
 ] as const;
 
-export type PilotRoute = 'home' | 'play' | 'ui' | 'bush-patch' | typeof explorers[number]['id'];
+export type PilotRoute = 'home' | 'play' | 'gameplay' | 'character-lab' | 'ui' | 'bush-patch' | typeof explorers[number]['id'];
 
 export function resolveRoute(path: string, parameters: URLSearchParams): PilotRoute {
   if (path === '' || path === '/') return 'home';
@@ -20,6 +20,8 @@ export function resolveRoute(path: string, parameters: URLSearchParams): PilotRo
   const match = explorers.find(item => path === `/${item.id}`);
   if (match) return match.id;
   if (path === '/play') return 'play';
+  if (path === '/gameplay') return 'gameplay';
+  if (path === '/character-lab') return 'character-lab';
   if (path === '/ui') return 'ui';
   throw new Error('That explorer does not exist. Return Home and choose an explorer.');
 }

@@ -1,0 +1,258 @@
+diff --git a/src/pilot/retained-study.ts b/src/pilot/retained-study.ts
+index 1a8d70a..0ab33db 100644
+--- a/src/pilot/retained-study.ts
++++ b/src/pilot/retained-study.ts
+@@ -4,7 +4,7 @@ import type { ViewportCamera } from './viewport-camera';
+ 
+ export type StudyCamera = ViewportCamera & { view: number };
+ export interface StudyViewController extends PilotController {
+-  generateStudyIsland(seed: number): void;
++  generateStudyIsland(seed: number, preserveCamera?: boolean): void;
+   transitionStudyIsland?(seed: number): Promise<boolean>;
+   applySharedParameters(parameters: URLSearchParams): void;
+   setStudyVisible(visible: boolean): void;
+@@ -16,6 +16,7 @@ export interface StudyViewController extends PilotController {
+ export interface StudyViewOptions {
+   embedded: boolean;
+   change(parameters: URLSearchParams, local?: boolean): void;
++  regenerateSeed?(seed: number, preserveCamera?: boolean): Promise<void>;
+   navigation?: HTMLDivElement;
+   dockCamera?(home: HTMLElement, camera: HTMLElement, local?: HTMLElement): void;
+ }
+@@ -81,6 +82,7 @@ export async function mountRetainedStudy(
+       };
+       return mount(privateShell, next, {
+         embedded: index > 0,
++        regenerateSeed: index === 0 ? regenerate : undefined,
+         navigation: index === 0 ? toolbar?.element : undefined,
+         dockCamera(home, camera, local) {
+           if (index !== 0 || !toolbar) return;
+@@ -131,7 +133,7 @@ export async function mountRetainedStudy(
+       shell.showError(cause);
+     } finally { setBusy(false); }
+   }
+-  async function regenerate(seed?: number): Promise<void> {
++  async function regenerate(seed?: number, preserveCamera = false): Promise<void> {
+     if (busy || session.signal.aborted) return;
+     setBusy(true);
+     let activeIndex = -1;
+@@ -147,13 +149,13 @@ export async function mountRetainedStudy(
+         }
+         used.add(next);
+         const controller = session.controllers[index];
+-        const animated = await controller.transitionStudyIsland?.(next);
++        const animated = !preserveCamera && await controller.transitionStudyIsland?.(next);
+         if (session.signal.aborted) return;
+         if (!animated) {
+           session.state(index, 'loading');
+           await paintStudyLoading();
+           if (session.signal.aborted) return;
+-          controller.generateStudyIsland(next);
++          controller.generateStudyIsland(next, preserveCamera);
+         }
+         seeds[index] = next;
+         session.state(index, 'ready');
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index ccfa4df..087a5a0 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -38,6 +38,9 @@ import { lightingV2ParameterKeys, readLightingV2, writeLightingV2 } from '../lig
+ import { createLightingV2Panel } from './lighting-controls';
+ import { renderLightingV2Terrain } from '../texture-study/lighting-terrain';
+ import type { SeaFogFrame } from '../texture-study/lowlands/sea-fog';
++import { mountNodeEditor } from './node-editor';
++import { copyGraphParameters, createV4TerrainGraph } from './base-shapes-v4/terrain-graph';
++import './base-shapes-v4/toolbar.css';
+ 
+ const palette: LandPalette = {
+   water: [0, 0, 0],
+@@ -68,6 +71,8 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   shell.previewControls.hidden = true;
+   if (!hudPreview) shell.root.classList.add('has-study-side-panel');
+   const parameters = new URLSearchParams();
++  const v4 = shell.root.dataset.route === 'base-shapes-v4';
++  if (v4) copyGraphParameters(input, parameters);
+   const panelPreview = shell.root.dataset.route === 'ui';
+   const isBaseShapes = shell.root.dataset.route === 'base';
+   const terrain = isBaseShapes || lighting ? await import('../texture-study/terrain-surface') : undefined;
+@@ -120,6 +125,15 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   if (useKit) baseViewBar(bar);
+   const row = el('div', 'view-hud-row');
+   row.append(bar);
++  if (v4) {
++    host.classList.add('v4-view-dock');
++    const navigation = shell.root.querySelector<HTMLElement>('.p-route-nav');
++    if (navigation) {
++      navigation.classList.add('view-hud', 'v4-project-controls');
++      baseViewBar(navigation);
++      row.prepend(navigation);
++    }
++  }
+   host.append(row);
+   const eligibleViews = new Set<HTMLElement>();
+   let windingCheckbox: HTMLInputElement | undefined;
+@@ -129,7 +143,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+       else eligibleViews.delete(target.stage);
+       windingCheckbox ??= checkbox;
+       if (windingCheckbox) windingCheckbox.disabled = eligibleViews.size === 0;
+-    } : undefined, terrain, lighting, camera,
++    } : undefined, terrain, lighting, camera, v4 ? row : undefined,
+   ), { host, element: bar, singleOnly: cameraStudy, layout: (...args) => {
+     const layout = viewChoices(...args);
+     if (useKit) baseViewControls(layout.element);
+@@ -143,6 +157,7 @@ async function mountView(
+   terrain?: LowlandsTerrain,
+   lighting = false,
+   cameraSetup?: CameraV2Study,
++  graphDock?: HTMLElement,
+ ): Promise<StudyViewController> {
+   const cameraStudy = Boolean(cameraSetup);
+   let lightingSettings = cameraStudy ? readLightingV2(parameters, cameraSetup?.lighting) : undefined;
+@@ -225,6 +240,26 @@ async function mountView(
+   };
+   let { triangles, proposed } = generate(seed);
+   let settings = readCoastSettings(parameters, terrain?.LOWLANDS_DEFAULTS);
++  let graphFrame = 0, graphRevision = 0, graphPaint = '';
++  let nodeEditor: ReturnType<typeof mountNodeEditor> | undefined;
++  const graph = shell.root.dataset.route === 'base-shapes-v4' && terrain && !options.embedded
++    ? createV4TerrainGraph(parameters, {
++      createSurface: terrain.createFlatLowlandsTerrain,
++      defaults: terrain.LOWLANDS_DEFAULTS,
++      island: () => proposed && 'triangles' in proposed ? proposed : undefined,
++      async regenerate(value, preserveCamera) { await options.regenerateSeed?.(value, preserveCamera); },
++      state: () => ({ seed, projection, turn: view }),
++      redraw(next, layoutOnly) {
++        options.change(next, true);
++        if (layoutOnly || graphFrame) return;
++        graphFrame = requestAnimationFrame(() => {
++          graphFrame = 0;
++          graphRevision++;
++          try { drawProposal(); } catch (error) { shell.showError(error); }
++        });
++      },
++    }) : undefined;
++  let uploadedLand = true;
+   let pending = 0;
+   const baseline = { ...readCoastSettings(new URLSearchParams()), grid: 4, variation: 0, channel: 0 };
+   let generationCount = 1;
+@@ -275,7 +310,9 @@ async function mountView(
+     const { world, land, beachCells } = proposed;
+     currentGpu?.upload(world.cells, world.width, world.height, world.tileSize, beachCells.keys());
+     proposedGpu?.upload(land, world.width, world.height, world.tileSize, beachCells.keys(), world.seed);
+-    lowlandsGpu?.upload(land, world.width, world.height, world.tileSize, beachCells.keys(), world.seed);
++    uploadedLand = graph?.effective().land ?? true;
++    lowlandsGpu?.upload(uploadedLand ? land : new Uint8Array(land.length), world.width, world.height,
++      world.tileSize, uploadedLand ? beachCells.keys() : [], world.seed);
+   }
+   if (layer === 'base') {
+     frame.prepend(el('span', 'base-coast-label', 'Current'));
+@@ -361,7 +398,9 @@ async function mountView(
+       cameraCanvas.dataset.tilt = String(framing.orbit.tilt);
+       cameraCanvas.dataset.lens = framing.orbit.perspective ? 'perspective' : 'orthographic';
+     }
+-    const strait = windingChannel ? proposed.strait : undefined;
++    const graphTerrain = graph?.effective();
++    if (graphTerrain && graphTerrain.land !== uploadedLand) upload();
++    const strait = (graphTerrain?.winding ?? windingChannel) ? proposed.strait : undefined;
+     const light = sunEnabled ? sun : undefined;
+     if (lowlandsGpu) {
+       const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0 };
+@@ -371,8 +410,10 @@ async function mountView(
+       const fogFrame: SeaFogFrame | undefined = fogView && pass && fog
+         ? { view: fogView, pass, tuning: fog, swapMask, swapSeconds, swapViewport } : undefined;
+       if (lightingSettings) renderLightingV2Terrain(lowlandsGpu, {
+-        frame: framing.viewport, camera: framing.orbit, plan: projection === 'plan', terrain: settings,
+-        showSeabed, strait, beaches: showShore, water: waterFrame, fog: fogFrame, waves: waveFrame,
++        frame: framing.viewport, camera: framing.orbit, plan: projection === 'plan', terrain: graphTerrain?.settings ?? settings,
++        showSeabed: graphTerrain?.seabed ?? showSeabed, strait,
++        beaches: graphTerrain?.beaches ?? showShore, water: waterFrame, fog: fogFrame,
++        waves: graphTerrain?.land === false ? undefined : waveFrame,
+       }, lightingSettings);
+       else lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+         showSeabed, strait, showShore, waterFrame, fogFrame,
+@@ -392,6 +433,14 @@ async function mountView(
+     nextCanvas.dataset.coastCharacter = proposed.character;
+     nextCanvas.dataset.view = String(view);
+     drawRotationGuide();
++    if (nodeEditor?.isOpen()) {
++      const key = `${generationCount}/${graphRevision}/${view}/${projection}`;
++      if (key !== graphPaint) {
++        graphPaint = key;
++        nodeEditor.syncInspector();
++        nodeEditor.refresh(view * QUARTER_TURN, projection);
++      }
++    } else graphPaint = '';
+   }
+   function drawView() {
+     if (!framing) return;
+@@ -921,6 +970,16 @@ async function mountView(
+   figure.append(proposed ? comparison : frame, row, hud.identity);
+   options.dockCamera?.(hud.controls, hud.camera, local);
+   shell.stage.append(figure);
++  if (graph) {
++    nodeEditor = mountNodeEditor(shell.stage, shell.primary, shell.toolsContent, nextFrame, shell.signal, {
++      ...graph,
++      dock: graphDock,
++      redraw() {
++        graphPaint = '';
++        drawProposal();
++      },
++    });
++  }
+   function refreshWater() {
+     if (!water || !terrain) return;
+     const floor = terrain.LOWLANDS_FLOOR;
+@@ -1041,14 +1100,14 @@ async function mountView(
+       cameraTimeline.setDisabled(disabled);
+     }
+   }
+-  function installIsland(next: number, island: ReturnType<typeof generate>) {
++  function installIsland(next: number, island: ReturnType<typeof generate>, preserveCamera = false) {
+     finishTurn();
+     ({ triangles, proposed } = island);
+     upload();
+     seed = next;
+     hud.setSeed(seed);
+     generationCount++;
+-    camera.fit();
++    if (!preserveCamera) camera.fit();
+     render();
+     syncWindingAvailability();
+   }
+@@ -1148,6 +1207,8 @@ async function mountView(
+   function destroy() {
+     if (destroyed) return;
+     destroyed = true;
++    cancelAnimationFrame(graphFrame);
++    graph?.dispose();
+     stopFogPreview();
+     waterMotion?.stop();
+     updateWindingAvailability?.(false);
+@@ -1161,15 +1222,17 @@ async function mountView(
+   shell.signal.addEventListener('abort', destroy, { once: true });
+   return {
+     destroy,
+-    generateStudyIsland(next) {
++    generateStudyIsland(next, preserveCamera) {
+       stopFogPreview();
+-      installIsland(next, generate(next));
++      installIsland(next, generate(next), preserveCamera);
+     },
+     transitionStudyIsland: cameraStudy ? transitionStudyIsland : undefined,
+     applySharedParameters(next) {
+       if (!proposed) return;
+       const fogWasOn = Boolean(fogPass());
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
++      graph?.apply(next);
++      graphRevision++;
+       if (lightingSettings) {
+         lightingSettings = readLightingV2(next, cameraSetup?.lighting);
+         lightingPanel?.update(lightingSettings);
+@@ -1248,6 +1311,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
++      ...(graph ? { terrainGraph: graph.effective() } : {}),
+       ...(lighting ? { ...(lightingSettings ?? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength }),
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),

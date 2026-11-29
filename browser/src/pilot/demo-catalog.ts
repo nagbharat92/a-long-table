@@ -1,4 +1,5 @@
 export const demoGroups = [
+  { id: 'v4', title: 'V4', description: 'Lowlands with the shared camera, lighting, and environment.' },
   { id: 'v3', title: 'V3', description: 'Sculptable polygon terrain.' },
   { id: 'v2', title: 'V2', description: 'Procedural islands and studies of terrain, materials, and water.' },
   { id: 'v1', title: 'V1', description: 'The original island.' },
@@ -9,7 +10,7 @@ export type DemoGroup = (typeof demoGroups)[number]['id'];
 
 interface Destination {
   route?: string;
-  app?: 'sculpting' | 'terrain' | 'lighting' | 'textures' | 'benches' | 'style';
+  app?: 'base-shapes-v4' | 'sculpting' | 'terrain' | 'contours' | 'lighting' | 'textures' | 'benches' | 'style';
 }
 
 export interface Demo extends Destination {
@@ -22,6 +23,7 @@ export interface Demo extends Destination {
 }
 
 export const homeDemos: readonly Demo[] = [
+  { id: 'base-shapes-v4', title: 'Base Shapes V4', description: 'Explore the shape of the Lowlands and its coastline.', group: 'v4', app: 'base-shapes-v4', route: 'base-shapes-v4', image: 'base-shapes-v4' },
   { id: 'base-shapes-v3', title: 'Base Shapes V3', description: 'Raise and carve terrain on a polygon grid.', group: 'v3', app: 'sculpting', image: 'base-shapes-v3' },
   { id: 'island', title: 'Island Explorer', description: 'Explore procedural coasts, roads, settlements, clouds, and water.', group: 'v2', route: 'island', image: 'island', variations: [
     { id: 'settlements', title: 'Settlements view', route: 'island?seed=902484&mainRoad=1&settlements=1&water=still' },
@@ -29,6 +31,7 @@ export const homeDemos: readonly Demo[] = [
   { id: 'base-shapes', title: 'Base Shapes and Water', description: 'Study the Lowlands foundation, offshore wave arcs, beach run-up, and raised terrain.', group: 'v2', app: 'terrain', route: 'base', image: 'base-shapes', variations: [
     { id: 'upland-shapes', title: 'Upland Shapes', app: 'terrain', route: 'uplands' },
   ] },
+  { id: 'contours', title: 'Contours', description: 'Study island heights and equal-elevation lines.', group: 'v2', app: 'contours', route: 'contours', image: 'contours' },
   { id: 'lighting', title: 'Lighting', description: 'Tune the sun and sky over the Lowlands.', group: 'v2', app: 'lighting', route: 'lighting', image: 'lighting' },
   { id: 'textures', title: 'Textures', description: 'Tune Lowlands surfaces and compare cliff materials.', group: 'v2', app: 'textures', route: 'textures', image: 'textures', variations: [
     { id: 'uplands-materials', title: 'Uplands Materials', app: 'terrain', route: 'uplands-material' },
@@ -39,6 +42,8 @@ export const homeDemos: readonly Demo[] = [
   { id: 'paths', title: 'Paths', description: 'A cliff descent that switches from a ledge to a switchback as the cliff gets taller.', group: 'v2', app: 'benches', route: 'paths', image: 'paths' },
   { id: 'style', title: 'Style', description: 'Compare four visual treatments on the same island.', group: 'v2', app: 'style', route: 'style', image: 'style' },
   { id: 'island-v1', title: 'Original Island', description: 'The preserved V1 terrain and landform renderer.', group: 'v1', route: 'island?version=v1&seed=902479&paused=1', image: 'island-v1' },
+  { id: 'gameplay', title: 'Gameplay', description: 'A fixed hex island for testing gameplay.', group: 'shared', route: 'gameplay', image: 'gameplay' },
+  { id: 'character-lab', title: 'Character Lab', description: 'Compare Tiny Swords animations and make character variants.', group: 'shared', route: 'character-lab', image: 'character-lab' },
   { id: 'play', title: 'Play', description: 'Explore the island and gather berries.', group: 'shared', route: 'play?seed=42', image: 'play' },
   { id: 'navigation', title: 'Navigation Explorer', description: 'Movement, terrain costs, and route inspection.', group: 'shared', route: 'navigation', image: 'navigation' },
   { id: 'character', title: 'Character Explorer', description: 'Create, animate, and customize Bunny, Bear, and Cat.', group: 'shared', route: 'character', image: 'character' },

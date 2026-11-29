@@ -25,8 +25,9 @@ describe('explorer hierarchy', () => {
     expect(() => resolveRoute('/missing', new URLSearchParams())).toThrow('does not exist');
   });
   it('keeps the newest generation first and resolves old demo URLs directly', () => {
-    expect(demoGroups.map(group => group.id)).toEqual(['v3', 'v2', 'v1', 'shared']);
+    expect(demoGroups.map(group => group.id)).toEqual(['v4', 'v3', 'v2', 'v1', 'shared']);
     expect(new Set(homeDemos.map(demo => demo.id)).size).toBe(homeDemos.length);
+    expect(legacyDemoHref('base-shapes-v4', './')).toBe('./studies/base-shapes-v4/index.html#/base-shapes-v4');
     expect(legacyDemoHref('water', './')).toBe('./studies/terrain/index.html#/base');
     expect(legacyDemoHref('opposing-cliffs', './')).toBe('./studies/benches/index.html#/benches?benchLayout=opposing');
     expect(legacyDemoHref('wrapping-banks', './')).toBeUndefined();

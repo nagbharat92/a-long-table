@@ -1,0 +1,2 @@
+.pack-art { position: relative; display: inline-block; vertical-align: middle; overflow: hidden; flex: none; }
+.pack-art > img { position: absolute; inset: 0 auto auto 0; max-width: none; transform-origin: top left; image-rendering: pixelated; }

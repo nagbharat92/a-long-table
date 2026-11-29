@@ -91,10 +91,18 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'character-lab') {
+      const { mountCharacterLab } = await import('./character-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountCharacterLab(shell);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;
       mounted = mountBushPatch(shell, parameters);
+    } else if (id === 'gameplay') {
+      const { mountGameplay } = await import('./gameplay/explorer');
+      if (current !== revision) return;
+      mounted = await mountGameplay(shell);
     } else if (id === 'foliage') {
       const { mountFoliageFamily } = await import('./pilot/foliage-family');
       if (current !== revision) return;

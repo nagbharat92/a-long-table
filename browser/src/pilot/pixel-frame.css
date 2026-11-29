@@ -1,4 +1,5 @@
 .view-hud,
+.p-pixel-frame,
 .has-study-side-panel > .p-panel,
 .view-hud .view-hud-button::before,
 .view-hud .view-hud-button::after {
@@ -18,12 +19,14 @@
 }
 
 .view-hud,
+.p-pixel-frame,
 .has-study-side-panel > .p-panel {
   --pixel-step: calc(var(--pixel-frame-corner, 12px) / 4);
   border: 1px solid transparent;
 }
 
 .view-hud::after,
+.p-pixel-frame::after,
 .has-study-side-panel > .p-panel::after {
   content: "";
   position: absolute;
@@ -37,10 +40,12 @@
 
 @media (forced-colors: active) {
   .view-hud,
+  .p-pixel-frame,
   .has-study-side-panel > .p-panel {
     clip-path: none;
     border-color: CanvasText;
   }
   .view-hud::after,
+  .p-pixel-frame::after,
   .has-study-side-panel > .p-panel::after { display: none; }
 }

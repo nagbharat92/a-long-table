@@ -1,0 +1,60 @@
+@import "./pixel-frame.css";
+
+.p-game-card {
+  --pixel-frame-corner: 16px;
+  --game-card-padding: 16px;
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  inline-size: min(100%, var(--game-card-width, 208px));
+  aspect-ratio: 2 / 3;
+  padding: var(--game-card-padding);
+  background: var(--game-card-face, #171c2d);
+  color: var(--game-card-text, #fff);
+}
+.p-game-card::after { filter: brightness(0) invert(1); }
+.p-game-card[data-traveling] { filter: grayscale(1); }
+.p-game-card[data-kind="person"] { grid-template-rows: auto minmax(0, 1fr); }
+.p-game-card-title {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-block-size: 34px;
+  margin: 0;
+  padding: 5px 20px;
+  border-block: 1px solid #83899b;
+  font-size: 19px;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.p-game-card-title::before,
+.p-game-card-title::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(50% - 3px);
+  inline-size: 6px;
+  block-size: 6px;
+  background: #c9cdd7;
+  clip-path: polygon(2px 0, 4px 0, 4px 2px, 100% 2px, 100% 4px, 4px 4px,
+    4px 100%, 2px 100%, 2px 4px, 0 4px, 0 2px, 2px 2px);
+}
+.p-game-card-title::before { inset-inline-start: 9px; }
+.p-game-card-title::after { inset-inline-end: 9px; }
+.p-game-card-art { min-block-size: 0; display: grid; place-items: center; }
+.p-game-card[data-kind="person"] .p-game-card-art {
+  min-inline-size: 0;
+  margin-inline: calc(4px - var(--game-card-padding));
+  margin-block-end: calc(4px - var(--game-card-padding));
+}
+.p-game-card-art canvas { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; image-rendering: pixelated; }
+.p-game-card-rules { display: grid; gap: 7px; font-size: 13px; line-height: 1.35; }
+.p-game-card-follow-up { color: #c9c9c9; }
+
+@media (forced-colors: active) {
+  .p-game-card { background: Canvas; color: CanvasText; }
+  .p-game-card-title { background: Canvas; color: CanvasText; clip-path: none; border-block: 1px solid CanvasText; }
+  .p-game-card-title::before, .p-game-card-title::after { display: none; }
+  .p-game-card-follow-up { color: CanvasText; }
+}

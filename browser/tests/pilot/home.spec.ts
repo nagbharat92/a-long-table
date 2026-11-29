@@ -9,7 +9,7 @@ test('Home organizes the demo library by version without changing the shared rou
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toHaveAttribute('href', '#/play?seed=42');
   const directory = page.getByRole('navigation', { name: 'Explorers', exact: true });
-  await expect(directory.getByRole('heading', { level: 2 })).toHaveText(['V3', 'V2', 'V1', 'Shared']);
+  await expect(directory.getByRole('heading', { level: 2 })).toHaveText(['V4', 'V3', 'V2', 'V1', 'Shared']);
   for (const [title, route] of [
     ['Character Explorer', 'character'], ['Foliage Explorer', 'foliage'],
     ['Navigation Explorer', 'navigation'],
@@ -21,7 +21,7 @@ test('Home organizes the demo library by version without changing the shared rou
   await expect(directory.getByRole('link', { name: 'Trees', exact: true })).toHaveCount(0);
   await expect(directory.getByRole('link', { name: 'Play', exact: true })).toHaveClass('p-home-card');
   await expect(directory.getByRole('link', { name: 'Landform study', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Demo sections' }).getByRole('link')).toHaveCount(4);
+  await expect(page.getByRole('navigation', { name: 'Demo sections' }).getByRole('link')).toHaveCount(5);
   await expect(page.getByText('Explore the demos', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/demos and studies/)).toHaveCount(0);
   await expect(page.locator('.p-home-footer')).toHaveCount(0);
@@ -58,11 +58,11 @@ test('Home uses a responsive scrolling gallery with Play as a normal card', asyn
     await page.goto('/#/');
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
     await page.locator('.p-stage').evaluate(node => { node.scrollTop = 0; });
-    const sculpting = page.getByRole('link', { name: 'Base Shapes V3', exact: true });
-    await expect(sculpting).toBeInViewport();
+    const newest = page.getByRole('link', { name: 'Base Shapes V4', exact: true });
+    await expect(newest).toBeInViewport();
     await expect(page.locator('.p-panel')).toBeHidden();
     await page.locator('.p-stage').evaluate(node => { node.scrollTop = node.scrollHeight; });
-    await expect(sculpting).not.toBeInViewport();
+    await expect(newest).not.toBeInViewport();
     await expect(page.getByRole('link', { name: 'UI Explorer', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
