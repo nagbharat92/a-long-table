@@ -4,6 +4,12 @@ Browser tabs use demo-only names through `pilot/title.ts` and the route director
 (for example **Island Explorer**), without a project-name suffix. Future demos get
 readable defaults. This does not change rendering or held-preview update behavior.
 
+## Wrapping Banks (V3)
+
+Open **Wrapping Banks** below **Base Shapes V3** in the gallery, or go directly to `studies/wrapping-banks/index.html` under the site's base path. This separate sculpting study starts with a flat grid. Raising a tile keeps its top flat and blends the slope across neighboring tiles while preserving space for a flat floor. Refreshing clears the sculpt. The original Base Shapes V3 demo uses its own geometry and is unchanged.
+
+Run `node --test studies/v3-wrapping/terrain.test.mjs` from `browser/` for the geometry checks.
+
 ## Retained island study navigation
 
 Island Explorer, including settlement placement, uses checkout-local

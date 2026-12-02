@@ -9,7 +9,7 @@ export type DemoGroup = (typeof demoGroups)[number]['id'];
 
 interface Destination {
   route?: string;
-  app?: 'sculpting' | 'terrain' | 'lighting' | 'textures' | 'benches' | 'style';
+  app?: 'sculpting' | 'wrapping-banks' | 'terrain' | 'lighting' | 'textures' | 'benches' | 'style';
 }
 
 export interface Demo extends Destination {
@@ -22,7 +22,9 @@ export interface Demo extends Destination {
 }
 
 export const homeDemos: readonly Demo[] = [
-  { id: 'base-shapes-v3', title: 'Base Shapes V3', description: 'Raise and carve terrain on a polygon grid.', group: 'v3', app: 'sculpting', image: 'base-shapes-v3' },
+  { id: 'base-shapes-v3', title: 'Base Shapes V3', description: 'Raise and carve terrain on a polygon grid.', group: 'v3', app: 'sculpting', image: 'base-shapes-v3', variations: [
+    { id: 'wrapping-banks', title: 'Wrapping Banks', app: 'wrapping-banks' },
+  ] },
   { id: 'island', title: 'Island Explorer', description: 'Explore procedural coasts, roads, settlements, clouds, and water.', group: 'v2', route: 'island', image: 'island', variations: [
     { id: 'settlements', title: 'Settlements view', route: 'island?seed=902484&mainRoad=1&settlements=1&water=still' },
   ] },

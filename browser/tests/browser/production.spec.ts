@@ -70,6 +70,7 @@ test('production Home and every explorer family run from a project subpath', asy
 
 const studyEntries = [
   ['Base Shapes V3', 'sculpting', '', ''],
+  ['Wrapping Banks', 'wrapping-banks', '', 'wrapping-banks'],
   ['Base Shapes and Water', 'terrain', '#/base', 'base'],
   ['Lighting', 'lighting', '#/lighting', 'lighting'],
   ['Upland Shapes', 'terrain', '#/uplands', 'uplands'],
@@ -99,6 +100,29 @@ for (const [label, app, hash, route] of studyEntries) {
     await expect(page.getByRole('alert')).toBeHidden();
   });
 }
+
+test('Wrapping Banks supports sculpting, undo and redo, and returns to Home', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('./studies/wrapping-banks/index.html');
+  await expect(page).toHaveTitle('Wrapping Banks');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(undo).toBeDisabled();
+  await page.locator('.p-stage canvas').click();
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  await expect(page.getByRole('alert')).toBeHidden();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'home');
+  await expect(page.getByRole('link', { name: 'Wrapping Banks', exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {
   await page.goto('./studies/lighting/index.html#/lighting?seed=902479&waveMotion=still&cloudMotion=still&seaFog=off&waves=0');

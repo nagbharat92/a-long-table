@@ -1,0 +1,21 @@
+.pilot[data-route="wrapping-banks"] {
+  --v3-background: #142a2a;
+  --v3-ground: #3d6997;
+  --v3-raised: #609658;
+  --v3-wire: #9fafad;
+  --v3-pick-wire: #263d49;
+  --v3-border: #c9d9c9;
+  --v3-pivot: #ec695c;
+  grid-template-columns: minmax(0, 1fr) 328px;
+  background: var(--v3-background);
+}
+.pilot[data-route="wrapping-banks"] :is(.p-primary-controls, .p-settings) { display: none; }
+.pilot[data-route="wrapping-banks"] .p-subject h1 { margin: 0; }
+.pilot[data-route="wrapping-banks"] canvas { width: 100%; height: 100%; display: block; }
+.pilot[data-route="wrapping-banks"] .is-sculpting > canvas { cursor: crosshair; }
+.pilot[data-route="wrapping-banks"] .p-stage[data-dragging] > canvas { cursor: grabbing; }
+.pilot[data-route="wrapping-banks"] .v3-radius-label { margin: 14px 0 6px; }
+.pilot[data-route="wrapping-banks"] .v3-radii { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pilot[data-route="wrapping-banks"] .v3-history { margin-block: 12px; }
+.pilot[data-route="wrapping-banks"] .v3-check { display: flex; flex: none; align-items: center; gap: 8px; margin-block: 8px; }
+.pilot[data-route="wrapping-banks"] .v3-check input { width: auto; margin: 0; accent-color: var(--game-active); }
