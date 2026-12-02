@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { explorers, resolveRoute, routeTitle } from '../src/pilot/directory';
 
 describe('explorer hierarchy', () => {
+  it('uses the short texture-study title', () => {
+    expect(routeTitle('textures')).toBe('Textures');
+  });
   it('uses Home as the entry point and separates gameplay and tooling from explorers', () => {
     expect(resolveRoute('', new URLSearchParams())).toBe('home');
     expect(resolveRoute('/', new URLSearchParams())).toBe('home');
     expect(explorers.map(item => item.id)).toEqual(['character', 'foliage', 'island', 'navigation']);
     expect(resolveRoute('/play', new URLSearchParams())).toBe('play');
     expect(resolveRoute('/ui', new URLSearchParams())).toBe('ui');
+    expect(resolveRoute('/water', new URLSearchParams())).toBe('water');
+    expect(routeTitle('water')).toBe('Water');
     for (const explorer of explorers) {
       expect(resolveRoute(`/${explorer.id}`, new URLSearchParams())).toBe(explorer.id);
       expect(routeTitle(explorer.id)).toBe(explorer.title);

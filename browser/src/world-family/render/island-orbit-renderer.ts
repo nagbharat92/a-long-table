@@ -25,6 +25,7 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
 import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
 import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
+import { bindShelfSettings, shelfGradientAtlas, SHELF_MASK_GLSL, SHELF_UNIFORMS } from './island-water-transition-gpu';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
@@ -35,13 +36,20 @@ export interface IslandOrbitRenderer {
 }
 
 type Environment = ReturnType<typeof createIslandEnvironment>;
+export interface IslandSurfaceRecipe {
+  declarations: string;
+  application: string;
+  uniforms: string[];
+  sample(triangle: LandTriangle, point: LandVertex, unlit: readonly number[]): readonly number[];
+  bind(gl: WebGLRenderingContext, uniforms: Record<string, WebGLUniformLocation>): void;
+}
 type GL = WebGLRenderingContext;
 interface Program {
   value: WebGLProgram;
   attributes: Record<string, number>;
   uniforms: Record<string, WebGLUniformLocation>;
 }
-interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; ambient?: WebGLTexture; count: number; width: number; height: number }
+interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; ambient?: WebGLTexture; recipe?: WebGLTexture; recipeSource?: WebGLTexture; count: number; width: number; height: number }
 interface Face {
   triangle: LandTriangle;
   a: LandVertex;
@@ -526,7 +534,7 @@ function faceFor(triangle: LandTriangle, resolution: number): Face | undefined {
 }
 
 /** A dedicated canvas is required: WebGL and the CPU renderer cannot share a context. */
-export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment): IslandOrbitRenderer | undefined {
+export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment, recipe?: IslandSurfaceRecipe): IslandOrbitRenderer | undefined {
   let gl: GL | null;
   try {
     gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -543,6 +551,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   const textures = new Set<WebGLTexture>(), buffers = new Set<WebGLBuffer>();
   const programs: Program[] = [];
   let framebuffer: WebGLFramebuffer | null = null;
+  let shelfFramebuffer: WebGLFramebuffer | null = null;
   let destroyed = false, lost = false;
   const texture = (linear = false): WebGLTexture => {
     const result = context.createTexture();
@@ -570,6 +579,8 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   const releaseBatch = (batch: Batch): void => {
     context.deleteTexture(batch.texture); textures.delete(batch.texture);
     if (batch.ambient) { context.deleteTexture(batch.ambient); textures.delete(batch.ambient); }
+    if (batch.recipe) { context.deleteTexture(batch.recipe); textures.delete(batch.recipe); }
+    if (batch.recipeSource) { context.deleteTexture(batch.recipeSource); textures.delete(batch.recipeSource); }
     context.deleteBuffer(batch.buffer); buffers.delete(batch.buffer);
   };
   const onLost = (event: Event): void => {
@@ -585,16 +596,19 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     buffers.forEach(item => context.deleteBuffer(item));
     programs.forEach(item => context.deleteProgram(item.value));
     if (framebuffer) context.deleteFramebuffer(framebuffer);
+    if (shelfFramebuffer) context.deleteFramebuffer(shelfFramebuffer);
     textures.clear(); buffers.clear();
     canvas.dataset.orbitRenderer = 'destroyed';
   };
   try {
     const geometry = program(context, vertexShader,
-      (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define DETAIL_FILTER\n' : '')+surfaceShader,
+      (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define DETAIL_FILTER\n' : '')+
+        (recipe ? surfaceShader.replace('void main() {', `${recipe.declarations}\nvoid main() {`)
+          .replace('  if (u_clouds > 0.5)\n', `${recipe.application}\n  if (u_clouds > 0.5)\n`) : surfaceShader),
       ['a_position','a_uv','a_barycentric',...(derivatives ? ['a_bounds'] : [])],
       ['u_size','u_origin','u_center','u_rotation','u_projection','u_range','u_texture','u_wireframe',
         'u_ambient','u_clouds','u_cloudSeconds','u_cloudSeed','u_sunDirection',
-        ...(derivatives ? ['u_texel','u_minification'] : [])]);
+        ...(derivatives ? ['u_texel','u_minification'] : []), ...(recipe?.uniforms ?? [])]);
     programs.push(geometry);
     const water = program(context, screenVertexShader, waterShader, ['a_position'],
       ['u_scene','u_depth','u_ocean','u_coast','u_detail','u_light','u_size','u_origin','u_center','u_rotation',
@@ -602,7 +616,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
         'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
         'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
-        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
+        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise','u_waterMiddleBandWidth']);
     programs.push(water);
     const shoreWater = program(context, shoreVertexShader,
       (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+waterShader,
@@ -627,8 +641,27 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     let projection: LandProjection = 'oblique', viewport: IslandViewport | undefined;
     let diagnostics: LandDiagnostics = {};
     let bakedSun: Environment['sun'] | undefined, bakedSignature = '';
+    let bakedWaterShapeRevision: number | undefined;
     const waterMin = { x: -COAST_PADDING, y: -COAST_PADDING };
     const waterSpan = Math.max(island.world.width,island.world.height)*island.world.tileSize+COAST_PADDING*2;
+    // Bound every legal scale/warp/stretch, including the offset activity field.
+    const gradientMin = -128;
+    const gradientSize = Math.ceil((waterSpan * 2 * 1.733 / 6 + 256) / 64) * 64;
+    const gpuShelf = Boolean(environment.waterTransitionSettings
+      && gradientSize <= 1024
+      && gradientSize * 3 <= context.getParameter(context.MAX_TEXTURE_SIZE));
+    const shelfMask = gpuShelf ? program(context, screenVertexShader, SHELF_MASK_GLSL, ['a_position'],
+      ['u_staticCoast','u_foundation','u_gradients','u_gradientMin','u_gradientSize','u_waterMin','u_waterSpan',...SHELF_UNIFORMS]) : undefined;
+    if (shelfMask) programs.push(shelfMask);
+    const staticCoast = gpuShelf ? texture(true) : undefined;
+    const foundation = gpuShelf ? texture(true) : undefined;
+    const gradients = gpuShelf ? texture() : undefined;
+    let gradientSeed: number | undefined, shelfRevision: number | undefined, shelfPasses = 0, waterBakes = 0;
+    if (gpuShelf) {
+      shelfFramebuffer = context.createFramebuffer();
+      if (!shelfFramebuffer) throw new Error('Could not allocate the shelf framebuffer.');
+    }
+    canvas.dataset.shelfRenderer = gpuShelf ? 'gpu' : environment.waterTransitionSettings ? 'cpu' : 'off';
     let waterPrepared = false, shadowMin = { ...waterMin }, shadowSpan = waterSpan, range = 1;
     const originalTriangles = island.triangles;
     const originalUnderwater = island.beach.underwaterTriangles;
@@ -642,7 +675,9 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       canvas.dataset.shoreWaveTriangles = String(shoreCount / 3);
     }
 
+    let surfaceBakes = 0;
     function bakeSurface(): void {
+      canvas.dataset.surfaceBakes = String(++surfaceBakes);
       const layers = diagnostics.layers ?? createDefaultLayersInspection();
       const customLayers = !isDefaultLayersInspection(diagnostics.layers);
       const landTriangles = activeIslandLandTriangles(island, {
@@ -687,6 +722,8 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           const height = faces.reduce((height,face) => Math.max(height,face.y+face.height),1);
           const pixels = new Uint8Array(ATLAS_SIZE*height*4);
           const ambient = environment.cloudsEnabled ? new Uint8Array(pixels.length) : undefined;
+          const recipePixels = recipe ? new Uint8Array(pixels.length) : undefined;
+          const recipeSourcePixels = recipe ? new Uint8Array(pixels.length) : undefined;
           // Alpha is a submerged-shelf marker until the final opaque water composite.
           const vertices = new Float32Array(faces.length*3*VERTEX_STRIDE);
           let cursor = 0;
@@ -715,6 +752,12 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
                     : environment.surface.shadeLayer(face.triangle, point, layerState, diagnostics, resolution))
                   : defaultShade(face.triangle,point);
                 const offset = ((face.y+y)*ATLAS_SIZE+face.x+x)*4;
+                if (recipePixels) {
+                  const unlit = environment.surface.shadeLayer(face.triangle, point,
+                    { ...layerState, lighting: false }, {}, resolution);
+                  recipePixels.set(recipe!.sample(face.triangle, point, unlit), offset);
+                  recipeSourcePixels!.set([unlit[0], unlit[1], unlit[2], 255], offset);
+                }
                 pixels[offset] = color[0]; pixels[offset+1] = color[1]; pixels[offset+2] = color[2];
                 if (ambient) {
                   const sky = canShadeLayer
@@ -744,7 +787,11 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           upload(image,ATLAS_SIZE,height,pixels);
           const skyImage = ambient ? texture() : undefined;
           if (skyImage) upload(skyImage,ATLAS_SIZE,height,ambient!);
-          next.push({ buffer: buffer(vertices),texture: image,ambient: skyImage,count: faces.length*3,width: ATLAS_SIZE,height });
+          const recipeImage = recipePixels ? texture() : undefined;
+          if (recipeImage) upload(recipeImage, ATLAS_SIZE, height, recipePixels!);
+          const recipeSourceImage = recipeSourcePixels ? texture() : undefined;
+          if (recipeSourceImage) upload(recipeSourceImage, ATLAS_SIZE, height, recipeSourcePixels!);
+          next.push({ buffer: buffer(vertices),texture: image,ambient: skyImage,recipe: recipeImage,recipeSource: recipeSourceImage,count: faces.length*3,width: ATLAS_SIZE,height });
         }
       } catch (error) {
         next.forEach(releaseBatch);
@@ -758,6 +805,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     }
 
     function bakeWater(): void {
+      canvas.dataset.waterBakes = String(++waterBakes);
       let left = waterMin.x, top = waterMin.y, right = left+waterSpan, bottom = top+waterSpan;
       const direction = environment.sun.direction;
       // Shadow reach can exceed the coastal band at low sun angles.
@@ -775,24 +823,30 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       shadowSpan = Math.ceil(Math.max(right-shadowMin.x,bottom-shadowMin.y));
       const size = WATER_SIZE;
       const shorePixels = new Uint8Array(size*size*4), detailPixels = new Uint8Array(size*size*4);
+      const foundationPixels = gpuShelf ? new Uint8Array(size*size*4) : undefined;
       const clampByte = (value: number) => Math.round(Math.max(0,Math.min(1,value))*255);
       const waterDepth = environment.waterDepth;
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
           const i = y*size+x, px = waterMin.x+(x+0.5)*waterSpan/size, py = waterMin.y+(y+0.5)*waterSpan/size;
           const distance = environment.shore.distance(px,py);
+          if (foundationPixels) {
+            const code = Math.round(Math.max(0,Math.min(1,(distance+128)/512))*65535);
+            const slope = distance > 0 && distance < 120 ? environment.waterSlopeParameters(px,py) : { reach: 100, shelf: 0 };
+            foundationPixels.set([code>>>8,code&255,clampByte(slope.reach/128),clampByte(slope.shelf)],i*4);
+          }
           if (distance > -8 && distance < WATER_COLOR_REACH) {
             const sample = environment.shore.sample(px,py);
             // Recombine paired linear bytes before using steep water-height intersections.
             const distanceCode = Math.round(Math.max(0,Math.min(1,(sample.distance+8)/WATER_DISTANCE_SPAN))*65535);
             shorePixels.set([distanceCode>>>8,clampByte(sample.beachWeight),
-              clampByte(sample.shallowWidth/32),clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH)],i*4);
+              clampByte(sample.shallowWidth/32),gpuShelf ? 0 : clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH)],i*4);
             const phase = Math.round(sample.phase*65535);
             detailPixels.set([phase>>>8,clampByte((sample.breakup+1)/2),
               distanceCode&255,phase&255],i*4);
           } else {
             shorePixels[i*4] = distance <= -8 ? 0 : 255;
-            shorePixels[i*4+3] = clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH);
+            shorePixels[i*4+3] = gpuShelf ? 0 : clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH);
           }
         }
       }
@@ -806,6 +860,10 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       }
       upload(ocean,size,size,pixels);
       upload(coast,size,size,shorePixels);
+      if (staticCoast && foundation && foundationPixels) {
+        upload(staticCoast,size,size,shorePixels);
+        upload(foundation,size,size,foundationPixels);
+      }
       upload(detail,size,size,detailPixels);
       const lighting = new Uint8Array(256*256*4);
       for (let visibility = 0; visibility < 256; visibility++) {
@@ -815,6 +873,38 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         }
       }
       upload(light,256,256,lighting);
+    }
+
+    function updateShelf(): void {
+      const settings = environment.waterTransitionSettings!;
+      if (!shelfMask || !staticCoast || !foundation || !gradients) return;
+      if (gradientSeed !== settings.seed) {
+        upload(gradients,gradientSize*3,gradientSize*2,
+          shelfGradientAtlas(island.world.seed ^ settings.seed,gradientMin,gradientSize));
+        gradientSeed = settings.seed;
+      }
+      const gl = context, u = shelfMask.uniforms;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,shelfFramebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,coast,0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Shelf GPU framebuffer is unsupported.');
+      gl.viewport(0,0,WATER_SIZE,WATER_SIZE);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      gl.useProgram(shelfMask.value);
+      gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+      for (const p of programs) for (const location of Object.values(p.attributes)) gl.disableVertexAttribArray(location);
+      gl.enableVertexAttribArray(shelfMask.attributes.a_position);
+      gl.vertexAttribPointer(shelfMask.attributes.a_position,2,gl.FLOAT,false,0,0);
+      for (const [index,name,image] of [[0,'u_staticCoast',staticCoast],[1,'u_foundation',foundation],[2,'u_gradients',gradients]] as const) {
+        gl.activeTexture(gl.TEXTURE0+index); gl.bindTexture(gl.TEXTURE_2D,image); gl.uniform1i(u[name],index);
+      }
+      gl.uniform1f(u.u_gradientMin,gradientMin); gl.uniform1f(u.u_gradientSize,gradientSize);
+      gl.uniform2f(u.u_waterMin,waterMin.x,waterMin.y); gl.uniform1f(u.u_waterSpan,waterSpan);
+      bindShelfSettings(gl,u,settings);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      canvas.dataset.shelfMaskPasses = String(++shelfPasses);
+      canvas.dataset.shelfRevision = String(environment.waterShapeRevision);
+      shelfRevision = environment.waterShapeRevision;
     }
 
     canvas.addEventListener('webglcontextlost',onLost);
@@ -851,12 +941,15 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
         if (signature !== bakedSignature || changed) bakeSurface();
-        if (changed) waterPrepared = false;
+        const shelfChanged = bakedWaterShapeRevision !== environment.waterShapeRevision;
+        if (changed || (!gpuShelf && shelfChanged)) waterPrepared = false;
         if (projection !== 'plan' && !waterPrepared) {
           bakeWater();
+          if (gpuShelf) updateShelf();
           waterPrepared = true;
-        }
+        } else if (projection !== 'plan' && gpuShelf && shelfRevision !== environment.waterShapeRevision) updateShelf();
         bakedSignature = signature; bakedSun = environment.sun;
+        bakedWaterShapeRevision = environment.waterShapeRevision;
         bakedTriangles = island.triangles; bakedUnderwater = island.beach.underwaterTriangles;
       },
       draw(camera,seconds) {
@@ -905,6 +998,12 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         gl.uniform1f(u.u_wireframe,Number(anyWireframe));
         gl.uniform1i(u.u_texture,0);
         gl.uniform1i(u.u_ambient,1);
+        if (recipe) {
+          gl.uniform1i(u.u_recipeInputs,2);
+          gl.uniform1i(u.u_recipeSource,3);
+          recipe.bind(gl,u);
+          canvas.dataset.textureRenderer = 'gpu';
+        }
         gl.uniform3f(u.u_sunDirection,environment.sun.direction.x,environment.sun.direction.y,environment.sun.direction.z);
         bindClouds(u);
         if (derivatives) gl.uniform1f(u.u_minification,Number(projection !== 'plan' && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe && !hasActiveMeshInspection(diagnostics.layers)));
@@ -918,6 +1017,8 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           }
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,batch.texture);
           gl.activeTexture(gl.TEXTURE0+1); gl.bindTexture(gl.TEXTURE_2D,batch.ambient ?? batch.texture);
+          if (batch.recipe) { gl.activeTexture(gl.TEXTURE0+2); gl.bindTexture(gl.TEXTURE_2D,batch.recipe); }
+          if (batch.recipeSource) { gl.activeTexture(gl.TEXTURE0+3); gl.bindTexture(gl.TEXTURE_2D,batch.recipeSource); }
           if (derivatives) gl.uniform2f(u.u_texel,1/batch.width,1/batch.height);
           gl.drawArrays(gl.TRIANGLES,0,batch.count);
         };
@@ -963,6 +1064,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           gl.uniform3f(w.u_waterMiddle,...settings.middle);
           gl.uniform3f(w.u_waterDeep,...settings.deep);
           gl.uniform3f(w.u_waterDepth,settings.transitionDepth,settings.deepDepth,settings.blendSoftness);
+          gl.uniform1f(w.u_waterMiddleBandWidth,settings.middleBandWidth);
           gl.uniform4f(w.u_waterNoise,settings.noiseShallow,settings.noiseDeep,settings.noiseScale,settings.noiseSpeed);
           gl.uniform1f(w.u_waveEndSoftness,settings.waveEndSoftness);
         };

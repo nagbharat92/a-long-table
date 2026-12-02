@@ -175,11 +175,11 @@ export function buildIslandLandform(world: World, options: IslandLandformOptions
 
 export function generateIslandLandform(
   seed: number, options: IslandLandformOptions & {
-    pilotCove?: boolean; coordinateCoasts?: boolean; coastalGeneration?: boolean;
+    pilotCove?: boolean; coordinateCoasts?: boolean; coastalGeneration?: boolean; uplands?: boolean;
   } = {},
 ): IslandLandform {
   if (options.coordinateCoasts && !options.pilotCove) throw new Error('Coast coordination requires the opt-in cove study.');
-  const original = generateTerracedIslandWorld(seed);
+  const original = generateTerracedIslandWorld(seed, { uplands: options.uplands });
   const landformOptions = { ...options, naturalAscent: options.naturalAscent !== false };
   if (!options.pilotCove) {
     if (options.coastalGeneration === false) return buildIslandLandform(original, landformOptions);

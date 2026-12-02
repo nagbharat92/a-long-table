@@ -1,4 +1,9 @@
-import { action, el, section, type PilotController, type PilotShell } from '../pilot/ui';
+import '../pilot/study-side-panel.css';
+import { action, el, section, type PilotShell } from '../pilot/ui';
+import { createViewHud, viewBar, viewChoices, viewIconButton } from '../pilot/view-hud';
+import { mountRetainedStudy, type StudyViewController, type StudyViewOptions } from '../pilot/retained-study';
+import { createStudyNavigation } from '../pilot/study-navigation';
+import { controlPosition, controlValue, SHELF_SIZE_CONTROLS, WATER_SIZE_CONTROLS } from '../water-study/controls';
 import {
   ISLAND_LAYER_IDS,
   ISLAND_LAYER_LABELS,
@@ -40,9 +45,46 @@ import {
   waterSettingsFromParameters,
   type WaterSettings,
 } from './render/island-water-settings';
-import { createIslandOrbitRenderer, type IslandOrbitRenderer } from './render/island-orbit-renderer';
+import { createIslandOrbitRenderer, type IslandOrbitRenderer, type IslandSurfaceRecipe } from './render/island-orbit-renderer';
+import {
+  DEFAULT_WATER_TRANSITION_SETTINGS, WATER_TRANSITION_FIELDS, validateWaterTransitionSettings,
+  waterTransitionParameters, waterTransitionSettingsFromParameters, type WaterTransitionSettings,
+} from './render/island-water-transition-settings';
 
-export async function mountIslandLandform(shell: PilotShell, parameters: URLSearchParams, signal: AbortSignal): Promise<PilotController> {
+export interface IslandLandformController extends StudyViewController {
+  applyStudyParameters?(parameters: URLSearchParams): void;
+}
+
+export async function mountIslandLandform(
+  shell: PilotShell, parameters: URLSearchParams, signal: AbortSignal,
+  options: { waterStudy?: boolean; textureStudy?: boolean; embedded?: boolean; study?: StudyViewOptions;
+    dockCamera?(home: HTMLElement, camera: HTMLElement): void;
+    studyParameters?(): URLSearchParams; onStudyChange?(parameters: URLSearchParams): void;
+    surfaceRecipe?(island: IslandLandform, environment: ReturnType<typeof createIslandEnvironment>): IslandSurfaceRecipe } = {},
+): Promise<IslandLandformController> {
+  if (!options.waterStudy && !options.study) {
+    shell.root.classList.add('has-study-side-panel');
+    shell.root.querySelector('.p-route-nav')?.remove();
+    const host = el('div', 'study-view-dock');
+    const row = el('div', 'view-hud-row');
+    const bar = viewBar('View controls');
+    row.append(bar);
+    host.append(row);
+    return mountRetainedStudy(shell, parameters, (target, next, study) =>
+      mountIslandLandform(target, next, target.signal, { ...options, embedded: study.embedded, study }), {
+      host, element: bar, layout: viewChoices,
+    });
+  }
+  function persistView(hash: string): void {
+    if (options.embedded) return;
+    if (options.study) {
+      const next = new URLSearchParams(hash.split('?')[1] ?? '');
+      options.studyParameters?.().forEach((value, key) => next.set(key, value));
+      options.study.change(next);
+    } else history.replaceState(null, '', hash);
+  }
+  const waterStudy = options.waterStudy === true;
+  const route = options.textureStudy ? '/textures' : waterStudy ? '/water' : '/island';
   const initialSeed = parameters.get('seed') ?? '902479';
   if (!/^\d{1,6}$/.test(initialSeed)) throw new Error('Island seed must be a whole number from 0 to 999999.');
   let seed = Number(initialSeed);
@@ -68,6 +110,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   let waterSettings = waterSettingsFromParameters(parameters);
   let waterRender = 0;
   let waterChanged = false;
+  let transitionSettings = waterTransitionSettingsFromParameters(waterStudy ? parameters : new URLSearchParams());
+  let transitionChanged = false;
   const requestedEdges = parameters.get('edges') ?? 'grid';
   if (requestedEdges !== 'conditioned' && requestedEdges !== 'grid') throw new Error('Unknown terrace edge treatment.');
   // Old chamfer links remain loadable, but normal islands use square corners.
@@ -111,7 +155,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       || water.surfaceHighlights || water.waves || water.shoreFoam
       || (water.colorPatches && waterSettings.noiseSpeed > 0 && (waterSettings.noiseShallow > 0 || waterSettings.noiseDeep > 0));
   };
-  let zoom = 0;
+  let studyVisible = true, needsRender = false, generationCount = 0;
   let island: IslandLandform;
   let orbitCenter = { x: 0, y: 0 };
   let environment: ReturnType<typeof createIslandEnvironment> | undefined;
@@ -128,8 +172,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   shell.root.dataset.study = 'island-landform';
   shell.stage.classList.add('landform-stage');
   const gallery = el('div', 'landform-gallery');
-  const figure = el('figure', 'landform-figure');
-  const caption = el('figcaption');
+  const figure = el('figure', 'landform-figure view-hud-host');
   const scene = el('div', 'island-ocean-scene');
   const oceanCanvas = el('canvas', 'island-ocean-backdrop');
   oceanCanvas.setAttribute('aria-hidden', 'true');
@@ -139,6 +182,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   frame.tabIndex = 0;
   frame.setAttribute('aria-label', 'Whole island, left and right arrow keys rotate, scroll to pan when zoomed');
   const canvas = el('canvas');
+  const navigationCamera = createStudyNavigation(frame, canvas, signal, layout);
   const orbitCanvas = el('canvas', 'island-orbit-canvas');
   orbitCanvas.hidden = true;
   orbitCanvas.setAttribute('aria-hidden', 'true');
@@ -149,26 +193,34 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   canvas.setAttribute('aria-label', 'Full generated island rendered from connected 3D terrain');
   frame.append(canvas);
   scene.append(oceanCanvas, frame, orbitCanvas);
-  figure.append(caption, scene);
+  figure.append(scene);
   gallery.append(figure);
   shell.stage.append(gallery);
+  const guarded = (run: () => void) => () => {
+    try { run(); } catch (cause) { shell.showError(cause); }
+  };
   function button(label: string, run: () => void): HTMLButtonElement {
-    return action(label, () => { try { run(); } catch (cause) { shell.showError(cause); } }, signal);
+    return action(label, guarded(run), signal);
   }
-  const rotationControls = el('div', 'island-view-controls');
-  rotationControls.setAttribute('role', 'group');
-  rotationControls.setAttribute('aria-label', 'Island rotation');
-  const rotateLeft = button('←', () => turn(-1));
-  rotateLeft.setAttribute('aria-label', 'Rotate island left');
-  rotateLeft.title = 'Rotate left 90°';
-  const rotateRight = button('→', () => turn(1));
-  rotateRight.setAttribute('aria-label', 'Rotate island right');
-  rotateRight.title = 'Rotate right 90°';
-  const viewReadout = el('output', 'island-view-readout');
+  const hud = createViewHud(seed, {
+    rotateLeft: guarded(() => turn(-1)),
+    rotateRight: guarded(() => turn(1)),
+    zoomOut: guarded(() => navigationCamera.zoom(0.8)),
+    zoomIn: guarded(() => navigationCamera.zoom(1.25)),
+    fit: guarded(() => {
+      focusedAscent = undefined;
+      delete canvas.dataset.focusAscent;
+      navigationCamera.fit();
+    }),
+  }, signal);
+  const [rotateLeft, rotateRight] = hud.camera.querySelectorAll('button');
+  const viewReadout = el('output', 'p-sr-only');
   viewReadout.setAttribute('aria-live', 'polite');
   viewReadout.setAttribute('aria-atomic', 'true');
-  rotationControls.append(rotateLeft, viewReadout, rotateRight);
-  scene.append(rotationControls);
+  hud.camera.append(viewReadout);
+  const viewRow = el('div', 'view-hud-row');
+  viewRow.append(hud.controls);
+  figure.append(viewRow, hud.identity);
   function camera(): LandCamera {
     return {
       yaw: projection === 'plan' ? 0 : yaw,
@@ -177,7 +229,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   function updateViewControls(): void {
     rotateLeft.disabled = rotateRight.disabled = turning || projection === 'plan';
-    rotationControls.setAttribute('aria-busy', String(turning));
+    hud.camera.setAttribute('aria-busy', String(turning));
     viewReadout.value = projection === 'plan' ? 'Elevation plan' : `View ${view + 1} / 4`;
     canvas.dataset.view = String(view);
     canvas.dataset.yaw = String(yaw);
@@ -240,7 +292,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
             paintGPU();
             const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
             params.set('view',String(view));
-            history.replaceState(null,'',`#/island?${params}`);
+            persistView(`#${route}?${params}`);
             scheduleWater();
           } else render();
         }
@@ -261,17 +313,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const current = el('span', 'p-button', 'Whole island');
   current.setAttribute('aria-current', 'page');
   navigation.append(study, current);
-  shell.sessionControls.append(navigation);
+  if (!waterStudy && !options.textureStudy) shell.sessionControls.append(navigation);
   const generation = section('Island');
   const generationStack = el('div', 'p-world-stack');
-  const seedLabel = el('label', 'p-world-seed', 'Island seed');
-  const seedInput = el('input');
-  seedInput.type = 'number';
-  seedInput.min = '0';
-  seedInput.max = '999999';
-  seedInput.step = '1';
-  seedInput.value = String(seed);
-  seedLabel.append(seedInput);
   const statistics = el('output', 'landform-status');
   const heightReadout = el('output', 'landform-status');
   heightReadout.setAttribute('aria-label', 'Terrace heights');
@@ -284,11 +328,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const details = el('details', 'landform-generation-details');
   const report = el('pre');
   details.append(el('summary', '', 'Inherited generation rules'), report);
-  const projectionControls = section('Projection');
-  const projectionStack = el('div', 'p-world-stack');
+  const projectionStack = el('div', 'view-hud-group');
   projectionStack.setAttribute('role', 'group');
   projectionStack.setAttribute('aria-label', 'Island projection');
-  projectionControls.append(projectionStack);
   const projectionButtons = new Map<LandProjection, HTMLButtonElement>();
   const appearanceButtons = new Map<string, HTMLButtonElement>();
   const diagnosticInputs = new Map<'checker' | 'wireframe' | 'regions' | 'groundMask', HTMLInputElement>();
@@ -399,9 +441,12 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const waterColorInputs = new Map<WaterColorField, HTMLInputElement>();
   const waterNumericInputs = new Map<WaterNumericField, HTMLInputElement>();
   const waterReadouts = new Map<keyof WaterSettings, HTMLOutputElement>();
+  const transitionInputs = new Map<keyof WaterTransitionSettings, HTMLInputElement>();
+  const transitionReadouts = new Map<keyof WaterTransitionSettings, HTMLOutputElement>();
   const waterNumericLabels: Record<WaterNumericField, readonly [string, number, string, boolean]> = {
     transitionDepth: ['Middle color depth', 0.1, ' units', true],
     deepDepth: ['Deep color depth', 0.1, ' units', true],
+    middleBandWidth: ['Middle-blue band width', 0.05, '', false],
     blendSoftness: ['Depth blend softness', 0.05, '', false],
     noiseShallow: ['Shallow color noise', 0.1, ' bytes', false],
     noiseDeep: ['Deep color noise', 0.1, ' bytes', false],
@@ -423,6 +468,16 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       const input = waterNumericInputs.get(key)!;
       const [, step, unit] = waterNumericLabels[key];
       // Preserve valid fractional URL anchors while leaving room between depths.
+      if (waterStudy) {
+        input.min = '0';
+        input.max = '100';
+        input.step = 'any';
+        input.value = String(controlPosition(waterSettings[key], min, max, WATER_SIZE_CONTROLS.has(key)));
+        input.disabled = disabled;
+        waterReadouts.get(key)!.value = `${Math.round(Number(input.value))} / 100`;
+        input.setAttribute('aria-valuetext', waterReadouts.get(key)!.value);
+        continue;
+      }
       input.min = String(key === 'deepDepth' ? Math.max(min, Math.min(waterSettings.deepDepth, waterSettings.transitionDepth + step)) : min);
       input.max = String(key === 'transitionDepth' ? Math.min(max, Math.max(waterSettings.transitionDepth, waterSettings.deepDepth - step)) : max);
       const steps = (waterSettings[key] - Number(input.min)) / step;
@@ -430,7 +485,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       input.step = Math.abs(steps - Math.round(steps)) < 1e-8 && Math.abs(anchor - Math.round(anchor)) < 1e-8 ? String(step) : 'any';
       input.value = String(waterSettings[key]);
       input.disabled = disabled;
-      waterReadouts.get(key)!.value = `${waterSettings[key]}${unit}`;
+      waterReadouts.get(key)!.value = key === 'middleBandWidth'
+        ? `${Math.round(waterSettings[key] * 100)}%` : `${waterSettings[key]}${unit}`;
     }
     resetWater.disabled = disabled;
   }
@@ -439,14 +495,40 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       waterSettings = validateWaterSettings(next);
       waterChanged = true;
       updateWaterControls();
-      cancelAnimationFrame(waterRender);
-      waterRender = requestAnimationFrame(() => {
-        waterRender = 0;
-        if (signal.aborted) return;
-        try { render(); } catch (cause) { shell.showError(cause); }
-      });
+      queueWaterRender();
     } catch (cause) {
       updateWaterControls();
+      shell.showError(cause);
+    }
+  }
+  function queueWaterRender(): void {
+    cancelAnimationFrame(waterRender);
+    waterRender = requestAnimationFrame(() => {
+      waterRender = 0;
+      if (signal.aborted) return;
+      try { render(); } catch (cause) { shell.showError(cause); }
+    });
+  }
+  function updateTransitionControls(): void {
+    for (const [key, , min, max, step] of WATER_TRANSITION_FIELDS) {
+      const input = transitionInputs.get(key);
+      if (!input) continue;
+      input.step = key === 'seed' ? String(step) : 'any';
+      input.value = String(key === 'seed' ? transitionSettings[key]
+        : controlPosition(transitionSettings[key], min, max, SHELF_SIZE_CONTROLS.has(key)));
+      const readout = transitionReadouts.get(key)!;
+      readout.value = key === 'seed' ? String(transitionSettings[key]) : `${Math.round(Number(input.value))} / 100`;
+      if (key !== 'seed') input.setAttribute('aria-valuetext', readout.value);
+    }
+  }
+  function changeTransition(next: WaterTransitionSettings): void {
+    try {
+      transitionSettings = validateWaterTransitionSettings(next);
+      transitionChanged = true;
+      updateTransitionControls();
+      queueWaterRender();
+    } catch (cause) {
+      updateTransitionControls();
       shell.showError(cause);
     }
   }
@@ -490,12 +572,26 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     waterReadouts.set(key, readout);
     heading.append(el('span', '', label), readout);
     row.append(heading, input);
-    input.addEventListener('input', () => changeWater({ ...waterSettings, [key]: input.valueAsNumber }), { signal });
+    input.addEventListener('input', () => {
+      const value = waterStudy ? controlValue(input.valueAsNumber, min, max, WATER_SIZE_CONTROLS.has(key)) : input.valueAsNumber;
+      const next = { ...waterSettings, [key]: value };
+      if (waterStudy && key === 'transitionDepth' && next.transitionDepth >= next.deepDepth) {
+        next.deepDepth = Math.min(16, next.transitionDepth + 0.1);
+        next.transitionDepth = Math.min(next.transitionDepth, next.deepDepth - 0.1);
+      }
+      if (waterStudy && key === 'deepDepth' && next.deepDepth <= next.transitionDepth) {
+        next.transitionDepth = Math.max(0.1, next.deepDepth - 0.1);
+        next.deepDepth = Math.max(next.deepDepth, next.transitionDepth + 0.1);
+      }
+      changeWater(next);
+    }, { signal });
     (advanced ? waterAdvancedStack : waterStack).append(row);
   }
   const resetWater = button('Reset water', () => changeWater(resetWaterSettings()));
   waterStack.append(waterAdvanced, resetWater,
-    el('p', 'landform-help', 'Adjust water colors, depth blending, drifting color noise and wave tips without changing terrain or wave timing. Checker, material regions and elevation plans keep these controls inactive.'));
+    el('p', 'landform-help', waterStudy
+      ? 'Middle-blue band width expands the middle color without moving the shelf outline. Shelf width sets its reach from shore; Edge blend softness controls the boundary transition under Shelf shape. The island and lighting stay fixed.'
+      : 'Adjust water colors, middle-band width, depth blending, drifting color noise and wave tips without changing terrain or wave timing. Checker, material regions and elevation plans keep these controls inactive.'));
   waterControls.append(waterStack);
   function paintEnvironment(): void {
     environment?.setCloudTime(cloudSeconds);
@@ -524,7 +620,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.dataset.cloudTime = cloudSeconds.toFixed(3);
   }
   function advanceWater(now: number): void {
-    const elapsed = !document.hidden && lastFrame ? Math.max(0, Math.min(0.25,(now-lastFrame)/1000)) : 0;
+    const elapsed = studyVisible && !document.hidden && lastFrame ? Math.max(0, Math.min(0.25,(now-lastFrame)/1000)) : 0;
     if (animated && waterHasMotion() && diagnostics.layers.water.visible) seconds += elapsed;
     if (cloudsAnimated && cloudsVisible()) cloudSeconds += elapsed;
     lastFrame = now;
@@ -553,10 +649,10 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     clearTimeout(animation);
     animation = 0;
     const waterMoving = animated && waterHasMotion() && diagnostics.layers.water.visible;
-    if (signal.aborted || document.hidden || turning || (!waterMoving && !(cloudsAnimated && cloudsVisible())) || appearance !== 'environment' || projection === 'plan') return;
+    if (signal.aborted || !studyVisible || document.hidden || turning || (!waterMoving && !(cloudsAnimated && cloudsVisible())) || appearance !== 'environment' || projection === 'plan') return;
     lastFrame = performance.now();
     const tick = () => {
-      if (signal.aborted || document.hidden) return;
+      if (signal.aborted || !studyVisible || document.hidden) return;
       try {
         advanceWater(performance.now());
         paintEnvironment();
@@ -577,16 +673,15 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       orbit?.destroy();
       orbitEnvironment = environment;
       try {
-        orbit = createIslandOrbitRenderer(orbitCanvas,island,environment);
+        orbit = createIslandOrbitRenderer(orbitCanvas,island,environment,options.surfaceRecipe?.(island,environment));
         if (!orbit) orbitUnavailable('WebGL with depth textures is not supported.');
         else viewReadout.removeAttribute('title');
       } catch (cause) { orbitUnavailable(cause); }
     }
   }
   function layout(): void {
-    if (!canvas.width || !canvas.height) return;
-    const fit = Math.max(0.25, Math.min((frame.clientWidth - 24) / canvas.width, (frame.clientHeight - 96) / canvas.height));
-    const factor = zoom || fit;
+    if (!canvas.width || !canvas.height || !studyVisible || !frame.clientWidth || !frame.clientHeight) return;
+    const factor = navigationCamera.layout();
     canvas.style.width = `${canvas.width * factor}px`;
     canvas.style.height = `${canvas.height * factor}px`;
     canvas.dataset.magnification = String(factor);
@@ -631,13 +726,14 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     const projected = projectLandVertex({ ...point, z: ascentHeightAt(ascent, point)! }, projection, camera());
     const factor = Number(canvas.dataset.magnification);
     const canvasBounds = canvas.getBoundingClientRect(), frameBounds = frame.getBoundingClientRect();
-    frame.scrollLeft += canvasBounds.left + (projected.x + viewportOrigin.x) * factor - frameBounds.left - frame.clientWidth / 2;
-    frame.scrollTop += canvasBounds.top + (projected.y + viewportOrigin.y) * factor - frameBounds.top - frame.clientHeight / 2;
+    navigationCamera.pan(frameBounds.left + frame.clientWidth / 2 - canvasBounds.left - (projected.x + viewportOrigin.x) * factor,
+      frameBounds.top + frame.clientHeight / 2 - canvasBounds.top - (projected.y + viewportOrigin.y) * factor);
     canvas.dataset.focusAscent = String(ascent.id);
     if (orbit && !orbitCanvas.hidden) layout();
     else updateOceanBackdrop();
   }
   function render(): void {
+    if (!studyVisible) { needsRender = true; return; }
     if (turning) finishTurn();
     cancelAnimationFrame(sunRender);
     sunRender = 0;
@@ -657,16 +753,18 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.dataset.presentation = 'cpu';
     if (appearance === 'environment') {
       if (!environment) environment = createIslandEnvironment(island, sunSettings, waterSettings,
-        { mainRoad: mainRoadEnabled, clouds: cloudsEnabled });
+        { mainRoad: mainRoadEnabled, clouds: cloudsEnabled, coastalBreakup: waterStudy, transitionSettings });
       else {
         if (sunChanged) environment.setSun(sunSettings);
         if (waterChanged) environment.setWaterSettings(waterSettings);
+        if (transitionChanged) environment.setWaterTransitionSettings(transitionSettings);
       }
       environment.setClouds(cloudsVisible());
       environment.setCloudReflections(cloudReflectionsEnabled);
       environment.setCloudTime(cloudSeconds);
       sunChanged = false;
       waterChanged = false;
+      transitionChanged = false;
       waterSettings = environment.waterSettings;
       canvas.width = viewport.width;
       canvas.height = viewport.height;
@@ -775,7 +873,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       sub.checked = layers.water[key];
       sub.disabled = !layers.water.visible;
     }
-    resetLayers.disabled = isDefaultLayersInspection(layers);
+    resetLayers.disabled = isDefaultLayersInspection(layers) && (!waterStudy || cloudReflectionsEnabled);
     updateViewControls();
     canvas.dataset.projection = projection;
     canvas.dataset.appearance = appearance;
@@ -845,7 +943,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     canvas.dataset.elevationHeights = heights.join(',');
     canvas.dataset.maximumHeight = String(heights.at(-1));
     heightReadout.textContent = `Terraces: ${heights.join(' / ')} world units.`;
-    caption.textContent = `Seed ${seed} · ${world.width * world.tileSize} × ${world.height * world.tileSize} world units`;
+    hud.setSeed(seed);
     const land = world.cells.reduce((sum, value) => sum + value, 0);
     const raised = world.elevations!.reduce((sum, value) => sum + Number(value > 0), 0);
     statistics.textContent = `${land.toLocaleString()} land cells · ${Math.round(raised / land * 100)}% highlands · ${island.ascents.length} ${island.ascents.length === 1 ? 'gully' : 'gullies'} · ${world.ramps!.length} candidate elevation ${world.ramps!.length === 1 ? 'site' : 'sites'} · ${coves} coves · ${beaches} beaches.`;
@@ -863,7 +961,18 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     const layersParam = serializeLayersParameter(diagnostics.layers);
     const diagnosticParams = `checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(diagnostics.regions)}&groundMask=${Number(diagnostics.groundMask)}&edges=${conditionEdges ? 'conditioned' : 'grid'}${mainRoadEnabled ? '&mainRoad=1' : ''}${layersParam ? `&layers=${encodeURIComponent(layersParam)}` : ''}`;
     study.href = `#/island?version=v2&study=landform&source=reference&seed=${seed}&${diagnosticParams}&${waterParameters(waterSettings)}`;
-    history.replaceState(null, '', `#/island?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&clouds=${Number(cloudsEnabled)}&cloudMotion=${cloudsAnimated ? 'animated' : 'still'}&cloudReflections=${Number(cloudReflectionsEnabled)}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
+    const studyParams = new URLSearchParams({
+      view: String(view), water: animated ? 'animated' : 'still',
+      cloudMotion: cloudsAnimated ? 'animated' : 'still', cloudReflections: String(Number(cloudReflectionsEnabled)),
+    });
+    if (layersParam) studyParams.set('layers', layersParam);
+    waterParameters(waterSettings).forEach((value, key) => studyParams.set(key, value));
+    if (waterStudy) waterTransitionParameters(transitionSettings).forEach((value, key) => studyParams.set(key, value));
+    if (parameters.get('waterView') === 'grid') studyParams.set('waterView', 'grid');
+    if (!options.embedded) {
+      persistView(waterStudy ? `#${route}?${studyParams}` : `#${route}?version=v2&study=landform&source=island&seed=${seed}&projection=${projection}&view=${view}&appearance=${appearance}&water=${animated ? 'animated' : 'still'}&clouds=${Number(cloudsEnabled)}&cloudMotion=${cloudsAnimated ? 'animated' : 'still'}&cloudReflections=${Number(cloudReflectionsEnabled)}&${diagnosticParams}&${sunParameters(sunSettings)}&${waterParameters(waterSettings)}`);
+      if (waterStudy) options.onStudyChange?.(studyParams);
+    }
     layout();
     if (focusedAscent !== undefined) {
       const ascent = island.ascents.find(ascent => ascent.id === focusedAscent);
@@ -881,7 +990,8 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   function generate(next: number): void {
     finishTurn();
-    const updated = generateIslandLandform(next, { conditionEdges });
+    const updated = generateIslandLandform(next, { conditionEdges, uplands: !waterStudy });
+    generationCount++;
     island = updated;
     orbitCenter = islandOrbitCenter(island.triangles);
     environment = undefined;
@@ -890,14 +1000,13 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     seed = next;
     focusedAscent = undefined;
     delete canvas.dataset.focusAscent;
-    seedInput.value = String(seed);
     ascentList.replaceChildren();
     for (const ascent of island.ascents) {
       const proportions = `${(maximumGrade(ascent) * 100).toFixed(1)}% maximum slope, ${switchbacks(ascent)} return traverses`;
       const readout = el('p', 'p-muted', `Open-flank ascent: ${ascent.upperHeight - ascent.lowerHeight} rise, ${ascent.length.toFixed(1)} run, ${ascent.topWidth.toFixed(1)} top / ${ascent.bottomWidth.toFixed(1)} bottom width, ${proportions}.`);
       const focus = button(`Focus ascent ${ascent.id + 1}`, () => {
         focusedAscent = ascent.id;
-        zoom = Math.max(3, Number(canvas.dataset.magnification));
+        navigationCamera.set({ ...navigationCamera.get(), zoom: 3 });
         layout();
         centerAscent(ascent);
         frame.focus({ preventScroll: true });
@@ -911,21 +1020,17 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     }
     render();
   }
-  const generateButton = button('Generate', () => generate((seed + 1) % 1000000));
-  generateButton.classList.add('p-primary');
-  generateButton.dataset.action = 'generate-world';
-  shell.primary.append(generateButton);
-  const useSeed = button('Use seed', () => {
-    if (!seedInput.reportValidity() || !/^\d{1,6}$/.test(seedInput.value)) throw new Error('Enter a whole island seed from 0 to 999999.');
-    generate(Number(seedInput.value));
-  });
-  generationStack.append(seedLabel, useSeed, heightReadout);
+  generationStack.append(heightReadout);
   generation.append(generationStack);
-  seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') useSeed.click(); }, { signal });
-  for (const [value, label] of [['oblique', 'Elevated oblique'], ['current', 'Current axes'], ['plan', 'Elevation plan']] as const) {
-    const control = button(label, () => { finishTurn(); projection = value; render(); });
-    projectionButtons.set(value, control);
-    projectionStack.append(control);
+  if (!waterStudy && !options.textureStudy && options.study?.navigation) {
+    for (const [value, label, icon] of [
+      ['oblique', 'Elevated oblique', 'oblique'], ['current', 'Current axes', 'single'], ['plan', 'Elevation plan', 'plan'],
+    ] as const) {
+      const control = viewIconButton(label, icon, guarded(() => { finishTurn(); projection = value; render(); }), signal);
+      projectionButtons.set(value, control);
+      projectionStack.append(control);
+    }
+    options.study.navigation.append(projectionStack);
   }
   const notes = section('Terrain');
   notes.append(original, statistics, details,
@@ -944,9 +1049,9 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     waterMotion.textContent = animated ? 'Pause water' : 'Animate water';
     const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
     params.set('water', animated ? 'animated' : 'still');
-    sunParameters(sunSettings).forEach((value, key) => params.set(key, value));
+    if (!waterStudy) sunParameters(sunSettings).forEach((value, key) => params.set(key, value));
     waterParameters(waterSettings).forEach((value, key) => params.set(key, value));
-    history.replaceState(null, '', `#/island?${params}`);
+    persistView(`#${route}?${params}`);
     scheduleWater();
   });
   const appearanceStack = el('div', 'p-world-stack');
@@ -994,7 +1099,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     cloudMotion.textContent = cloudsAnimated ? 'Pause cloud shadows' : 'Animate cloud shadows';
     const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
     params.set('cloudMotion', cloudsAnimated ? 'animated' : 'still');
-    history.replaceState(null, '', `#/island?${params}`);
+    persistView(`#${route}?${params}`);
     scheduleWater();
   });
   cloudStack.append(cloudLabel, reflectionLabel, cloudMotion, el('p', 'landform-help',
@@ -1020,6 +1125,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   const layerStack = el('div', 'p-world-stack landform-layers-stack');
   const resetLayers = button('Reset layers', () => {
     diagnostics.layers = createDefaultLayersInspection();
+    if (waterStudy) cloudReflectionsEnabled = true;
     render();
   });
   const meshSubGroups: readonly [string, readonly [keyof IslandMeshLayerInspection, string][]][] = [
@@ -1165,27 +1271,105 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
   }
   layerStack.append(resetLayers, el('p', 'landform-help', 'Disconnected mesh layers can be hidden, soloed or inspected independently across seeds without regenerating geometry.'));
   layerControls.append(layerStack);
-  shell.toolsContent.append(generation, roadControls, layerControls, appearanceControls, cloudControls, waterControls, sunControls, diagnosticControls, ascentControls, projectionControls, notes);
-  const toolbar = el('div', 'toolbar');
-  toolbar.setAttribute('role', 'group');
-  toolbar.setAttribute('aria-label', 'Island zoom');
-  function changeZoom(direction: number): void {
-    const current = zoom || Number(canvas.dataset.magnification ?? 1);
-    zoom = Math.max(0.5, Math.min(8, direction > 0 ? Math.ceil(current + 0.5) : current - 0.5));
-    layout();
+  if (waterStudy) {
+    const recipe = el('div', 'water-recipe');
+    function stage(title: string, description: string): HTMLElement {
+      const node = section(title);
+      node.classList.add('water-recipe-stage');
+      node.append(el('p', 'landform-help', description));
+      recipe.append(node);
+      return node;
+    }
+    function group(parent: HTMLElement, title: string): HTMLElement {
+      const node = el('fieldset', 'water-recipe-group');
+      const stack = el('div', 'p-world-stack');
+      node.append(el('legend', '', title), stack);
+      parent.append(node);
+      return stack;
+    }
+    function shapeGroup(parent: HTMLElement, title: string, keys: readonly (keyof WaterTransitionSettings)[]): void {
+      const stack = group(parent, title);
+      for (const key of keys) {
+        const [, label, min, max, step] = WATER_TRANSITION_FIELDS.find(field => field[0] === key)!;
+        const row = el('label', key === 'seed' ? 'p-world-seed' : 'p-slider');
+        const heading = el('span', 'p-slider-heading');
+        const input = el('input');
+        input.type = key === 'seed' ? 'number' : 'range';
+        input.min = '0';
+        input.max = key === 'seed' ? String(max) : '100';
+        input.step = key === 'seed' ? String(step) : 'any';
+        input.dataset.shelfSetting = key;
+        input.setAttribute('aria-label', label);
+        input.id = `shelf-${key}`;
+        const readout = el('output');
+        readout.setAttribute('for', input.id);
+        transitionInputs.set(key, input);
+        transitionReadouts.set(key, readout);
+        heading.append(el('span', '', label), readout);
+        row.append(heading, input);
+        const commit = () => changeTransition({ ...transitionSettings, [key]: key === 'seed' ? input.valueAsNumber
+          : controlValue(input.valueAsNumber, min, max, SHELF_SIZE_CONTROLS.has(key)) });
+        input.addEventListener(key === 'seed' ? 'change' : 'input', commit, { signal });
+        stack.append(row);
+      }
+    }
+    function artGroup(parent: HTMLElement, title: string, keys: readonly (keyof WaterSettings)[]): void {
+      const stack = group(parent, title);
+      for (const key of keys) {
+        const input = waterStack.querySelector<HTMLInputElement>(`[data-water-setting="${key}"]`)!;
+        stack.append(input.closest('label')!);
+      }
+    }
+    const shapeControls = stage('1. Shelf shape', 'All sliders run from 0 to 100. Width at 0 removes the outer shelf, keeping the clear shoreline. Size controls go from small to large, not off.');
+    shapeGroup(shapeControls, 'Base width', ['reach']);
+    shapeGroup(shapeControls, 'Broad width variation', ['shelfVariation', 'shelfScale']);
+    shapeControls.append(el('p', 'landform-help', 'Variation size needs width variation above 0. Try size near 0 for small bays and near 100 for broad sweeps.'));
+    shapeGroup(shapeControls, 'Pattern', ['seed']);
+    const distortion = stage('2. Edge distortion', 'Bend the noise coordinates, then add contours and fine detail to the shelf boundary. Larger sizes make broader shapes.');
+    shapeGroup(distortion, 'Coordinate distortion', ['warpStrength', 'warpScale']);
+    shapeGroup(distortion, 'Flowing contours', ['channelStrength', 'channelScale', 'channelVariation', 'channelStretch']);
+    shapeGroup(distortion, 'Fine detail', ['detailStrength', 'detailScale', 'detailVariation']);
+    const smoothing = stage('3. Edge smoothing', 'Coast smoothing filters the shoreline input. Edge softness and contour rounding soften the resulting boundary.');
+    shapeGroup(smoothing, 'Shoreline input', ['coastSmoothing']);
+    shapeGroup(smoothing, 'Boundary finish', ['edgeSoftness', 'contourSmoothing']);
+    updateTransitionControls();
+    const colors = stage('4. Water colors', 'Map the resulting depth to three blues. These controls do not move the shelf outline.');
+    artGroup(colors, 'Shallow to deep palette', ['shallow', 'middle', 'deep']);
+    artGroup(colors, 'Color bands', ['transitionDepth', 'middleBandWidth', 'deepDepth', 'blendSoftness']);
+    const grain = stage('5. Color grain', 'Add drifting color variation, separate from the stationary shelf pattern.');
+    artGroup(grain, 'Grain strength', ['noiseShallow', 'noiseDeep']);
+    artGroup(grain, 'Grain size and motion', ['noiseScale', 'noiseSpeed']);
+    const treatments = stage('6. Surface treatments', 'Foam, ripples and reflections combine with the depth colors. These are parallel effects, not extra shelf layers.');
+    const waterCard = layerStack.querySelector<HTMLElement>('[data-layer-card="water"]')!;
+    waterCard.querySelector('.landform-layer-solo')?.remove();
+    waterCard.querySelector('details')!.open = true;
+    group(treatments, 'Visible effects').append(waterCard, reflectionLabel);
+    artGroup(treatments, 'Wave tips', ['waveEndSoftness']);
+    group(treatments, 'Playback').append(waterMotion);
+    const resets = section('Reset controls');
+    resets.classList.add('water-recipe-stage');
+    const resetStack = el('div', 'p-world-stack');
+    resetStack.append(
+      button('Reset shelf shape', () => changeTransition({ ...DEFAULT_WATER_TRANSITION_SETTINGS })),
+      resetWater, resetLayers,
+      el('p', 'landform-help', 'Shelf reset: stages 1-3. Water reset: colors, grain and wave tips. Treatments reset: visibility and effect switches. The island and lighting stay fixed.'),
+    );
+    resets.append(resetStack);
+    recipe.append(resets);
+    resetLayers.textContent = 'Reset water treatments';
+    shell.toolsContent.append(recipe);
+  } else if (options.textureStudy) {
+    const inspection = section('Inspection');
+    const stack = el('div', 'p-world-stack');
+    stack.append(waterMotion, cloudMotion);
+    inspection.append(stack);
+    shell.toolsContent.append(inspection);
+  } else {
+    shell.toolsContent.append(generation, roadControls, layerControls, appearanceControls, cloudControls, waterControls, sunControls, diagnosticControls, ascentControls, notes);
   }
-  const minus = button('-', () => changeZoom(-1));
-  minus.setAttribute('aria-label', 'Zoom out');
-  const plus = button('+', () => changeZoom(1));
-  plus.setAttribute('aria-label', 'Zoom in');
-  toolbar.append(minus, plus, button('Fit', () => {
-    focusedAscent = undefined;
-    delete canvas.dataset.focusAscent;
-    zoom = 0;
-    layout();
-  }));
-  shell.sessionControls.append(toolbar);
-  if (signal.aborted) return { destroy() {} };
+  if (signal.aborted) throw new DOMException('Study closed', 'AbortError');
+  const dockCamera = options.study?.dockCamera ?? options.dockCamera;
+  dockCamera?.(hud.controls, hud.camera);
   generate(seed);
   const observer = new ResizeObserver(layout);
   observer.observe(shell.stage);
@@ -1195,7 +1379,7 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       finishTurn();
       const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
       params.set('view',String(view));
-      history.replaceState(null,'',`#/island?${params}`);
+      persistView(`#${route}?${params}`);
     } else if (!document.hidden) {
       try { layout(); } catch (cause) { shell.showError(cause); }
     }
@@ -1222,6 +1406,55 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
     orbit?.destroy();
   }, { once: true });
   return {
+    generateStudyIsland: generate,
+    studyCamera: () => ({ ...navigationCamera.get(), view }),
+    restoreStudyCamera(next) {
+      finishTurn(); navigationCamera.set(next);
+      view = next.view; yaw = view * QUARTER_TURN;
+      updateViewControls(); layout();
+    },
+    setStudyVisible(visible) {
+      studyVisible = visible;
+      if (!visible) { clearTimeout(animation); finishTurn(); }
+      else { if (needsRender) { needsRender = false; render(); } else layout(); scheduleWater(); }
+    },
+    applySharedParameters(next) {
+      const road = next.get('mainRoad') === '1';
+      if (road !== mainRoadEnabled) environment = undefined;
+      mainRoadEnabled = road;
+      projection = (next.get('projection') ?? projection) as LandProjection;
+      appearance = (next.get('appearance') ?? appearance) as typeof appearance;
+      sunSettings = sunSettingsFromParameters(next); sunChanged = true;
+      waterSettings = waterSettingsFromParameters(next); waterChanged = true;
+      diagnostics.layers = layersFromParameters(next);
+      for (const key of ['checker', 'wireframe', 'regions', 'groundMask'] as const) diagnostics[key] = diagnosticSetting(next, key);
+      animated = next.get('water') === 'animated';
+      cloudsEnabled = next.get('clouds') === '1';
+      cloudsAnimated = next.get('cloudMotion') === 'animated';
+      cloudReflectionsEnabled = next.get('cloudReflections') === '1';
+      render();
+    },
+    redrawSurface() {
+      if (!studyVisible) { needsRender = true; return true; }
+      if (!orbit || graphicsUnavailable) return false;
+      paintGPU();
+      return true;
+    },
+    applyStudyParameters(next) {
+      if (!waterStudy) throw new Error('Shared water settings require a water study.');
+      const nextWater = waterSettingsFromParameters(next);
+      const nextShelf = waterTransitionSettingsFromParameters(next);
+      waterChanged = waterParameters(nextWater).toString() !== waterParameters(waterSettings).toString();
+      transitionChanged = waterTransitionParameters(nextShelf).toString() !== waterTransitionParameters(transitionSettings).toString();
+      waterSettings = nextWater;
+      transitionSettings = nextShelf;
+      diagnostics.layers.water = layersFromParameters(next).water;
+      animated = next.get('water') === 'animated';
+      cloudsAnimated = next.get('cloudMotion') === 'animated';
+      cloudReflectionsEnabled = next.get('cloudReflections') === '1';
+      updateTransitionControls();
+      render();
+    },
     destroy() {
       observer.disconnect();
       clearTimeout(animation);
@@ -1232,8 +1465,10 @@ export async function mountIslandLandform(shell: PilotShell, parameters: URLSear
       shell.stage.style.removeProperty('background-color');
     },
     snapshot: () => ({
-      seed, projection, view, appearance, animated, cloudsEnabled, cloudsAnimated, cloudSeconds, cloudReflectionsEnabled,
+      seed, projection, view, camera: navigationCamera.get(), generationCount, visible: studyVisible,
+      appearance, animated, cloudsEnabled, cloudsAnimated, cloudSeconds, cloudReflectionsEnabled,
       sun: { ...sunSettings }, waterSettings: validateWaterSettings(waterSettings),
+      ...(waterStudy ? { shelfSettings: { ...transitionSettings }, waterShapeRevision: environment?.waterShapeRevision } : {}),
       mainRoad: mainRoadEnabled && environment?.surface.mainRoad ? {
         status: environment.surface.mainRoad.status, width: environment.surface.mainRoad.width,
         length: environment.surface.mainRoad.length, routes: environment.surface.mainRoad.routes,

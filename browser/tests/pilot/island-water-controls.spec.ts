@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_WATER_SETTINGS, waterParameters } from '../../src/world-family/render/island-water-settings';
+import { DEFAULT_WATER_SETTINGS, waterParameters, WATER_NUMERIC_FIELDS } from '../../src/world-family/render/island-water-settings';
 import { presentationImage } from './island-presentation';
 
 test.use({
@@ -14,6 +14,7 @@ const waterSection = (page: Page) => page.locator('.p-section').filter({
 });
 const colorNames = ['Shallow water color', 'Middle water color', 'Deep water color'];
 const sliderNames = [
+  'Middle-blue band width',
   'Depth blend softness', 'Shallow color noise', 'Deep color noise', 'Wave tip softness',
   'Middle color depth', 'Deep color depth', 'Noise patch size', 'Noise drift speed',
 ];
@@ -65,7 +66,7 @@ test('water art has three native color pickers and labelled keyboard sliders wit
   await ready(page);
   const controls = waterSection(page);
   await expect(controls.locator('input[type="color"]')).toHaveCount(3);
-  await expect(controls.locator('input[type="range"]')).toHaveCount(8);
+  await expect(controls.locator('input[type="range"]')).toHaveCount(WATER_NUMERIC_FIELDS.length);
   for (const name of colorNames) {
     const picker = page.getByLabel(name, { exact: true });
     await expect(picker).toHaveAttribute('type', 'color');
@@ -109,6 +110,7 @@ test('water colors affect paused pixels immediately and all settings survive vie
   }
   await openAdvanced(page);
   const settings = [
+    ['Middle-blue band width', '0.5'],
     ['Middle color depth', '6'], ['Deep color depth', '14'], ['Depth blend softness', '0.8'],
     ['Shallow color noise', '12'], ['Deep color noise', '3'], ['Noise patch size', '6'],
     ['Noise drift speed', '0.12'], ['Wave tip softness', '0.4'],
@@ -116,7 +118,7 @@ test('water colors affect paused pixels immediately and all settings survive vie
   for (const [name, value] of settings) await setSlider(page, name, value);
   const expected = {
     waterShallow: '100,210,220', waterMiddle: '80,160,230', waterDeep: '20,70,160',
-    waterTransitionDepth: '6', waterDeepDepth: '14', waterBlendSoftness: '0.8',
+    waterTransitionDepth: '6', waterDeepDepth: '14', waterMiddleBandWidth: '0.5', waterBlendSoftness: '0.8',
     waterNoiseShallow: '12', waterNoiseDeep: '3', waterNoiseScale: '6', waterNoiseSpeed: '0.12',
     waveEndSoftness: '0.4', sunAzimuth: '133', seed: '153025', view: '2', water: 'still',
   };

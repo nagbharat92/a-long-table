@@ -9,6 +9,7 @@ import { createDefaultLayersInspection, soloIslandLayer } from './render/landfor
 import { DEFAULT_SUN } from './render/island-sun';
 import { waterViewDirection } from './render/island-water-surface';
 import { DEFAULT_WATER_SETTINGS } from './render/island-water-settings';
+import { DEFAULT_WATER_TRANSITION_SETTINGS, WATER_TRANSITION_FIELDS } from './render/island-water-transition-settings';
 
 function fixture() {
   let resource = 0, cpuSamples = 0, draws = 0, uploads = 0;
@@ -118,6 +119,88 @@ function fixture() {
 const viewport = { width: 80,height: 60,origin: { x: 40,y: 20 } };
 
 describe('cached island GPU presentation',() => {
+  it('updates all shelf uniforms without CPU samples or static uploads and defers plan edits', () => {
+    const f = fixture();
+    const state = { waterTransitionSettings: { ...DEFAULT_WATER_TRANSITION_SETTINGS }, waterShapeRevision: 0 };
+    Object.defineProperties(f.environment, {
+      waterTransitionSettings: { get: () => state.waterTransitionSettings },
+      waterShapeRevision: { get: () => state.waterShapeRevision },
+    });
+    const body = vi.spyOn(f.environment.waterDepth, 'bodyDepth');
+    const renderer = createIslandOrbitRenderer(f.canvas, f.island, f.environment)!;
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.canvas.dataset.shelfRenderer).toBe('gpu');
+    expect(body).not.toHaveBeenCalled();
+    const before = f.counts(), meshes = f.meshes.length;
+    for (const [key, , min, max] of WATER_TRANSITION_FIELDS) {
+      state.waterTransitionSettings = { ...state.waterTransitionSettings, [key]: key === 'seed' ? min : max };
+      state.waterShapeRevision++;
+      renderer.prepare('oblique', viewport, {}, 0);
+      if (key !== 'seed') expect(f.uniforms.get(`u_${key}`)).toEqual([max]);
+    }
+    expect(f.counts()).toEqual({ ...before, draws: before.draws + WATER_TRANSITION_FIELDS.length });
+    expect(f.meshes.length).toBe(meshes);
+    const passes = Number(f.canvas.dataset.shelfMaskPasses);
+    renderer.prepare('plan', viewport, {}, 0);
+    state.waterShapeRevision++;
+    renderer.prepare('plan', viewport, {}, 0);
+    expect(Number(f.canvas.dataset.shelfMaskPasses)).toBe(passes);
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(Number(f.canvas.dataset.shelfMaskPasses)).toBe(passes + 1);
+    expect(f.canvas.dataset.waterBakes).toBe('1');
+    renderer.destroy();
+    expect(f.live.size).toBe(0);
+  });
+
+  it('uploads only the gradient lookup when the shelf seed changes', () => {
+    const f = fixture();
+    Object.assign(f.environment, { waterTransitionSettings: DEFAULT_WATER_TRANSITION_SETTINGS, waterShapeRevision: 0 });
+    const renderer = createIslandOrbitRenderer(f.canvas, f.island, f.environment)!;
+    renderer.prepare('oblique', viewport, {}, 0);
+    const before = f.counts();
+    Object.assign(f.environment, { waterTransitionSettings: { ...DEFAULT_WATER_TRANSITION_SETTINGS, seed: 999999 }, waterShapeRevision: 1 });
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.counts()).toEqual({ ...before, uploads: before.uploads + 1, draws: before.draws + 1 });
+    expect(f.canvas.dataset.waterBakes).toBe('1');
+    renderer.destroy();
+    expect(f.live.size).toBe(0);
+  });
+
+  it('retains the CPU texture fallback when the bounded gradient atlas cannot fit', () => {
+    const f = fixture();
+    Object.assign(f.island.world, { width: 512 });
+    Object.assign(f.environment, { waterTransitionSettings: DEFAULT_WATER_TRANSITION_SETTINGS, waterShapeRevision: 0 });
+    const renderer = createIslandOrbitRenderer(f.canvas, f.island, f.environment)!;
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.canvas.dataset.shelfRenderer).toBe('cpu');
+    const before = f.counts();
+    Object.assign(f.environment, { waterShapeRevision: 1 });
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.counts().uploads).toBe(before.uploads + 4);
+    expect(f.canvas.dataset.waterBakes).toBe('2');
+    expect(f.canvas.dataset.shelfMaskPasses).toBeUndefined();
+    renderer.destroy();
+    expect(f.live.size).toBe(0);
+  });
+
+  it('rebakes water textures after shelf edits without rebaking land or shore geometry', () => {
+    const f = fixture();
+    Object.assign(f.environment, { waterShapeRevision: 0 });
+    const renderer = createIslandOrbitRenderer(f.canvas, f.island, f.environment)!;
+    renderer.prepare('oblique', viewport, {}, 0);
+    const before = f.counts(), meshes = f.meshes.length;
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.counts()).toEqual(before);
+    Object.assign(f.environment, { waterShapeRevision: 1 });
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.counts().uploads).toBeGreaterThan(before.uploads);
+    expect(f.meshes.length).toBe(meshes);
+    const after = f.counts();
+    renderer.prepare('oblique', viewport, {}, 0);
+    expect(f.counts()).toEqual(after);
+    renderer.destroy();
+    expect(f.live.size).toBe(0);
+  });
   it('animates clouds using uniforms without CPU surface samples, uploads or new draws', () => {
     const f = fixture();
     Object.assign(f.environment, { cloudsEnabled: true, cloudSeconds: 0, cloudReflectionsEnabled: true });

@@ -35,7 +35,7 @@ async function route(): Promise<void> {
     const shell = createShell('unknown', lifetime.signal);
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -58,7 +58,7 @@ async function route(): Promise<void> {
     observer.observe(document.body, { childList: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
+  document.title = routeTitle(id);
   const loading = document.createElement('p');
   loading.className = 'p-loading';
   loading.setAttribute('role', 'status');
@@ -74,6 +74,14 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'textures') {
+      const { mountTextureStudy } = await import('./texture-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountTextureStudy(shell, parameters);
+    } else if (id === 'water') {
+      const { mountWaterStudy } = await import('./water-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountWaterStudy(shell, parameters);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;

@@ -1,0 +1,8 @@
+.p-map-navigation {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  overscroll-behavior: contain;
+}
+.p-map-navigation[data-dragging="true"] { cursor: grabbing; }
+.p-map-navigation:focus-visible { outline: 2px solid var(--game-active); outline-offset: -3px; }

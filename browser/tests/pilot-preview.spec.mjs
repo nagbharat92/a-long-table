@@ -12,11 +12,12 @@ test.beforeEach(async () => {
   fixture = fileURLToPath(new URL(`../.cache/preview-fixture-${randomUUID()}/`, import.meta.url));
   await mkdir(`${fixture}/src/pilot`, { recursive: true });
   await mkdir(`${fixture}/src/bush-patch`, { recursive: true });
+  await mkdir(`${fixture}/src/texture-study`, { recursive: true });
   await mkdir(`${fixture}/public`);
   await writeFile(`${fixture}/index.html`, '<html><body><h1></h1><input aria-label="Note"><script type="module" src="/main.js"></script></body></html>');
   await writeFile(`${fixture}/main.js`, `import './shared.css';
 const route = location.hash.slice(2).split('?')[0];
-const routes = { character: () => import('./src/pilot/character.ts'), foliage: () => import('./src/pilot/trees.ts'), 'bush-patch': () => import('./src/bush-patch/explorer.ts') };
+const routes = { textures: () => import('./src/texture-study/explorer.ts'), character: () => import('./src/pilot/character.ts'), foliage: () => import('./src/pilot/trees.ts'), 'bush-patch': () => import('./src/bush-patch/explorer.ts') };
 const feature = await routes[route]();
 document.querySelector('h1').textContent = feature.label;
 window.token = crypto.randomUUID();`);
@@ -24,6 +25,7 @@ window.token = crypto.randomUUID();`);
   await writeFile(`${fixture}/src/pilot/character.ts`, "export const label = 'Character one';");
   await writeFile(`${fixture}/src/pilot/trees.ts`, "export const label = 'Trees one';");
   await writeFile(`${fixture}/src/bush-patch/explorer.ts`, "export const label = 'Patch one';");
+  await writeFile(`${fixture}/src/texture-study/explorer.ts`, "export const label = 'Textures one';");
   preview = await startParallelPreview({ root: fixture, port: 0, scopes, configFile: false });
 });
 test.afterEach(async () => {
@@ -40,11 +42,43 @@ test('pilot scopes classify private and shared source correctly', () => {
   expect(affectedRoutes(['src/tree-source/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
   expect(affectedRoutes(['src/character-family/core/character-species.ts'], scopes)).toEqual(['/character']);
   expect(affectedRoutes(['src/foliage-family/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
-  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation']);
+  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation', '/water', '/textures']);
+  expect(affectedRoutes(['src/texture-study/settings.ts'], scopes)).toEqual(['/textures']);
+  expect(affectedRoutes(['src/pilot/retained-study.ts', 'src/pilot/viewport-camera.css'], scopes)).toEqual(['/textures', '/water', '/island', '/navigation']);
   expect(affectedRoutes(['src/pilot/home.ts'], scopes)).toEqual(['/', '/ui']);
   expect(affectedRoutes(['src/pilot/play.ts'], scopes)).toEqual(['/play']);
   expect(affectedRoutes(['src/pilot/pilot.css'], scopes)).toBeNull();
   expect(affectedRoutes(['src/pilot/ui.ts'], scopes)).toBeNull();
+});
+
+test('texture-private updates and another feature stay independently held in both directions', async ({ page, context }) => {
+  const other = await context.newPage();
+  await page.goto(`${preview.url}/#/textures`);
+  await other.goto(`${preview.url}/#/foliage`);
+  await expect(page.getByRole('heading')).toHaveText('Textures one');
+  await expect(other.getByRole('heading')).toHaveText('Trees one');
+  await other.getByLabel('Note').fill('Protected other study');
+  const otherToken = await other.evaluate(() => window.token);
+  await writeFile(`${fixture}/src/texture-study/explorer.ts`, "export const label = 'Textures two';");
+  await expect(updates(page).locator('summary')).toHaveText('Update available');
+  await expect(updates(other).locator('summary')).toHaveText('Updates held');
+  await expect(page.getByRole('heading')).toHaveText('Textures one');
+  await updates(page).getByRole('button', { name: 'Apply update' }).click();
+  await expect(page.getByRole('heading')).toHaveText('Textures two');
+  expect(await other.evaluate(() => window.token)).toBe(otherToken);
+  await expect(other.getByLabel('Note')).toHaveValue('Protected other study');
+  const textureToken = await page.evaluate(() => window.token);
+  await page.getByLabel('Note').fill('Protected recipe');
+  await writeFile(`${fixture}/src/pilot/trees.ts`, "export const label = 'Trees two';");
+  await expect(updates(other).locator('summary')).toHaveText('Update available');
+  await expect(updates(page).locator('summary')).toHaveText('Updates held');
+  await updates(other).getByRole('button', { name: 'Apply update' }).click();
+  await expect(other.getByRole('heading')).toHaveText('Trees two');
+  expect(await page.evaluate(() => window.token)).toBe(textureToken);
+  await expect(page.getByLabel('Note')).toHaveValue('Protected recipe');
+  await writeFile(`${fixture}/shared.css`, 'body { color: navy; }');
+  await expect(updates(page).locator('summary')).toHaveText('Update available');
+  await expect(updates(other).locator('summary')).toHaveText('Update available');
 });
 
 test('bush-patch private updates leave held foliage sessions untouched', async ({ page, context }) => {

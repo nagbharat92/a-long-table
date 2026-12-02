@@ -5,7 +5,7 @@ import { FoliageWindRenderer, FOLIAGE_WIND_PRESETS, type FoliageWind } from './r
 import { exportPng, presentExplorer, registerSnapshot, reportError } from './pilot-host';
 
 export function mountForagingExplorer(root: HTMLElement, parameters: URLSearchParams, signal: AbortSignal): void {
-  document.title = 'Foraging Explorer · a long table';
+  document.title = 'Foraging Explorer';
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] => {
     const result = document.createElement(tag);
     result.textContent = text;

@@ -1,0 +1,26 @@
+.study-layout-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.study-layout-choice .p-button { width: 100%; }
+.study-seed-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.study-seed-form label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--game-muted); }
+.study-seed-form input { width: 100%; font-variant-numeric: tabular-nums; }
+.pilot:has(.study-seed-form) .study-cell:first-child .view-hud-seed { display: none; }
+.p-world-family .study-cell { position: relative; display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
+.p-world-family .study-cell[hidden], .study-loading[hidden] { display: none; }
+.p-world-family .study-loading { position: absolute; z-index: 5; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--game-deep); color: var(--game-paper); font-size: 13px; }
+.study-spinner { flex: 0 0 18px; height: 18px; border: 2px solid var(--game-edge); border-top-color: var(--game-active); border-radius: 50%; animation: study-spin 1s linear infinite; }
+.study-loading[data-state="error"] .study-spinner { display: none; }
+@keyframes study-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .study-spinner { animation: none; } }
+.p-world-family .study-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--game-edge); }
+@media (max-width: 700px) {
+  .p-world-family .study-grid { grid-template-columns: 1fr; grid-template-rows: repeat(4, minmax(300px, 42dvh)); height: 100%; overflow-y: auto; }
+}
+.p-world-family .study-viewport-strip { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 12px; background: var(--game-ink); border-top: 1px solid var(--game-edge); }
+.p-world-family .study-viewport-strip figcaption { padding: 0; white-space: nowrap; }
+.p-world-family .study-viewport-strip > :last-child { position: static; width: auto; padding: 0; gap: 4px; pointer-events: auto; }
+.p-world-family .study-viewport-strip > :last-child .toolbar { padding-left: 4px; margin: 0; }
+.p-world-family .study-viewport-strip > :last-child .p-button { min-width: 32px; min-height: 36px; padding: 4px 8px; font-size: 13px; }
+@container (max-width: 340px) {
+  .p-world-family .study-viewport-strip { justify-content: center; padding: 4px; gap: 2px 8px; }
+  .p-world-family .study-viewport-strip > :last-child .toolbar { flex-basis: auto; padding-left: 4px; border-left: 1px solid var(--game-edge); }
+}

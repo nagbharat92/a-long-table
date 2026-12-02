@@ -17,6 +17,7 @@ import { projectedWaterColor } from './island-water-projection';
 import { waterBedOpticalDepth } from './island-water-optics';
 import { createIslandWaterDepth, type IslandWaterDepth } from './island-water-depth';
 import { createIslandCoastalSlope } from './island-coastal-slope';
+import { DEFAULT_WATER_TRANSITION_SETTINGS, validateWaterTransitionSettings, type WaterTransitionSettings } from './island-water-transition-settings';
 import { coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterCausticLight, waterRefractionNormal, waterViewDirection } from './island-water-surface';
 import { createWaterRefraction } from './island-water-refraction';
 import { compositeWaterFoam, WATER_FOAM_COLOR } from './island-water-foam';
@@ -85,7 +86,7 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
-  options: { mainRoad?: boolean; clouds?: boolean } = {},
+  options: { mainRoad?: boolean; clouds?: boolean; coastalBreakup?: boolean; transitionSettings?: Readonly<WaterTransitionSettings> } = {},
 ) {
   const mainRoadEnabled = options.mainRoad === true;
   let cloudsEnabled = options.clouds === true, cloudSeconds = 0, cloudReflectionsEnabled = false;
@@ -94,7 +95,16 @@ export function createIslandEnvironment(
   const { world } = island;
   const profile = island.coast ?? island.cove;
   const shore = createIslandShoreField(world);
-  const coastalSlope = createIslandCoastalSlope(world, shore, profile);
+  const foundation = createIslandCoastalSlope(world, shore, profile);
+  let transitionSettings = options.coastalBreakup
+    ? Object.freeze(validateWaterTransitionSettings(options.transitionSettings ?? DEFAULT_WATER_TRANSITION_SETTINGS))
+    : DEFAULT_WATER_TRANSITION_SETTINGS;
+  let coastalSlope = options.coastalBreakup ? undefined : foundation;
+  let waterShapeRevision = 0;
+  const bodySlope = { sample: (x: number, y: number) => {
+    coastalSlope ??= createIslandCoastalSlope(world, shore, profile, { breakup: true, transitionSettings });
+    return coastalSlope.sample(x, y);
+  } };
   let triangles = [...island.triangles, ...island.beach.underwaterTriangles];
   let shadowVisibility = '1111';
   let shadowLand = island.triangles, shadowSeabed = island.beach.underwaterTriangles;
@@ -121,7 +131,7 @@ export function createIslandEnvironment(
   function bathymetry(): IslandWaterDepth {
     if (!waterDepth || depthLand !== island.triangles || depthBed !== island.beach.underwaterTriangles) {
       waterDepth = createIslandWaterDepth([...island.triangles, ...island.beach.underwaterTriangles],
-        island.triangles.length ? coastalSlope : undefined);
+        island.triangles.length ? bodySlope : undefined);
       depthLand = island.triangles;
       depthBed = island.beach.underwaterTriangles;
     }
@@ -157,6 +167,15 @@ export function createIslandEnvironment(
     get oceanBake() { return unlitOcean.bake; },
     get waterDepth() { return bathymetry(); },
     get waterSettings() { return waterSettings; },
+    get waterShapeRevision() { return waterShapeRevision; },
+    get waterTransitionSettings() { return options.coastalBreakup ? transitionSettings : undefined; },
+    get waterSlopeParameters() { return foundation.parameters!; },
+    setWaterTransitionSettings(settings: Readonly<WaterTransitionSettings>): void {
+      if (!options.coastalBreakup) throw new Error('Shelf shape editing requires the water study.');
+      transitionSettings = Object.freeze(validateWaterTransitionSettings(settings));
+      coastalSlope = undefined;
+      waterShapeRevision++;
+    },
     setWaterSettings(settings: Readonly<WaterSettings>): void {
       waterSettings = freezeWaterSettings(settings);
     },

@@ -1,5 +1,22 @@
 # a long table: browser edition
 
+Browser tabs use short demo-only names through `pilot/title.ts` and the route
+directory: **Textures** for this study, with readable defaults for future demos.
+This title-only integration does not change rendering or held-preview updates.
+
+Textures uses checkout-local `pilot/study`, `retained-study` and `study-navigation`
+adapters for cached One/Four views. The missing three islands generate only once;
+Generate random replaces visible subjects with distinct seeds without changing
+the texture recipe or cameras. Hidden views pause and defer redraw until shown.
+The plain seed/camera strip supports drag/WASD pan, pointer-anchored wheel zoom,
+two-finger scroll pan, ctrl-wheel/pinch zoom and Fit/0. Fit includes padding;
+zoom is bounded to 1–6 times Fit and pan keeps the subject recoverable.
+Each view/layout has its own camera. Recipe edits apply to all retained views.
+`studyView=grid` and `studySeeds` coexist with existing texture URLs.
+Held updates still require explicit Apply; applying/reloading loses in-memory
+cameras and clocks but retains URL settings/seeds. Native Mac trackpad behavior
+requires manual validation beyond synthetic gesture coverage.
+
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
 ## Integrated island review
@@ -71,6 +88,250 @@ The reduced reflection-normal slope is an artistic filter, not a claim of
 physically exact rough-surface transport.
 
 ## Run
+
+### Isolated island texture study
+
+The `prototype/texture-study` worktree at
+`a-long-table-texture-study/browser` owns `#/textures`. It was created from
+`4634835`, independently of the main and active water worktrees. Current water
+source changes, including untracked source, were snapshotted without generated
+outputs. `../water-source-snapshot.json` records SHA-256 hashes checked before
+and after copying. This is a fixed snapshot, not a live link to water source.
+Only `node_modules` is symlinked to the compatible existing water dependencies.
+
+Run `npm run dev -- --port 5197` and open
+<http://127.0.0.1:5197/#/textures>. Port 5196 was already occupied by the
+style-study preview when this study was created; that server was left untouched.
+If 5196 becomes free, the same command accepts `--port 5196`. Do not stop or
+replace another study's server to take its port.
+
+Textures uses a fixed snapshot of the standalone **Lowlands v2** base island
+at seed `902479`: its default coastline, winding channel where supported, relief
+mesh, cliff profile and seabed. The snapshot lives under `src/texture-study/lowlands`
+so edits to Paths, Benches or the Lowlands study do not change this preview.
+**Ground color** defaults to `#88975C` from Green ground. **Dither** toggles the
+original world-aligned Lowlands pattern across the upper land, cliff faces,
+beaches and seabed. It starts off. **Cliff material** defaults to the earlier
+**World-space volume** texture with seed 52788, block size 8.75, vertical stretch
+1.5, no fractures or erosion, and a 1-unit rim with no rim noise.
+**Soil cap depth** starts at 3.6 units, **Soil cap opacity (%)** at 40%,
+and **Runoff staining** at 0.27. Depth and opacity adjust independently.
+Under **Waterline**, **Darkening height** moves the brown Multiply tint from the
+foot to the rim without moving the actual water. In **World-space volume** and
+**Repeating square tile**, it starts 0.4 units above beach level. **Waterline distortion**
+adds short upward bends without breaking the wet band away from the water.
+It starts at 99%; 0% makes the edge straight. **Darkening opacity** starts at
+14%; 0% disables the tint. Under **Surface**, Fine grain and World pixel size
+start at 0, Stone variation at 0.57, and Stone warmth at 0.38.
+The cap opacity and waterline controls persist as `rockCapOpacity`,
+`rockWaterlineHeight`, `rockWaterlineDistortion`, and `rockWaterlineOpacity`.
+
+**Horizontal layers** remains available. Under **Rock bands**,
+set the base rock color, band count (0 for plain rock), seed, contrast and noise.
+The seed varies widths, gaps and the broad height variation, not colors.
+Contrast controls how far the band colors depart from the base. **Band noise**
+adds bends and gaps to the bands; at 0% it leaves the broad seeded variation alone.
+The default is `#C8C2BC`, 2 bands, seed 74, 39% contrast and 0% band noise.
+The Textures water plane sits at beach level (`z = 0`), 2.5 units above the
+original plane. The sand slope and seabed geometry are unchanged.
+In **Horizontal layers**, **Darkening height** follows the bands' height
+variation but sits flat at the sea plane at **Beach level**. It defaults to
+1.1 units above it.
+**Darkening opacity** controls a dark brown Multiply overlay below that edge
+(16% by default, 0% off). The same bands continue below the edge.
+Settings update live and persist in the URL as `rockBaseColor`, `rockBandCount`,
+`rockBandSeed`, `rockBandContrast`, `rockBandNoise`, `rockDarkeningHeight` and
+`rockDarkeningOpacity`. Older links keep their base color and opacity, and
+old height offsets are limited to the new range. Individual band overrides,
+manual Band bend, and Waterline breakup are no longer used.
+**Rim reach** defaults to `1` unit.
+**Rim noise** cuts into the inner edge
+without removing the band at the lip. Noise defaults to zero; set reach to zero
+to keep the rock on the walls only. Rim settings use
+`rockRimReach` and `rockRimNoise` in the URL and leave beaches and geometry
+unchanged. Disabling the material restores the single ground color on the walls.
+**Repeating square tile** (`rockMode=tile`) retains the earlier wrapping controls.
+**Reset material** restores the control values without switching the technique.
+**Lit ledge accents** (`rockEdgeAccents=1`) remains off by default and is only
+available in the earlier techniques.
+The **Palettes** section shows the active Sea bed and Beach ramps alongside
+the original Cliff faces ramp and other dark-to-light reference swatches.
+The seabed uses a flat color for each of its three existing shelf treads,
+plus a separate reef tone and a deep slate floor that matches the stage.
+New visual features in A Long Table studies expose their colors and meaningful
+appearance parameters as live controls. In Textures, **Seabed material** edits
+all five colors, step shading, and local dither strength. The island-wide
+**Dither** checkbox still controls whether dithering is active. Settings are
+shareable in the URL, and **Reset seabed** restores just the seabed defaults.
+**Beach material** starts with one pale sand color (`#E5C99D`). **Sand style**
+can restore the original five bands for comparison. The single-color sand has
+no internal banding or dither; the island-wide **Dither** checkbox still affects
+the sand edge. The single
+**Reach** slider runs from 0% to 100% of each beach's own depth. Sand grows from the shoreline and follows the
+original footprint as it narrows toward either end. At 0% there is no sand;
+100% fills the original shore-connected footprint without spreading onto grass.
+The shoreline and terrain heights stay fixed.
+Sand colors, `beachStyle`, and `beachReach` persist in the URL. **Reset beach**
+resets colors and reach without changing styles. Older swatch overrides
+(including `beachColor` for Dry sand) still open in **Original bands** unless
+an explicit `beachStyle` selects otherwise. One-color sand uses `beachSand`.
+The separate Min and Max controls and their added edge noise
+are retired. Old links use the saved Max reach (or Min if that's all they have).
+Seed, terrain shape settings, roads, benches and paths are not part of
+this fixture. The camera can rotate, pan, zoom and fit.
+**Lighting** compares the current render, **Unlit materials**, and the
+**Daylight test** (`textureLighting=unlit` or `daylight`). Unlit takes sun and
+sky lighting off grass, sand and rock while retaining their material patterns.
+Daylight lifts and cools the fill on shaded surfaces and uses warmer, higher sun.
+These modes do not change the water plane, seabed shading, or geometry. For a
+controlled side-by-side, use the same camera and turn off cloud shadows and
+reflections in every frame.
+**Water and clouds** starts with a single flat, translucent surface at the
+existing waterline. The shoreward edge of the sand slopes to that surface;
+the dry beach farther inland and the separate Water study are unchanged.
+Surface color and opacity are editable; turn off **Show water
+plane** to see the untinted seabed. The plane itself does not move, refract,
+or add foam. It uses the existing cloud field for drifting shadows and flat-surface
+reflections, with independent toggles and **Animate clouds** to freeze the current
+position. Cloud motion honors reduced motion and pauses while the tab is hidden.
+The controls persist in `waterPlane`, `waterPlaneColor`, `waterPlaneOpacity`,
+`clouds`, `cloudReflections`, and `cloudMotion`; a reload restarts the cloud clock.
+
+**Baseline decision:** the ground still uses one base color before lighting;
+exposed cliff faces, beaches, and the seabed use their own palettes. Ground
+patches, color grain, and changes to shoreline geometry remain off. Dither
+only changes the presentation of tones, not the geometry.
+
+The renderer caches its shape fields; material changes update uniforms and
+redraw at most once per animation frame. `textureColor` accepts a six-digit hex
+color, `textureDither=1` turns on dither everywhere, `textureCliffs=0` restores
+the single-color cliffs, and `view` stores the camera quarter-turn. The
+cliff controls reuse the Uplands `rock*` URL settings. Only tile field changes
+rebake the GPU tile; neither technique rebuilds terrain. Old ground recipe
+parameters and shape overrides are ignored. Reload and preview updates retain
+the material settings, dither and rotation but reset
+zoom and pan. The preview requires WebGL 2; if unavailable or lost, it shows an
+explicit message and disables the material controls.
+The watched-build preview holds updates per tab by default; automatic updates
+remain a per-tab opt-in and defer while hidden.
+Texture-private source affects only `/textures`; shared rendering changes notify
+Island, Navigation, Water and Textures. Unlisted files conservatively notify all
+screens. Preview reconnect/restart has the generic toolkit's existing limits.
+There is no backend/service worker dependency. Production output has no preview
+controls. The lazy Textures route bundle, including the Lowlands snapshot, has
+its own 86.6 KB raw / 29.75 KB gzip ceiling. Home and the remaining bundles retain
+their existing ceilings.
+
+Validation commands (the preview must already be running):
+
+```sh
+npm test -- tests/texture-study.test.ts tests/water-study.test.ts tests/pilot-directory.test.ts
+npm run test:world-family -- island-orbit-renderer.test.ts island-water-settings.test.ts island-water-color.test.ts island-water-transition-settings.test.ts island-water-transition.test.ts
+npm run build
+npx playwright test --config playwright.texture.config.ts
+npx playwright test --config playwright.texture-preview.config.ts
+```
+
+The texture browser configurations use an isolated headless Edge Canary
+process, not ordinary browser profiles or other tasks' tabs. Override the
+review URL with `TEXTURE_PREVIEW_URL` if the port changes. Browser artifacts in
+`test-results/texture/` include desktop and narrow screenshots. Render tests
+check land recoloring, unchanged seabed pixels, no new terrain bakes or source
+uploads, ignored legacy overrides, and camera and color persistence.
+The preview suite mutates disposable `.cache/preview-fixture-*` sources only,
+checking independent two-tab holds in both directions, shared notifications,
+explicit apply, lazy assets and build-failure recovery.
+
+### Isolated water study
+
+The `prototype/water-study` checkout at `a-long-table-water-study/browser` has a
+dedicated `#/water` page. Run `npm run dev -- --port 5192` and open
+<http://127.0.0.1:5192/#/water>. This does not change the path preview on port 5185.
+The fixture uses V2 seed 902486 with uplands disabled at generation, small coastal pockets, larger beaches,
+submerged shelves, the existing sunlight, drifting cloud shadows and cloud
+reflections. The land has only the zero-height lowland tier, with no uplands or
+gullies; beach grading and submerged shelves remain. Roads are off. Terrain, sun and cloud settings are not exposed.
+The shallow-to-deep colour boundary comes from one continuous, domain-warped
+shelf field. Broad seeded variation changes shelf width, while smaller flowing
+contours form connected deep-water incursions, narrow openings and detached
+pieces from the same level set. A separate low-frequency activity field varies
+the local detail strength, leaving quieter stretches. There are no circle
+clusters, fragment placement rules or enforced gaps. Piece sizes and counts
+follow the field rather than a repeated cluster recipe.
+Colour-only coast filtering softens grid creases; a small binomial coverage
+filter rounds pinches and softens fine tips without changing shore optics.
+The near-shore and open-ocean limits blend continuously, and all shapes stay
+fixed in world space. This supersedes the shore-offset collar decorated with
+circle-based branches and separated dots, as well as the earlier independent
+noise spots. The design takes its cue from the continuous intersection mask
+shaped by noise in
+[Nimue's foamline breakdown](https://80.lv/articles/how-to-build-stylized-water-shader-design-implementation-for-nimue),
+not from its foam colour or motion. This is a colour-depth treatment, not coral
+geometry; optical depth, transparency, refraction and the seabed remain unchanged.
+It is enabled only on `#/water`; the regular Island route retains its baseline.
+
+Only water shape, water art, water treatments and water motion are editable.
+The sidebar follows six numbered stages, separated by dividers: shelf shape,
+edge distortion, edge smoothing, water colors, color grain and surface treatments.
+Nested, always-visible groups keep each operation's controls together. This is
+a dependency-oriented editing guide, not a literal render-pass stack: coast
+smoothing filters the shoreline input, and surface effects combine in parallel.
+All existing controls, URL settings and reset scopes are unchanged. Playback
+lives under Surface treatments, and the three resets share a footer.
+**Shelf shape** exposes the boundary's
+noise seed, shelf width, width variation and variation size; contour size,
+strength, local strength variation and aspect ratio; distortion size and amount;
+fine-detail size, strength and local variation; edge blend softness, coast
+smoothing and contour rounding. Larger size values produce broader shapes.
+The noise seed changes only the water pattern, not the fixed island.
+Controls update the colour-depth field and GPU water textures without changing
+optical depths, the seabed, refraction or lighting. **Reset shelf shape** restores
+the current starting values independently of **Reset water** and
+**Reset water treatments**. Shelf shape settings use `shelf...` URL parameters
+(for example `shelfChannelScale=36&shelfWarpStrength=20`) and survive reloads.
+The 16-unit near-shore and 120-unit open-ocean limits remain fixed and blend
+continuously even at the control extremes. Shape noise is stationary; the
+separate Water art noise controls still adjust drifting colour grain.
+**Water colors > Color bands > Middle-blue band width** independently expands the middle-blue
+colour band. It reserves 0-95% of the adjacent shallow/middle and middle/deep
+depth ramps for middle blue, retaining the existing grain and dithering.
+Zero preserves the starting look; larger values hold middle blue over a wider
+depth range. This is a relative colour-depth width, not a constant screen-pixel
+or world-space thickness. **Shelf width** still positions the shelf boundary;
+**Edge blend softness** still spreads or sharpens that boundary's transition.
+The new control changes a GPU palette uniform only, without rebaking even the
+shelf mask. It persists as `waterMiddleBandWidth`, is restored by **Reset water**,
+and is unaffected by **Reset shelf shape**. URLs without it keep the original
+appearance. The CPU palette uses the same mapping; geometry, optical depths,
+refraction, lighting and the shallow/deep colour endpoints do not change.
+Shelf editing uses a cached **1024 × 1024 GPU coverage pass**, run only when the
+shape changes. The pass evaluates the existing OpenSimplex2S basis, flow warp,
+activity field and all 25 weighted coverage taps, rather than substituting generic
+shader noise. FastNoiseLite's integer hashes and gradient directions are cached
+in a bounded atlas; only committing a different noise seed rebuilds that lookup.
+The other 15 controls update uniforms without CPU shore/depth samples, texture
+uploads, terrain rebuilding, or shadow/lighting bakes. Static coast and foundation
+inputs are cached alongside the existing optical data, and the final water shader
+continues to use its original eight samplers. Initial scene preparation still does
+CPU work. Gradient directions are encoded at 16-bit precision; the final colour
+depth retains the existing 8-bit texture precision. Browser regressions compare
+the actual GPU noise and coverage against the CPU implementation, including all
+control extrema and straight/curved coasts, and time sustained edits with GPU
+completion, not just idle animation. CPU/software and plan rendering retain the
+original mathematical implementation; devices without the existing WebGL
+requirements or sufficient bounded atlas capacity retain the CPU fallback.
+The regular Island route does not allocate or execute this shelf pass.
+The lazy-loaded shelf controls and validation have a bounded 6 KB raw / 2 KB
+gzip JavaScript allowance, and the GPU implementation has a separate bounded
+8 KB raw / 3 KB gzip allowance; Home's initial-load limits are unchanged.
+Rotation and zoom remain available to inspect each shore. Water settings and the selected quarter
+turn persist in the URL; the seed and land appearance stay fixed. Cloud
+reflections can be compared on/off without changing cloud shadows.
+The isolated checkout owns future water changes; do not merge them into the path
+demo until approved. Its preview holds updates per tab by default. Applying an
+update or reloading resets animation clocks and zoom, retaining URL settings.
+Water-study-only files notify `/water`; shared world/rendering files also notify
+Island and Navigation within this checkout. Other checkout servers are isolated.
 
 Requires Node.js 22.12 or newer.
 
@@ -450,6 +711,8 @@ Generation is deterministic and capped at 256 scene attempts. Exhaustion reports
 Year-round accents add one small connected pocket of muted ochre/tawny foliage at a cluster edge. Green remains dominant. No more than eight construction sites, 10% of a scene or 25% of the selected group, locate that pocket. Both the warm pocket and the two or three green shade groups use actual merged crown silhouettes, composited back-to-front so foreground green foliage can overlap brown. The elliptical brown stencil and unrelated sinusoidal green colour masks were rejected. Each shade group contributes a small rise to the shared height field, giving it sun-facing volume and coherent shadows without adding separate render objects or tracing every dome. Other groups remain green, and some seeds have no warm pocket. Colour selection uses a separate seeded stream after layout. Warm shades do not depend on depth or calendar date. **Warm shrub pockets** defaults on; turning it off changes colour only, retaining the crown contours and raised volume without regenerating the scene. The URL preserves this comparison setting. Seasons, trees, berry bushes and island placement are unchanged.
 
 `src/core/contracts.ts` defines world, traversal and actor data. World generation and terrain classification live in `world.ts`, pathfinding in `navigation.ts`, and character/gathering state in `game.ts`. `src/render/` is the shared Phaser adapter. Destinations compose these modules instead of copying them.
+
+The world and character family paths for `sandy-steps`, `island-steps` and `island-contour-field` re-export the identical, stateless implementations in `src/render/`. This keeps one production copy while preserving family import paths, pixel recipes and generator isolation. Their shared source retains the default shared held-update scope; private family files retain their existing route scopes.
 
 `src/pilot/directory.ts` is the Home and route registry; `src/main.ts` mounts one explorer at a time and disposes its renderer and listeners on navigation. Home uses a live island. Hidden tabs pause simulation rather than replaying elapsed wall time.
 

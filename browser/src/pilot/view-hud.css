@@ -1,0 +1,138 @@
+@import "./pixel-frame.css";
+
+.view-hud-host, .study-view-dock {
+  --view-hud-inset: 12px;
+  --view-hud-face: color-mix(in srgb, var(--game-deep) 60%, black);
+}
+.view-hud-host { position: relative; isolation: isolate; }
+.study-view-dock {
+  grid-area: 1 / 1 / 2 / 2;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.p-world-family .study-grid.has-study-view-dock { padding-bottom: 68px; }
+.view-hud-row {
+  position: absolute;
+  z-index: 2;
+  inset-inline: var(--view-hud-inset);
+  inset-block-end: var(--view-hud-inset);
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.view-hud {
+  position: relative;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  padding: 4px;
+  background: var(--view-hud-face);
+  pointer-events: none;
+}
+.view-hud:empty { display: none; }
+.view-hud-local { flex: none; }
+@container (max-width: 220px) {
+  .view-hud-host .view-hud-row:has(.view-hud-local) { flex-wrap: wrap; }
+}
+.view-hud-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.view-hud-host .view-hud-seed,
+.p-world-family .view-hud-host .view-hud-seed {
+  position: absolute;
+  z-index: 2;
+  inset: var(--view-hud-inset) auto auto var(--view-hud-inset);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  color: var(--game-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px black;
+  pointer-events: none;
+}
+.view-hud-seed strong { color: var(--game-paper); }
+.view-hud .view-hud-button {
+  display: inline-grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  padding: 0;
+  border-radius: 2px;
+  background: var(--view-hud-face);
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--game-edge) 50%, transparent);
+  font-size: 21px;
+  line-height: 1;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.view-hud-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.view-hud .view-hud-button[aria-pressed="true"]::before { content: none; }
+.view-hud .view-hud-button:hover { background: var(--game-ink); }
+.view-hud .view-hud-button:active {
+  border-color: var(--game-active);
+  background: var(--game-deep);
+  box-shadow: inset 0 2px color-mix(in srgb, var(--game-edge) 50%, transparent);
+}
+.view-hud .view-hud-button:focus-visible { outline-offset: 0; }
+
+@media (forced-colors: none) {
+  .view-hud .p-button.view-hud-button {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .view-hud .p-button.view-hud-button::before,
+  .view-hud .p-button.view-hud-button::after {
+    --pixel-step: 2px;
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    width: auto;
+    height: auto;
+    transition: background-color 100ms;
+  }
+  .view-hud .p-button.view-hud-button::before {
+    inset: 0;
+    z-index: -2;
+    background: var(--key-edge, var(--game-edge));
+  }
+  .view-hud .p-button.view-hud-button::after {
+    inset: var(--key-stroke, 1px);
+    z-index: -1;
+    background: var(--key-face, var(--view-hud-face));
+  }
+  .view-hud .view-hud-button:hover { --key-edge: var(--game-paper); --key-face: var(--game-ink); }
+  .view-hud .view-hud-button:is(:active, [aria-pressed="true"]) {
+    --key-edge: var(--game-active);
+    --key-face: var(--game-deep);
+  }
+  .view-hud .view-hud-button:focus-visible {
+    --key-edge: var(--game-active);
+    --key-stroke: 3px;
+    outline: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .view-hud .p-button.view-hud-button::before,
+    .view-hud .p-button.view-hud-button::after { transition: none; }
+  }
+}

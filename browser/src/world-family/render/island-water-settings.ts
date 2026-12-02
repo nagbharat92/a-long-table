@@ -8,6 +8,8 @@ export interface WaterSettings {
   /** Submerged foundation depth of the middle and deep palette anchors. */
   transitionDepth: number;
   deepDepth: number;
+  /** Fraction of each adjacent depth ramp reserved for the middle-color band. */
+  middleBandWidth: number;
   /** 0: quintic palette coverage; 1: broader cubic coverage, resolved with spatial dithering. */
   blendSoftness: number;
   /** Maximum signed color variation in encoded byte levels, not depth displacement. */
@@ -25,7 +27,7 @@ export const DEFAULT_WATER_SETTINGS: Readonly<WaterSettings> = Object.freeze({
   shallow: Object.freeze([54, 191, 193] as const),
   middle: Object.freeze([31, 153, 176] as const),
   deep: Object.freeze([27, 113, 146] as const),
-  transitionDepth: 3.5, deepDepth: 12, blendSoftness: 0.65,
+  transitionDepth: 3.5, deepDepth: 12, middleBandWidth: 0, blendSoftness: 0.65,
   noiseShallow: 2, noiseDeep: 0.5, noiseScale: 4, noiseSpeed: 0.2,
   waveEndSoftness: 0.3,
 });
@@ -37,6 +39,7 @@ export const WATER_COLOR_FIELDS = [
 export const WATER_NUMERIC_FIELDS = [
   ['transitionDepth', 'waterTransitionDepth', 0.1, WATER_MAX_DEPTH],
   ['deepDepth', 'waterDeepDepth', 0.2, WATER_MAX_DEPTH],
+  ['middleBandWidth', 'waterMiddleBandWidth', 0, 0.95],
   ['blendSoftness', 'waterBlendSoftness', 0, 1],
   ['noiseShallow', 'waterNoiseShallow', 0, 24],
   ['noiseDeep', 'waterNoiseDeep', 0, 6],
@@ -75,7 +78,8 @@ export function validateWaterSettings(input: Readonly<WaterSettings>): WaterSett
   assertWaterSettings(input);
   return {
     shallow: [...input.shallow], middle: [...input.middle], deep: [...input.deep],
-    transitionDepth: input.transitionDepth, deepDepth: input.deepDepth, blendSoftness: input.blendSoftness,
+    transitionDepth: input.transitionDepth, deepDepth: input.deepDepth,
+    middleBandWidth: input.middleBandWidth, blendSoftness: input.blendSoftness,
     noiseShallow: input.noiseShallow, noiseDeep: input.noiseDeep, noiseScale: input.noiseScale,
     noiseSpeed: input.noiseSpeed, waveEndSoftness: input.waveEndSoftness,
   };

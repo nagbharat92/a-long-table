@@ -136,13 +136,16 @@ export function createShell(route: string, signal: AbortSignal): PilotShell {
   };
   const settings = el('details', 'p-settings');
   settings.append(el('summary', '', 'Preview settings'));
-  const notes = el('p', 'p-muted', 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');
+  const notes = el('p', 'p-muted', route === 'water' || route === 'textures'
+    ? 'Study settings and rotation stay in the URL. Reloading or applying an update resets zoom and animation clocks.'
+    : 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');
   const look = section('Frame study');
   const skin = choices('Frame study', [{ value: 'ink', label: 'Ink / solid' }, { value: 'line', label: 'Line / outlined' }], 'ink', value => {
     root.dataset.skin = value;
   }, signal);
   look.append(skin.element);
-  settings.append(look, notes, previewControls);
+  if (route !== 'water' && route !== 'textures') settings.append(look);
+  settings.append(notes, previewControls);
   header.append(navigation, subject, primary);
   scroll.append(error, sessionControls, tray, toolsContent, settings);
   panel.append(header, scroll);

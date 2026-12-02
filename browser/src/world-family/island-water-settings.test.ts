@@ -9,7 +9,7 @@ describe('editable water settings', () => {
   it('provides frozen turquoise anchors, ordered foundation depths and the coordinated wave default', () => {
     expect(DEFAULT_WATER_SETTINGS).toEqual({
       shallow: [54, 191, 193], middle: [31, 153, 176], deep: [27, 113, 146],
-      transitionDepth: 3.5, deepDepth: 12, blendSoftness: 0.65,
+      transitionDepth: 3.5, deepDepth: 12, middleBandWidth: 0, blendSoftness: 0.65,
       noiseShallow: 2, noiseDeep: 0.5, noiseScale: 4, noiseSpeed: 0.2, waveEndSoftness: 0.3,
     });
     expect(Object.isFrozen(DEFAULT_WATER_SETTINGS)).toBe(true);
@@ -22,7 +22,7 @@ describe('editable water settings', () => {
     const input: WaterSettings = {
       ...resetWaterSettings(), shallow: [0, 255, 185], middle: [54, 128, 150], deep: [20, 75, 98],
       transitionDepth: 2.1, deepDepth: 16, blendSoftness: 1, noiseShallow: 24, noiseDeep: 0,
-      noiseScale: 7.125, noiseSpeed: 0.137, waveEndSoftness: 0.4,
+      noiseScale: 7.125, noiseSpeed: 0.137, waveEndSoftness: 0.4, middleBandWidth: 0.65,
     };
     const before = structuredClone(input), serialized = waterParameters(input);
     expect([...serialized.keys()]).toHaveLength(WATER_COLOR_FIELDS.length + WATER_NUMERIC_FIELDS.length);

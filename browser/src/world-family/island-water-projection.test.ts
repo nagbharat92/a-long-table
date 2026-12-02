@@ -55,8 +55,13 @@ function shaderReference(depth: number, source: Uint8Array, x: number, y: number
     const quintic = mul(mul(mul(t, t), t), add(mul(t, sub(mul(t, 6), 15)), 10));
     return mix(quintic, cubic, f(input.blendSoftness));
   };
-  const shallowBlend = blend(div(depth, input.transitionDepth));
-  const deepBlend = blend(div(sub(depth, input.transitionDepth), sub(input.deepDepth, input.transitionDepth)));
+  const width = f(input.middleBandWidth), remaining = sub(1, width);
+  const start = mul(input.transitionDepth, remaining);
+  const end = add(input.transitionDepth, mul(sub(input.deepDepth, input.transitionDepth), width));
+  const paletteDepth = width === 0 ? depth : depth < start ? div(depth, remaining)
+    : depth <= end ? f(input.transitionDepth) : add(input.transitionDepth, div(sub(depth, end), remaining));
+  const shallowBlend = blend(div(paletteDepth, input.transitionDepth));
+  const deepBlend = blend(div(sub(paletteDepth, input.transitionDepth), sub(input.deepDepth, input.transitionDepth)));
   const amplitude = mix(input.noiseShallow, input.noiseDeep, clamp(div(depth, input.deepDepth)));
   const contrast = (a: SurfaceColor, b: SurfaceColor) => Math.max(1, ...a.map((c, i) => Math.abs(c - b[i])));
   const span = depth < input.transitionDepth ? contrast(input.shallow, input.middle) : contrast(input.middle, input.deep);
@@ -91,6 +96,22 @@ describe('world-projected pixel water palette', () => {
     for (const depth of [0, calm.transitionDepth, calm.deepDepth, 1000]) {
       expect(sample(depth, 19, -47, calm)).toEqual(waterPaletteColor(depth, 0, calm));
     }
+  });
+
+  it('expands the visible middle-blue band independently of shape, drift and endpoints', () => {
+    const coverage: number[] = [];
+    for (const middleBandWidth of [0, 0.25, 0.5, 0.95]) {
+      const input = settings({ middleBandWidth, noiseShallow: 0, noiseDeep: 0 });
+      let middle = 0;
+      for (let step = 0; step <= 1200; step++) {
+        const color = sample(step / 100, 19, -47, input, false);
+        if (color.every((value, channel) => value === input.middle[channel])) middle++;
+      }
+      coverage.push(middle);
+      expect(sample(0, 19, -47, input, false)).toEqual(input.shallow);
+      expect(sample(input.deepDepth, 19, -47, input, false)).toEqual(input.deep);
+    }
+    for (let i = 1; i < coverage.length; i++) expect(coverage[i] - coverage[i - 1]).toBeGreaterThan(200);
   });
 
   it.each([0.55, 1.35, 2.75, 4.25, 6.125, 8.75, 10.7])('dithers only the two neighbouring shades and averages the approved broad slope at depth %s', depth => {
@@ -346,6 +367,7 @@ describe('world-projected pixel water palette', () => {
   it('matches float32 shader decisions at irregular and negative world coordinates with custom controls', () => {
     for (const input of [
       DEFAULT_WATER_SETTINGS, calm,
+      settings({ middleBandWidth: 0.5 }),
       settings({ transitionDepth: 2.125, deepDepth: 14.375, blendSoftness: 0.137, noiseShallow: 17.5, noiseDeep: 4.25, noiseScale: 7.125 }),
     ]) for (let i = 0; i < 512; i++) for (const time of [-0.125, 0, 8, 637.375, 2559.875, 2560]) {
       const depth = i * 0.03125, x = i * -13.125 + 133.25, y = i * 7.375 - 871.5;

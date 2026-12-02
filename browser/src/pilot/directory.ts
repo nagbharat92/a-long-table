@@ -1,3 +1,5 @@
+import { studyTitle } from './title';
+
 export const explorers = [
   { id: 'character', title: 'Character Explorer', description: 'Bunny, Bear and Cat', detail: 'Creation, motion and customization' },
   { id: 'foliage', title: 'Foliage Explorer', description: 'Plants, trees and ground assets', detail: 'Forest floor, stone, wood, fungi, harvest and shoreline' },
@@ -5,10 +7,12 @@ export const explorers = [
   { id: 'navigation', title: 'Navigation Explorer', description: 'Movement and paths', detail: 'Fixtures, terrain editing and route inspection' },
 ] as const;
 
-export type PilotRoute = 'home' | 'play' | 'ui' | 'bush-patch' | typeof explorers[number]['id'];
+export type PilotRoute = 'home' | 'play' | 'ui' | 'bush-patch' | 'water' | 'textures' | typeof explorers[number]['id'];
 
 export function resolveRoute(path: string, parameters: URLSearchParams): PilotRoute {
   if (path === '' || path === '/') return 'home';
+  if (path === '/water') return 'water';
+  if (path === '/textures') return 'textures';
   if (path === '/bush-patch' || (path === '/foliage' && parameters.get('tab') === 'bush-patch')) return 'bush-patch';
   if (path === '/trees') {
     parameters.set('foliage', 'trees');
@@ -23,6 +27,5 @@ export function resolveRoute(path: string, parameters: URLSearchParams): PilotRo
 }
 
 export function routeTitle(route: PilotRoute): string {
-  return explorers.find(item => item.id === route)?.title
-    ?? (route === 'home' ? 'a long table' : route === 'ui' ? 'UI Explorer' : route === 'bush-patch' ? 'Bush patch study' : 'Play');
+  return studyTitle(route, explorers.find(item => item.id === route)?.title);
 }
