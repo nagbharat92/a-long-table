@@ -134,10 +134,15 @@ h1, h2, h3, p { margin: 0; }
 .runtime-header h1 { font-size: 15px; font-weight: 600; }
 .runtime-header .brand { color: var(--cp-text-soft); font-size: 12px; margin-left: auto; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--cp-border); background: var(--cp-bg-elevated); }
-.toolbar form { display: flex; align-items: center; gap: 8px; }
-.toolbar label { font-size: 12px; }
+.seed-form { display: flex; align-items: center; gap: 8px; }
+.seed-form label { font-size: 12px; }
 .toolbar .divider { width: 1px; height: 24px; background: var(--cp-border); margin: 0 4px; }
 .toolbar .spacer { flex: 1; }
+.runtime-compact .runtime-header h1 { min-width: 0; }
+.runtime-compact .toolbar { flex-wrap: nowrap; flex-shrink: 0; gap: 4px; margin-left: auto; padding: 0; border: 0; background: transparent; }
+.runtime-compact .toolbar button { min-width: 32px; padding: 7px 10px; }
+.explorer-playback { margin-top: 16px; }
+.explorer-playback button { flex: 1; }
 .badge { padding: 3px 8px; border: 1px solid var(--cp-border); border-radius: 6px; font-size: 11px; color: var(--cp-text-muted); }
 .runtime-body { display: flex; flex: 1; min-height: 0; }
 .stage { position: relative; flex: 1; min-width: 0; min-height: 240px; overflow: hidden; background: var(--cp-surface-soft); }
@@ -153,6 +158,20 @@ h1, h2, h3, p { margin: 0; }
 .inspector dt { color: var(--cp-text-soft); }
 .inspector dd { margin: 0; font-variant-numeric: tabular-nums; }
 .inspector select { width: 100%; }
+.foraging-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.foraging-summary h2 { margin: 0; }
+.foraging-summary .berries { font-size: 12px; font-variant-numeric: tabular-nums; }
+.bush-states button { flex: 1; padding: 7px 6px; font-size: 12px; }
+.bush-state, .foraging-feedback { font-size: 12px; color: var(--cp-text-muted); }
+.bush-state { font-variant-numeric: tabular-nums; text-transform: capitalize; }
+.foraging-feedback { min-height: 18px; }
+.island-settings { margin-top: 20px; }
+.island-settings summary { width: fit-content; color: var(--cp-text-muted); cursor: pointer; }
+.island-settings summary:hover { color: var(--cp-text); }
+.island-settings summary:active { color: var(--cp-accent); }
+.island-settings .stack { margin-top: 12px; }
+.runtime[data-mode="island"] .seed-form input { flex: 1; min-width: 0; }
+.island-inspection { display: block; min-height: 36px; margin-top: 16px; font-size: 12px; color: var(--cp-text-muted); }
 .runtime-footer { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; border-top: 1px solid var(--cp-border); background: var(--cp-bg-elevated); font-size: 12px; color: var(--cp-text-muted); }
 .runtime-footer output { min-width: 0; }
 .runtime-footer .provenance { font-size: 11px; color: var(--cp-text-soft); text-align: right; }
@@ -187,6 +206,10 @@ h1, h2, h3, p { margin: 0; }
   .inspector { width: 100%; max-height: 200px; border-left: none; border-top: 1px solid var(--cp-border); padding: 12px 16px; }
   .inspector section + section { margin-top: 12px; padding-top: 12px; }
   .inspector dl { margin-top: 8px; gap: 4px; }
+  .runtime[data-mode="character"] .inspector .stack { flex-direction: row; }
+  .runtime[data-mode="character"] .inspector .stack button { flex: 1; }
+  .runtime[data-mode="foraging"] .inspector { max-height: 320px; }
+  .runtime[data-mode="island"] .inspector { max-height: 360px; }
   .runtime-footer { padding: 8px 12px; align-items: flex-start; }
   .runtime-footer .provenance { max-width: 45%; }
 }

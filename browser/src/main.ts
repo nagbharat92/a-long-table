@@ -3,6 +3,7 @@ import './debug';
 import { destinations, destinationById } from './destinations';
 import type { CharacterMode, DestinationId, Point, World } from './core/contracts';
 import type { GameView } from './render/game-view';
+import { element, updateText } from './ui/dom';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('The application mount is missing.');
@@ -11,21 +12,6 @@ const base = import.meta.env.BASE_URL;
 let activeView: GameView | undefined;
 let routeController = new AbortController();
 let routeRevision = 0;
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attributes: Record<string, string> = {},
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function updateText(node: HTMLElement, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
-}
 
 function listen(
   target: EventTarget,
@@ -109,30 +95,35 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
   const entry = destinationById(mode);
   if (!entry) throw new Error(`Unknown destination: ${mode}`);
   const destination = entry;
+  const compact = mode === 'character' || mode === 'foraging' || mode === 'island';
   document.title = `${destination.title} · a long table`;
-  const runtime = element('main', { class: 'runtime', 'data-mode': mode });
+  const runtime = element('main', { class: compact ? 'runtime runtime-compact' : 'runtime', 'data-mode': mode });
   const header = element('header', { class: 'runtime-header' });
   const berries = element('output', { class: 'berries', 'aria-label': 'Berries' }, 'Berries 0');
   header.append(
     element('a', { class: 'button', href: '#/', 'aria-label': 'Home', title: 'Return home. This session is not saved.' }, 'Home'),
     element('h1', {}, mode === 'play' ? 'a long table' : destination.title),
   );
-  if (mode === 'play' || mode === 'foraging') header.append(berries);
-  else header.append(element('span', { class: 'brand' }, 'a long table'));
+  if (mode === 'play') header.append(berries);
+  else if (!compact) header.append(element('span', { class: 'brand' }, 'a long table'));
   const error = element('div', { class: 'error-banner', role: 'alert', hidden: '' });
   const toolbar = element('div', { class: 'toolbar', 'aria-label': 'Explorer controls' });
   const body = element('div', { class: 'runtime-body' });
   const stage = element('div', { class: 'stage', 'aria-label': `${destination.title} canvas` });
-  const loading = element('div', { class: 'stage-loading', role: 'status' }, 'Opening the island…');
+  const loading = element('div', { class: 'stage-loading', role: 'status' }, mode === 'character' ? 'Opening character…' : 'Opening the island…');
   stage.append(loading);
   const inspector = element('aside', { class: 'inspector', 'aria-label': 'Inspector' });
   if (mode === 'play') inspector.hidden = true;
   body.append(stage, inspector);
   const footer = element('footer', { class: 'runtime-footer' });
-  const status = element('output', { 'aria-live': 'polite', role: 'status' }, destination.detail);
+  const status = element('output', { 'aria-live': 'polite', role: 'status' }, mode === 'foraging' ? '' : destination.detail);
   const provenance = element('span', { class: 'provenance' });
   footer.append(status, provenance);
-  runtime.append(header, error, toolbar, body, footer);
+  runtime.append(header, error);
+  if (compact) header.append(toolbar);
+  else runtime.append(toolbar);
+  runtime.append(body);
+  if (!compact) runtime.append(footer);
   root.replaceChildren(runtime);
 
   function showError(cause: unknown): void {
@@ -143,12 +134,21 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
   }
 
   try {
-    const [{ generateWorld, makeNavigationFixture, cellAt, terrainAt }, { Navigation }, { GameSimulation }, { createGameView }] =
+    const [
+      { generateWorld, makeNavigationFixture, cellAt, terrainAt },
+      { Navigation },
+      { GameSimulation },
+      { createGameView },
+      characterControls,
+      foragingControls,
+    ] =
       await Promise.all([
         import('./core/world'),
         import('./core/navigation'),
         import('./core/game'),
         import('./render/game-view'),
+        mode === 'character' ? import('./explorers/character-controls') : undefined,
+        mode === 'foraging' ? import('./explorers/foraging-controls') : undefined,
       ]);
     if (revision !== routeRevision) return;
     const rawSeed = parameters.get('seed') ?? '42';
@@ -168,7 +168,11 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
     let paused = parameters.get('paused') === '1';
     let inspection = parameters.get('levels') === '1';
     let navigationOverlay = mode === 'navigation';
-    let characterMode: CharacterMode = 'hop';
+    const motion = parameters.get('motion');
+    if (mode === 'character' && motion !== null && motion !== 'idle' && motion !== 'hop' && motion !== 'shallows') {
+      throw new Error('Motion must be idle, hop or shallows. Change the URL or return Home.');
+    }
+    let characterMode: CharacterMode = motion === 'idle' || motion === 'shallows' ? motion : 'hop';
     let brush = 'move';
     let hover: Point | null = null;
     let selectedBush = '';
@@ -182,10 +186,12 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
     let positionOutput: HTMLElement | undefined;
     let routeOutput: HTMLElement | undefined;
     let levelsButton: HTMLButtonElement | undefined;
+    let seedSource: HTMLElement | undefined;
 
     const updateUrl = (): void => {
       const next = new URLSearchParams();
       if (mode !== 'character') next.set('seed', String(seed));
+      if (mode === 'character' && characterMode !== 'hop') next.set('motion', characterMode);
       if (mode === 'navigation') {
         next.set('fixture', navigationFixture ? 'test' : 'island');
         if (relief) next.set('relief', '1');
@@ -215,6 +221,7 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       const berryText = `Berries ${simulation.berries}`;
       if (berries.value !== berryText) berries.value = berryText;
       updateText(provenance, describeSource(world));
+      if (seedSource) seedSource.title = describeSource(world);
       if (generationOutput) updateText(generationOutput, world.generatorVersion);
       if (positionOutput) updateText(positionOutput, `${simulation.character.position.x.toFixed(1)}, ${simulation.character.position.y.toFixed(1)}`);
       if (routeOutput) updateText(routeOutput, String(Math.max(0, simulation.character.route.length - simulation.character.routeIndex)));
@@ -222,9 +229,11 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       if (clockOutput) updateText(clockOutput, `${(mode === 'character' ? simulation.character.animationTime : simulation.elapsed).toFixed(1)} s`);
       if (stateOutput) {
         const bush = simulation.bushes.find((candidate) => candidate.id === selectedBush);
-        updateText(stateOutput, bush ? `${bush.state} · ${bush.regrowElapsed.toFixed(1)} / 20 s` : 'No bushes on this island');
+        updateText(stateOutput, bush
+          ? bush.state === 'ripe' ? 'ripe' : `${bush.state} · ${bush.regrowElapsed.toFixed(1)} / 20 s`
+          : 'No bushes on this island');
       }
-      let message = customStatus || simulation.feedback || simulation.activity || destination.detail;
+      let message = customStatus || simulation.feedback || simulation.activity || (mode === 'foraging' || mode === 'island' ? '' : destination.detail);
       if (hover && (mode === 'island' || mode === 'navigation')) {
         const cell = cellAt(world, hover);
         if (cell.x >= 0 && cell.y >= 0 && cell.x < world.width && cell.y < world.height) {
@@ -356,7 +365,7 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
     view.setNavigationOverlay(navigationOverlay);
     if (mode === 'character') view.setCharacterMode(characterMode);
 
-    const seedForm = element('form', { 'aria-label': 'Choose island seed', novalidate: '' });
+    const seedForm = element('form', { class: 'seed-form', 'aria-label': 'Choose island seed', novalidate: '' });
     const seedInput = element('input', {
       id: 'seed',
       type: 'number',
@@ -380,7 +389,7 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       }
       regenerate(value);
     });
-    if (mode !== 'character') {
+    if (!compact) {
       seedForm.hidden = navigationFixture;
       newIsland.hidden = navigationFixture;
       toolbar.append(seedForm, newIsland);
@@ -391,6 +400,7 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       button('+', () => view.zoomBy(1.5), { 'aria-label': 'Zoom in' }),
       button('Fit', () => view.fit(), { 'aria-label': 'Fit view' }),
     );
+    const inspectionControls = element('div', { class: 'stack', role: 'group', 'aria-label': 'Terrain overlays' });
     if (mode === 'island' || mode === 'navigation') {
       const levels = button('Levels', () => {
         inspection = !inspection;
@@ -406,10 +416,11 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
         paths.setAttribute('aria-pressed', String(navigationOverlay));
         view.setNavigationOverlay(navigationOverlay);
       }, { 'aria-pressed': String(navigationOverlay) });
-      toolbar.append(levels, paths);
+      if (mode === 'island') inspectionControls.append(levels, paths);
+      else toolbar.append(levels, paths);
     }
+    const playback = element('div', { class: 'row explorer-playback', role: 'group', 'aria-label': 'Playback controls' });
     if (mode !== 'play') {
-      toolbar.append(element('span', { class: 'spacer' }));
       const pause = button(paused ? 'Resume' : 'Pause', () => {
         paused = !paused;
         pause.textContent = paused ? 'Resume' : 'Pause';
@@ -417,15 +428,15 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
         view.setPaused(paused);
         updateUrl();
       }, { 'aria-pressed': String(paused) });
-      toolbar.append(
-        pause,
-        button('Reset', () => regenerate(seed), { 'aria-label': 'Reset this explorer' }),
-      );
+      const reset = button('Reset', () => regenerate(seed), { 'aria-label': 'Reset this explorer' });
+      if (compact) playback.append(pause, reset);
+      else toolbar.append(element('span', { class: 'spacer' }), pause, reset);
     }
 
-    function section(title: string, description: string): HTMLElement {
+    function section(title: string, description?: string): HTMLElement {
       const node = element('section');
-      node.append(element('h2', {}, title), element('p', {}, description));
+      node.append(element('h2', {}, title));
+      if (description) node.append(element('p', {}, description));
       inspector.append(node);
       return node;
     }
@@ -435,51 +446,46 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       return output;
     }
     if (mode === 'character') {
-      const controls = section('A closer look', 'The original 18 x 29 sprite. The same distance-driven motion as the game.');
-      const modes = element('div', { class: 'stack', role: 'group', 'aria-label': 'Character motion' });
-      const modeButtons = new Map<CharacterMode, HTMLButtonElement>();
-      for (const [value, label] of [['idle', 'Idle'], ['hop', 'Hop'], ['shallows', 'Shallows']] as const) {
-        const control = button(label, () => {
+      if (!characterControls) throw new Error('Character controls did not load.');
+      const controls = section('Motion');
+      characterControls.mountCharacterControls({
+        controls,
+        playback,
+        initialMode: characterMode,
+        onModeChange: (value) => {
           characterMode = value;
           view.setCharacterMode(value);
-          for (const [key, candidate] of modeButtons) candidate.setAttribute('aria-pressed', String(key === value));
-        }, { 'aria-pressed': String(characterMode === value) });
-        modeButtons.set(value, control);
-        modes.append(control);
-      }
-      controls.append(modes);
-      const details = section('Motion notes', 'Hopping lifts the artwork, not the ground position. Shallows slow the stride to 45%.');
-      const list = element('dl');
-      readout(list, 'Source', '18 x 29 px');
-      readout(list, 'World height', '12 units');
-      readout(list, 'Stride', '9 units');
-      details.append(list);
-    } else if (mode === 'foraging') {
-      const controls = section('A berry patch', 'Choose a bush, then gather or inspect its growth state. Ground clicks cancel gathering.');
-      bushSelect = element('select', { 'aria-label': 'Bush' });
-      listen(bushSelect, 'change', () => {
-        selectedBush = bushSelect?.value ?? '';
-        updateReadouts();
+          updateUrl();
+        },
+        button,
       });
-      const actions = element('div', { class: 'stack' });
-      actions.append(bushSelect, button('Gather selected bush', () => {
-        simulation.select(true);
-        simulation.gather(selectedBush);
-        updateReadouts();
-      }, { class: 'primary' }));
-      const states = element('div', { class: 'row', role: 'group', 'aria-label': 'Set bush state' });
-      for (const [phase, label] of [['ripe', 'Ripe'], ['depleted', 'Depleted'], ['growing', 'Growing']] as const) {
-        states.append(button(label, () => {
+    } else if (mode === 'foraging') {
+      if (!foragingControls) throw new Error('Foraging controls did not load.');
+      const controls = section('Bush');
+      ({ bushSelect, stateOutput } = foragingControls.mountForagingControls({
+        controls,
+        berries,
+        playback,
+        status,
+        seedForm,
+        newIsland,
+        onSelect: (id) => {
+          selectedBush = id;
+          updateReadouts();
+        },
+        onGather: () => {
+          simulation.select(true);
+          simulation.gather(selectedBush);
+          updateReadouts();
+        },
+        onPhase: (phase) => {
           if (!selectedBush) return;
           simulation.setBushState(selectedBush, phase);
           updateReadouts();
-        }));
-      }
-      actions.append(states);
-      controls.append(actions);
-      const stats = section('Shared gathering rules', '0.8 seconds to gather. 3 berries. 20 seconds to grow again.');
-      stateOutput = element('p', { 'data-testid': 'bush-state' });
-      stats.append(stateOutput);
+        },
+        button,
+        listen,
+      }));
       refreshBushChoices();
     } else if (mode === 'navigation') {
       const controls = section('Terrain and routes', 'Move around the test map or paint terrain. Sand is normal speed; shallows are 45%. Deep water blocks movement.');
@@ -518,19 +524,26 @@ async function renderRuntime(mode: DestinationId, parameters: URLSearchParams, r
       controls.append(stack);
       section('Not just a line', 'Routes respect terrain costs, clearance and cliff edges. The character follows the shared movement system.');
     } else if (mode === 'island') {
-      section('Highs and lows', 'Three land elevations, connected by natural ramps. Beaches stay low. Cliff faces block movement.');
-      section('Explore, then approve', 'This relief remains an experiment. Opening it here does not add it to main gameplay.');
+      const controls = section('Island');
+      const seeds = element('div', { class: 'stack' });
+      seedSource = seedForm;
+      newIsland.className = 'primary';
+      seeds.append(seedForm, newIsland);
+      controls.append(seeds);
+      const display = section('View');
+      status.className = 'island-inspection';
+      status.setAttribute('aria-label', 'Terrain details');
+      status.setAttribute('aria-live', 'off');
+      display.append(inspectionControls, playback, status);
     }
-    if (mode !== 'play') {
+    if (mode !== 'play' && !compact) {
       const stats = section('This session', 'Reset starts this fixture again. Explorers do not change the game or one another.');
       const list = element('dl');
       clockOutput = readout(list, 'Simulation');
-      if (mode !== 'character') {
-        positionOutput = readout(list, 'Position');
-        routeOutput = readout(list, 'Waypoints');
-        selectedOutput = readout(list, 'Character');
-        generationOutput = readout(list, 'Generator');
-      }
+      positionOutput = readout(list, 'Position');
+      routeOutput = readout(list, 'Waypoints');
+      selectedOutput = readout(list, 'Character');
+      generationOutput = readout(list, 'Generator');
       stats.append(list);
     }
 

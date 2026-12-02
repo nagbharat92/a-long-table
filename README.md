@@ -14,6 +14,8 @@ npm run dev
 
 Open <http://localhost:5185/>. The home screen links to Play, Island Explorer, Character Explorer, Foraging Explorer and Navigation Explorer. Each explorer uses the same underlying game systems and can run independently in another tab.
 
+Development updates are held per tab by default. Use **Updates held** in the bottom-right corner to apply an update only when that tab is ready. Character-only and Foraging-only controls have separate update scopes; shared changes notify all tabs without restarting held sessions. Applying an update resets unsaved simulation state. `npm run dev:hot` retains ordinary Vite HMR. See the [browser documentation](browser/README.md) for parallel previews and reuse in other projects.
+
 Select the character, click ground to move, or click a ripe bush to gather berries. Use +/- or the mouse wheel to zoom, F to fit, and R to regenerate. Sessions reset when returning Home; there is no saved progression yet.
 
 ## Project layout
@@ -23,6 +25,9 @@ browser/src/core/           terrain, navigation, character and foraging simulati
 browser/src/render/         shared Phaser renderer and pixel artwork adapter
 browser/src/destinations.ts  game and explorer registry
 browser/src/main.ts          home, routing, controls and inspectors
+browser/src/explorers/       feature-private Character and Foraging controls
+browser/src/ui/              shared DOM helpers
+browser/dev/parallel-preview/ reusable held-update preview server and controls
 browser/src/fixtures/        captured reference data and compact runtime encoding
 browser/public/             approved character PNGs and real-scene previews
 browser/scripts/            reference packing and production size budgets
@@ -38,6 +43,7 @@ From `browser/`:
 npm run build             # exact-reference check, strict types, static build and size budgets
 npm test                  # simulation and regression tests
 npm run test:browser       # real input, explorers, teardown, layout and display density
+npm run test:parallel     # isolated multi-tab updates, build errors and reconnection
 npm run test:production    # build and check every destination under /a-long-table/
 npm run check             # all of the above, building once
 ```

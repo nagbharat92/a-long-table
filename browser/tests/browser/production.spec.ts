@@ -11,6 +11,7 @@ test('production home stays lightweight and every destination runs from a projec
   });
   page.on('request', request => requests.push(request.url()));
   await page.goto('./');
+  await expect(page.locator('[data-parallel-preview], meta[name="parallel-preview-version"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await page.evaluate(() => {
     for (const image of document.images) image.loading = 'eager';
@@ -33,6 +34,7 @@ test('production home stays lightweight and every destination runs from a projec
   }
   const resources = requests.filter(url => /\.(?:js|css|png)(?:\?|$)/.test(url));
   expect(resources.every(url => new URL(url).pathname.startsWith('/a-long-table/'))).toBe(true);
+  expect(requests.some(url => url.includes('/__parallel_preview/'))).toBe(false);
   expect(failures).toEqual([]);
   expect(errors).toEqual([]);
 });
