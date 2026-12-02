@@ -1,0 +1,86 @@
+.base-coast-comparison {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 1px;
+  background: #000;
+}
+.base-coast-comparison.is-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.p-stage:has(> .shape-study-figure) { display: flex; }
+.pilot[data-route="ui"]:not(.has-study-side-panel) .base-coast-label { display: none; }
+.shape-study-figure { container-type: inline-size; }
+.p-world-family .base-coast-comparison .landform-canvas-frame[hidden] { display: none; }
+.p-world-family .shape-study-figure .landform-canvas-frame {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+}
+.p-world-family .study-grid:has(.shape-study-figure) { background: #000; }
+
+/* Keep comparison edges clipped; only bleed toward the sidebar. The shell clips at the window edge. */
+.pilot.has-study-side-panel .shape-study-figure .landform-canvas-frame {
+  overflow: visible;
+  clip-path: inset(0 calc(-1 * var(--shape-bleed-right, 0px)) calc(-1 * var(--shape-bleed-bottom, 0px)) 0);
+}
+@media (width > 700px) {
+  .has-study-side-panel > .p-stage,
+  .has-study-side-panel > .p-stage > .study-cell { overflow: visible; }
+  .has-study-side-panel > .p-stage:not(.study-grid) .shape-study-figure,
+  .has-study-side-panel > .study-grid > .study-cell:nth-child(even) .shape-study-figure {
+    --shape-bleed-right: 100vw;
+  }
+  @container (width > 520px) {
+    .has-study-side-panel .base-coast-comparison.is-split > :first-child { --shape-bleed-right: 0px; }
+  }
+}
+@media (max-width: 700px) {
+  .has-study-side-panel > .p-stage:not(.study-grid),
+  .has-study-side-panel > .p-stage:not(.study-grid) > .study-cell { overflow: visible; }
+  .has-study-side-panel > .p-stage:not(.study-grid) .shape-study-figure { --shape-bleed-bottom: 100dvh; }
+  @container (max-width: 520px) {
+    .has-study-side-panel .base-coast-comparison.is-split > :first-child { --shape-bleed-bottom: 0px; }
+  }
+}
+
+.p-world-family .base-coast-comparison canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+}
+.base-coast-label {
+  position: absolute;
+  z-index: 1;
+  inset: 14px auto auto 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 3px 6px;
+  background: var(--game-ink);
+  color: var(--game-paper);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+@container (max-width: 600px) {
+  .base-coast-comparison:not(.is-split) .base-coast-label,
+  .base-coast-comparison.is-split > :first-child .base-coast-label { inset-block-start: 62px; }
+}
+@container (min-width: 521px) and (max-width: 600px) {
+  .base-coast-comparison.is-split > :last-child .base-coast-label { inset-block-start: 62px; }
+}
+@container (max-width: 520px) {
+  .base-coast-comparison.is-split { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr); }
+}
+.base-coast-view-tools { display: grid; gap: 8px; margin-block: 10px; }
+.base-coast-view-tools > label:has(> input:disabled) { opacity: .48; cursor: not-allowed; }
+.base-coast-controls { border-top: 1px solid var(--game-edge); }
+.base-coast-controls > summary { cursor: pointer; padding: 12px 0; color: var(--game-paper); font-size: 13px; font-weight: 600; }
+.base-coast-controls[open] > .p-world-stack { padding-bottom: 12px; }
+.water-plane-controls, .cloud-controls { display: grid; gap: 6px; padding-block: 4px 12px; }
+.p-world-family :is(.water-plane-controls, .cloud-controls) > .ui-check { display: flex; }
+.water-plane-color { display: grid; gap: 6px; }
+.water-plane-color > input { box-sizing: border-box; width: 100%; min-height: 32px; }
+.sea-fog-controls { display: grid; padding-block: 8px; }
+.sea-fog-controls .ui-group { padding-inline: 8px; }
+.sea-fog-controls .ui-button { flex: 1 1 auto; }

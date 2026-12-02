@@ -83,7 +83,7 @@ float cloudShadowEllipse(vec2 p, vec2 radius) {
   return dot(q, q);
 }
 
-float cloudShadowTransmission(vec2 point, vec2 cell, float seed) {
+float cloudShadowTransmission(vec2 point, vec2 cell, float seed, float penumbra) {
   float a = cloudShadowHash(cell, seed);
   float b = cloudShadowHash(cell, mod(seed + 71.0, 251.0));
   float size = 0.75 + cloudShadowHash(cell, mod(seed + 113.0, 251.0)) * 0.55;
@@ -99,18 +99,25 @@ float cloudShadowTransmission(vec2 point, vec2 cell, float seed) {
   d = min(d, cloudShadowEllipse(p + vec2(-15.0, 33.0) * fullness, vec2(30.0, 28.0)));
   d = min(d, cloudShadowEllipse(p + vec2(23.0, -26.0) * fullness, vec2(26.0, 26.0)));
   d = min(d, cloudShadowEllipse(p - vec2(20.0, 29.0) * fullness, vec2(28.0, 27.0)));
-  return d <= 1.0 ? 0.55 + cloudShadowHash(cell, mod(seed + 227.0, 251.0)) * 0.2 : 1.0;
+  float radius = 1.0 + penumbra;
+  if (d > radius * radius) return 1.0;
+  float shadow = 0.55 + cloudShadowHash(cell, mod(seed + 227.0, 251.0)) * 0.2;
+  return penumbra == 0.0 ? shadow : mix(shadow, 1.0, smoothstep(1.0 - penumbra, radius, sqrt(d)));
+}
+
+float cloudTransmission(vec3 point, vec3 sunDirection, float seconds, float seed, float penumbra) {
+  vec2 projected = floor(point.xy + (120.0 - point.z) * (sunDirection.xy / sunDirection.z));
+  float s = floor(mod(seed, 251.0));
+  vec2 p = mod((projected - mod(seconds, 4096.0) * vec2(3.0, 1.5)) / 2.0, 3072.0);
+  vec2 cell = floor(p / 192.0);
+  float light = 1.0;
+  for (int y=0;y<2;y++) for (int x=0;x<2;x++) {
+    light = min(light,cloudShadowTransmission(p,cell+vec2(x,y),s,penumbra));
+  }
+  return light;
 }
 
 float cloudTransmission(vec3 point, vec3 sunDirection, float seconds, float seed) {
-  vec2 projected = floor(point.xy + (120.0 - point.z) * (sunDirection.xy / sunDirection.z));
-  float t = mod(seconds, 4096.0);
-  float s = floor(mod(seed, 251.0));
-  vec2 p = mod((projected - t * vec2(3.0, 1.5)) / 2.0, 3072.0);
-  vec2 cell = floor(p / 192.0);
-  float light = cloudShadowTransmission(p, cell, s);
-  light = min(light, cloudShadowTransmission(p, cell + vec2(1.0, 0.0), s));
-  light = min(light, cloudShadowTransmission(p, cell + vec2(0.0, 1.0), s));
-  return min(light, cloudShadowTransmission(p, cell + vec2(1.0, 1.0), s));
+  return cloudTransmission(point, sunDirection, seconds, seed, 0.0);
 }
 `;

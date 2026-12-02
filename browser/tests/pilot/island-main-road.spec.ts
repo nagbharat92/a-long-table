@@ -66,7 +66,9 @@ test('main road is opt-in, visible, reversible and reproducible without changing
   await expect(page.getByLabel('Main road status')).toContainText('2 of 2 eligible beaches connected to the village commons');
   const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
     mainRoad: { beaches: number; routes: { beachId: number }[]; unconnected: unknown[];
-      commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[] };
+      commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[];
+      ascentRoad: { status: string; points: { x: number; y: number; z: number }[];
+        summitEntrance: { z: number }; arrival: { x: number; y: number; z: number } } };
   }).mainRoad);
   expect(network.beaches).toBe(2);
   expect(network.routes).toHaveLength(2);
@@ -75,6 +77,12 @@ test('main road is opt-in, visible, reversible and reproducible without changing
   expect(network.commons.radius).toBe(12);
   expect(network.commons.entrances.length).toBeGreaterThanOrEqual(2);
   expect(network.uplandRoutes).toHaveLength(1);
+  expect(network.ascentRoad.status).toBe('ready');
+  expect(network.ascentRoad.points[0].z).toBe(0);
+  expect(network.ascentRoad.summitEntrance.z).toBe(8);
+  expect(network.ascentRoad.points.at(-1)).toEqual(network.ascentRoad.arrival);
+  expect(network.ascentRoad.arrival.z).toBe(8);
+  await expect(page.getByLabel('Main road status')).toContainText('climbs the gully to a short upland arrival');
   await expect(canvas).toHaveAttribute('data-triangles', geometry!);
   await toggle.uncheck();
   await expect(canvas).toHaveAttribute('data-main-road', 'off');

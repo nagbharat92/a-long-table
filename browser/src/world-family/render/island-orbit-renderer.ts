@@ -25,12 +25,20 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
 import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
 import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
+import { surfaceNormal } from './surface-projection';
+import { validateCliffSettings, type CliffSettings } from '../../uplands-study/cliff-settings';
+import {
+  bindCliffUniforms, cliffFace, CLIFF_GPU_REVISION, CLIFF_SURFACE_GLSL, CLIFF_UNIFORMS,
+  CLIFF_VERTEX_ASSIGNMENTS, CLIFF_VERTEX_DECLARATIONS, createCliffTile,
+} from '../../uplands-study/cliff-gpu';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
   prepare(projection: LandProjection, viewport: IslandViewport, diagnostics: LandDiagnostics, seconds: number): void;
   /** Only uniforms and GPU draws; never samples the CPU surface, sun, or shore. */
   draw(camera: LandCamera, seconds: number): void;
+  /** Study-only GPU material. Parameter edits never rebake the CPU surface atlas. */
+  setCliffSettings(settings: Readonly<CliffSettings> | undefined): void;
   destroy(): void;
 }
 
@@ -41,7 +49,7 @@ interface Program {
   attributes: Record<string, number>;
   uniforms: Record<string, WebGLUniformLocation>;
 }
-interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; ambient?: WebGLTexture; count: number; width: number; height: number }
+interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; ambient?: WebGLTexture; visibility?: WebGLTexture; count: number; width: number; height: number; stride: number }
 interface Face {
   triangle: LandTriangle;
   a: LandVertex;
@@ -96,6 +104,9 @@ varying vec2 v_uv;
 varying vec3 v_barycentric;
 varying vec4 v_bounds;
 varying vec3 v_position;
+#ifdef CLIFF_GPU
+${CLIFF_VERTEX_DECLARATIONS}
+#endif
 ${projectionGLSL}
 void main() {
   gl_Position = projectIslandVertex(a_position);
@@ -103,6 +114,9 @@ void main() {
   v_barycentric = a_barycentric;
   v_bounds = a_bounds;
   v_position = a_position;
+#ifdef CLIFF_GPU
+${CLIFF_VERTEX_ASSIGNMENTS}
+#endif
 }`;
 const surfaceShader = `
 precision highp float;
@@ -124,6 +138,9 @@ uniform float u_minification;
 varying vec4 v_bounds;
 vec3 faceSample(vec2 uv) { return texture2D(u_texture,clamp(uv,v_bounds.xy,v_bounds.zw)).rgb; }
 vec3 ambientSample(vec2 uv) { return texture2D(u_ambient,clamp(uv,v_bounds.xy,v_bounds.zw)).rgb; }
+#endif
+#ifdef CLIFF_GPU
+${CLIFF_SURFACE_GLSL}
 #endif
 void main() {
   vec4 surface = texture2D(u_texture, v_uv);
@@ -149,6 +166,10 @@ void main() {
 #endif
   if (u_clouds > 0.5)
     color=cloudLighting(color,ambient,cloudTransmission(v_position,u_sunDirection,u_cloudSeconds,u_cloudSeed));
+#ifdef CLIFF_GPU
+  color=rockMaterial(color,v_position,v_uv,u_clouds > 0.5
+    ? cloudTransmission(v_position,u_sunDirection,u_cloudSeconds,u_cloudSeed) : 1.0);
+#endif
   if (u_wireframe > 0.5 && min(min(v_barycentric.x,v_barycentric.y),v_barycentric.z) < 0.025)
     color = vec3(25.0,38.0,42.0)/255.0;
   gl_FragColor = vec4(color, surface.a);
@@ -544,6 +565,11 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   const programs: Program[] = [];
   let framebuffer: WebGLFramebuffer | null = null;
   let destroyed = false, lost = false;
+  let cliffSettings: CliffSettings | undefined;
+  let cliffInitialized = false;
+  let cliffGeometry: Program | undefined;
+  let cliffTile: ReturnType<typeof createCliffTile> | undefined;
+  let atlasBakes = 0, cliffTileBakes = 0;
   const texture = (linear = false): WebGLTexture => {
     const result = context.createTexture();
     if (!result) throw new Error('Could not allocate an island texture.');
@@ -570,6 +596,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   const releaseBatch = (batch: Batch): void => {
     context.deleteTexture(batch.texture); textures.delete(batch.texture);
     if (batch.ambient) { context.deleteTexture(batch.ambient); textures.delete(batch.ambient); }
+    if (batch.visibility) { context.deleteTexture(batch.visibility); textures.delete(batch.visibility); }
     context.deleteBuffer(batch.buffer); buffers.delete(batch.buffer);
   };
   const onLost = (event: Event): void => {
@@ -581,6 +608,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     if (destroyed) return;
     destroyed = true;
     canvas.removeEventListener('webglcontextlost', onLost);
+    cliffTile?.destroy();
     textures.forEach(item => context.deleteTexture(item));
     buffers.forEach(item => context.deleteBuffer(item));
     programs.forEach(item => context.deleteProgram(item.value));
@@ -627,6 +655,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     let projection: LandProjection = 'oblique', viewport: IslandViewport | undefined;
     let diagnostics: LandDiagnostics = {};
     let bakedSun: Environment['sun'] | undefined, bakedSignature = '';
+    let bakedCliff = false;
     const waterMin = { x: -COAST_PADDING, y: -COAST_PADDING };
     const waterSpan = Math.max(island.world.width,island.world.height)*island.world.tileSize+COAST_PADDING*2;
     let waterPrepared = false, shadowMin = { ...waterMin }, shadowSpan = waterSpan, range = 1;
@@ -645,6 +674,10 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     function bakeSurface(): void {
       const layers = diagnostics.layers ?? createDefaultLayersInspection();
       const customLayers = !isDefaultLayersInspection(diagnostics.layers);
+      const gpuCliffs = Boolean(cliffInitialized && projection !== 'plan' && !diagnostics.checker
+        && !diagnostics.regions && !diagnostics.groundMask && !diagnostics.wireframe
+        && !hasActiveMeshInspection(diagnostics.layers));
+      const vertexStride = cliffInitialized ? VERTEX_STRIDE+6 : VERTEX_STRIDE;
       const landTriangles = activeIslandLandTriangles(island, {
         base: layers.base.visible,
         uplands: layers.uplands.visible,
@@ -687,10 +720,13 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           const height = faces.reduce((height,face) => Math.max(height,face.y+face.height),1);
           const pixels = new Uint8Array(ATLAS_SIZE*height*4);
           const ambient = environment.cloudsEnabled ? new Uint8Array(pixels.length) : undefined;
+          const visibility = gpuCliffs ? new Uint8Array(ATLAS_SIZE*height).fill(255) : undefined;
           // Alpha is a submerged-shelf marker until the final opaque water composite.
-          const vertices = new Float32Array(faces.length*3*VERTEX_STRIDE);
+          const vertices = new Float32Array(faces.length*3*vertexStride);
           let cursor = 0;
           for (const face of faces) {
+            const normal = cliffInitialized ? surfaceNormal(face.triangle) : { x: 0, y: 0, z: 1 };
+            const wall = cliffInitialized ? cliffFace(face.triangle) : [0,0,0] as const;
             const layerId = classifyTriangleLayer(face.triangle);
             const layerState = layers[layerId];
             const faceWireframe = Boolean(diagnostics.wireframe || layerState.wireframe);
@@ -709,6 +745,8 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
                   y: face.a.y+face.u.y*u+face.v.y*v,
                   z: face.a.z+face.u.z*u+face.v.z*v,
                 };
+                const rawVisibility = gpuCliffs && wall[0] > 0 ? environment.sun.visibility(point,normal) : 1;
+                if (visibility) visibility[(face.y+y)*ATLAS_SIZE+face.x+x] = Math.round(rawVisibility*255);
                 const color = canShadeLayer
                   ? (projection === 'plan' && layerState.materials && !layerState.uvChecker && !layerState.normals && !diagnostics.checker && !diagnostics.regions
                     ? environment.surface.shadeLayer(face.triangle, point, { ...layerState, textures: false, lighting: false }, diagnostics, resolution)
@@ -736,15 +774,22 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
               vertices.set([point.x,point.y,point.z,(face.x+1+uv[0]/resolution)/ATLAS_SIZE,
                 (face.y+1+uv[1]/resolution)/height,b0,b1,b2,
                 (face.x+0.5)/ATLAS_SIZE,(face.y+0.5)/height,
-                (face.x+face.width-0.5)/ATLAS_SIZE,(face.y+face.height-0.5)/height],cursor);
-              cursor += VERTEX_STRIDE;
+                (face.x+face.width-0.5)/ATLAS_SIZE,(face.y+face.height-0.5)/height,
+                ...(cliffInitialized ? [normal.x,normal.y,normal.z,...wall] : [])],cursor);
+              cursor += vertexStride;
             });
           }
           const image = texture();
           upload(image,ATLAS_SIZE,height,pixels);
           const skyImage = ambient ? texture() : undefined;
           if (skyImage) upload(skyImage,ATLAS_SIZE,height,ambient!);
-          next.push({ buffer: buffer(vertices),texture: image,ambient: skyImage,count: faces.length*3,width: ATLAS_SIZE,height });
+          const shadowImage = visibility ? texture() : undefined;
+          if (shadowImage) {
+            context.bindTexture(context.TEXTURE_2D,shadowImage);
+            context.texImage2D(context.TEXTURE_2D,0,context.LUMINANCE,ATLAS_SIZE,height,0,context.LUMINANCE,context.UNSIGNED_BYTE,visibility!);
+          }
+          next.push({ buffer: buffer(vertices),texture: image,ambient: skyImage,visibility: shadowImage,
+            count: faces.length*3,width: ATLAS_SIZE,height,stride: vertexStride });
         }
       } catch (error) {
         next.forEach(releaseBatch);
@@ -752,7 +797,9 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       }
       batches.forEach(releaseBatch);
       batches = next;
+      bakedCliff = cliffInitialized;
       canvas.dataset.orbitAtlasResolution = String(resolution);
+      canvas.dataset.orbitAtlasBakes = String(++atlasBakes);
       canvas.dataset.orbitTriangles = String(triangles.length);
       canvas.dataset.grassCount = '0';
     }
@@ -819,7 +866,28 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
 
     canvas.addEventListener('webglcontextlost',onLost);
     canvas.dataset.orbitRenderer = 'webgl';
+    canvas.dataset.orbitAtlasBakes = '0';
+    canvas.dataset.cliffTileBakes = '0';
     return {
+      setCliffSettings(settings) {
+        if (destroyed || lost) throw new Error('Island GPU renderer is unavailable.');
+        const next = settings === undefined ? undefined : validateCliffSettings(settings);
+        if (next && !cliffGeometry) {
+          cliffGeometry = program(context,'#define CLIFF_GPU\n'+vertexShader,
+            (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define DETAIL_FILTER\n' : '')
+              +'#define CLIFF_GPU\n'+surfaceShader,
+            [...Object.keys(geometry.attributes),'a_rockNormal','a_rockWall'],
+            [...Object.keys(geometry.uniforms),...CLIFF_UNIFORMS]);
+          programs.push(cliffGeometry);
+          canvas.dataset.cliffShaderRevision = CLIFF_GPU_REVISION;
+        }
+        cliffSettings = next;
+        cliffInitialized ||= next !== undefined;
+        canvas.dataset.cliffGpu = next?.mode ?? 'off';
+        // The study sets this before preparation. A late first enable needs transport
+        // once; thereafter even off/on uses the intact baseline atlas without rebaking.
+        if (viewport && cliffInitialized !== bakedCliff) bakeSurface();
+      },
       prepare(nextProjection,nextViewport,nextDiagnostics,seconds) {
         if (destroyed || lost) throw new Error('Island GPU renderer is unavailable; recreate it or use the CPU fallback.');
         if (!['current','oblique','plan'].includes(nextProjection)
@@ -850,7 +918,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         environment.setLayers(diagnostics.layers);
         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
-        if (signature !== bakedSignature || changed) bakeSurface();
+        if (signature !== bakedSignature || changed || cliffInitialized !== bakedCliff) bakeSurface();
         if (changed) waterPrepared = false;
         if (projection !== 'plan' && !waterPrepared) {
           bakeWater();
@@ -887,6 +955,11 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           && layers.water.visible && layers.water.surfaceResponse && layers.water.lighting ? 'reflected-cloud-plane' : 'off';
         const projectionNumber = projection === 'current' ? 0 : projection === 'oblique' ? 1 : 2;
         const cosine = Math.cos(camera.yaw), sine = Math.sin(camera.yaw);
+        if (cliffSettings?.mode === 'tile') {
+          cliffTile ??= createCliffTile(gl);
+          if (cliffTile.update(cliffSettings)) canvas.dataset.cliffTileBakes = String(++cliffTileBakes);
+        }
+        const activeGeometry = cliffSettings ? cliffGeometry! : geometry;
         gl.viewport(0,0,view.width,view.height);
         gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
         gl.disable(gl.BLEND);
@@ -897,8 +970,8 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CW);
         gl.clearColor(56/255,126/255,140/255,0);
         gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-        gl.useProgram(geometry.value);
-        const u = geometry.uniforms;
+        gl.useProgram(activeGeometry.value);
+        const u = activeGeometry.uniforms;
         gl.uniform2f(u.u_size,view.width,view.height); gl.uniform2f(u.u_origin,view.origin.x,view.origin.y);
         gl.uniform2f(u.u_center,camera.center.x,camera.center.y); gl.uniform2f(u.u_rotation,cosine,sine);
         gl.uniform1f(u.u_projection,projectionNumber); gl.uniform1f(u.u_range,range);
@@ -907,17 +980,33 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         gl.uniform1i(u.u_ambient,1);
         gl.uniform3f(u.u_sunDirection,environment.sun.direction.x,environment.sun.direction.y,environment.sun.direction.z);
         bindClouds(u);
+        if (cliffSettings) {
+          bindCliffUniforms(gl,u,cliffSettings);
+          gl.uniform1f(u.u_rock_enabled,Number(projection !== 'plan' && !diagnostics.checker && !diagnostics.regions
+            && !diagnostics.groundMask && !anyWireframe && !hasActiveMeshInspection(diagnostics.layers)));
+          gl.uniform1f(u.u_rock_mode,Number(cliffSettings.mode === 'tile'));
+          gl.uniform1i(u.u_rock_visibility,2); gl.uniform1i(u.u_rock_tile,3);
+          const sun = environment.sun.settings;
+          canvas.dataset.cliffSkyFill = String(sun.skyFill);
+          canvas.dataset.cliffSunIntensity = String(sun.intensity);
+          gl.uniform4f(u.u_rock_light,sun.intensity,sun.skyFill,sun.warmth,sun.shadowStrength);
+        }
         if (derivatives) gl.uniform1f(u.u_minification,Number(projection !== 'plan' && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe && !hasActiveMeshInspection(diagnostics.layers)));
         const drawBatch = (batch: Batch): void => {
           gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
-          for (const [name,size,offset] of [['a_position',3,0],['a_uv',2,3],['a_barycentric',3,5],['a_bounds',4,8]] as const) {
-            const location = geometry.attributes[name];
-            if (location === undefined) continue;
+          for (const [name,size,offset] of [['a_position',3,0],['a_uv',2,3],['a_barycentric',3,5],['a_bounds',4,8],
+            ['a_rockNormal',3,12],['a_rockWall',3,15]] as const) {
+            const location = activeGeometry.attributes[name];
+            if (location === undefined || location < 0) continue;
             gl.enableVertexAttribArray(location);
-            gl.vertexAttribPointer(location,size,gl.FLOAT,false,VERTEX_STRIDE*4,offset*4);
+            gl.vertexAttribPointer(location,size,gl.FLOAT,false,batch.stride*4,offset*4);
           }
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,batch.texture);
           gl.activeTexture(gl.TEXTURE0+1); gl.bindTexture(gl.TEXTURE_2D,batch.ambient ?? batch.texture);
+          if (cliffSettings) {
+            gl.activeTexture(gl.TEXTURE0+2); gl.bindTexture(gl.TEXTURE_2D,batch.visibility ?? batch.texture);
+            gl.activeTexture(gl.TEXTURE0+3); gl.bindTexture(gl.TEXTURE_2D,cliffTile?.texture ?? batch.texture);
+          }
           if (derivatives) gl.uniform2f(u.u_texel,1/batch.width,1/batch.height);
           gl.drawArrays(gl.TRIANGLES,0,batch.count);
         };
@@ -927,7 +1016,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         gl.useProgram(water.value);
         gl.bindBuffer(gl.ARRAY_BUFFER,quad);
         // Disable geometry-only attributes before binding the much smaller full-screen buffer.
-        Object.values(geometry.attributes).forEach(location => gl.disableVertexAttribArray(location));
+        Object.values(activeGeometry.attributes).forEach(location => { if (location >= 0) gl.disableVertexAttribArray(location); });
         const position = water.attributes.a_position;
         gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         const bindWater = (w: Program['uniforms']): void => {

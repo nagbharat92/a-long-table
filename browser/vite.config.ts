@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
+import { compactCoastShaders } from './scripts/compact-coast-shaders';
 
 export default defineConfig({
+  plugins: [compactCoastShaders()],
   cacheDir: '.cache/vite',
   base: './',
   server: { host: '127.0.0.1', port: 5187, strictPort: true },

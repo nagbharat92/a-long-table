@@ -87,6 +87,7 @@ export interface PilotShell {
   signal: AbortSignal;
   showError(cause: unknown): void;
   status(text: string): void;
+  styleErrorAction?(button: HTMLButtonElement): void;
 }
 
 export function createShell(route: string, signal: AbortSignal): PilotShell {
@@ -127,7 +128,9 @@ export function createShell(route: string, signal: AbortSignal): PilotShell {
     root, stage, subject, primary, sessionControls, tray, toolsContent, previewControls, signal,
     showError(cause) {
       error.replaceChildren(el('strong', '', 'The study needs attention'), el('p', '', cause instanceof Error ? cause.message : String(cause)));
-      error.append(action('Dismiss', () => { error.hidden = true; }, signal));
+      const dismiss = action('Dismiss', () => { error.hidden = true; }, signal);
+      shell.styleErrorAction?.(dismiss);
+      error.append(dismiss);
       error.hidden = false;
       error.scrollIntoView({ block: 'nearest' });
       console.error('[UI pilot]', cause);

@@ -68,7 +68,7 @@ export interface GroundAssetStudy<Appearance extends GroundAssetAppearance = Gro
 
 export function mountGroundAssetExplorer<Appearance extends GroundAssetAppearance>(root: HTMLElement, parameters: URLSearchParams, signal: AbortSignal, study: GroundAssetStudy<Appearance>): void {
   const { name, title, dimensions } = study;
-  document.title = `${title} · Foraging Explorer`;
+  document.title = title;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] => {
     const result = document.createElement(tag);
     result.textContent = text;

@@ -35,7 +35,7 @@ async function route(): Promise<void> {
     const shell = createShell('unknown', lifetime.signal);
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -58,8 +58,8 @@ async function route(): Promise<void> {
     observer.observe(document.body, { childList: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
-  const loading = document.createElement('p');
+  document.title = routeTitle(id);
+  let loading: HTMLElement = document.createElement('p');
   loading.className = 'p-loading';
   loading.setAttribute('role', 'status');
   loading.textContent = `Opening ${id === 'home' ? 'the island' : routeTitle(id)}...`;
@@ -74,6 +74,22 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'base' || id === 'uplands') {
+      if (id === 'base') {
+        const { prepareBaseUi } = await import('./shape-study/base-ui');
+        if (current !== revision) return;
+        const opening = prepareBaseUi(shell);
+        opening.classList.add('base-opening');
+        loading.replaceWith(opening);
+        loading = opening;
+      }
+      const { mountShapeStudy } = await import('./shape-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountShapeStudy(shell, parameters, id);
+    } else if (id === 'uplands-material') {
+      const { mountUplandsStudy } = await import('./uplands-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountUplandsStudy(shell, parameters);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;

@@ -91,7 +91,7 @@ export async function mountLandformStudy(shell: PilotShell, parameters: URLSearc
   shell.sessionControls.append(toolbar);
   const wholeIsland = node('a', { class: 'p-button', href: `#/island?version=v2&study=landform&source=island&seed=${baseline ?? '902479'}&${waterParameters(waterSettings)}` }, 'Whole island');
   shell.sessionControls.append(wholeIsland);
-  document.title = 'Landform study · Island Explorer';
+  document.title = 'Island Explorer';
 
   function fail(cause: unknown): void {
     if (signal.aborted) return;

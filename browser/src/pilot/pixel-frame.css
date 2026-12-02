@@ -1,0 +1,46 @@
+.view-hud,
+.has-study-side-panel > .p-panel,
+.view-hud .view-hud-button::before,
+.view-hud .view-hud-button::after {
+  --pixel-cut: calc(2 * var(--pixel-step));
+  clip-path: polygon(
+    var(--pixel-cut) 0, calc(100% - var(--pixel-cut)) 0,
+    calc(100% - var(--pixel-cut)) var(--pixel-step), calc(100% - var(--pixel-step)) var(--pixel-step),
+    calc(100% - var(--pixel-step)) var(--pixel-cut), 100% var(--pixel-cut),
+    100% calc(100% - var(--pixel-cut)), calc(100% - var(--pixel-step)) calc(100% - var(--pixel-cut)),
+    calc(100% - var(--pixel-step)) calc(100% - var(--pixel-step)), calc(100% - var(--pixel-cut)) calc(100% - var(--pixel-step)),
+    calc(100% - var(--pixel-cut)) 100%, var(--pixel-cut) 100%,
+    var(--pixel-cut) calc(100% - var(--pixel-step)), var(--pixel-step) calc(100% - var(--pixel-step)),
+    var(--pixel-step) calc(100% - var(--pixel-cut)), 0 calc(100% - var(--pixel-cut)),
+    0 var(--pixel-cut), var(--pixel-step) var(--pixel-cut),
+    var(--pixel-step) var(--pixel-step), var(--pixel-cut) var(--pixel-step)
+  );
+}
+
+.view-hud,
+.has-study-side-panel > .p-panel {
+  --pixel-step: calc(var(--pixel-frame-corner, 12px) / 4);
+  border: 1px solid transparent;
+}
+
+.view-hud::after,
+.has-study-side-panel > .p-panel::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid transparent;
+  border-image: url("./pixel-frame.svg") 16 / var(--pixel-frame-corner, 12px);
+  pointer-events: none;
+}
+
+.has-study-side-panel > .p-panel { --pixel-frame-corner: 16px; }
+
+@media (forced-colors: active) {
+  .view-hud,
+  .has-study-side-panel > .p-panel {
+    clip-path: none;
+    border-color: CanvasText;
+  }
+  .view-hud::after,
+  .has-study-side-panel > .p-panel::after { display: none; }
+}

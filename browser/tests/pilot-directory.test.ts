@@ -23,4 +23,10 @@ describe('explorer hierarchy', () => {
   it('rejects unknown destinations instead of presenting a successful Play session', () => {
     expect(() => resolveRoute('/missing', new URLSearchParams())).toThrow('does not exist');
   });
+  it('opens the isolated uplands study without adding it to the main explorer directory', () => {
+    expect(resolveRoute('/uplands', new URLSearchParams())).toBe('uplands');
+    expect(resolveRoute('/base', new URLSearchParams())).toBe('base');
+    expect(routeTitle('base')).toBe('Base shapes');
+    expect(routeTitle('uplands')).toBe('Upland shapes');
+  });
 });

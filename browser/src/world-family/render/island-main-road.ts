@@ -8,6 +8,7 @@ import { crossesItself, joinRoad, roadLength, roundRoadCorners } from './island-
 import { beachRoadNormal, beachRoadSand, createBeachRoadMouth, visitBeachRoadMouth, type BeachRoadMouth } from './island-road-beach';
 import { roundBeachRoadJunctions } from './island-road-junction';
 import { rasterLandform, type LandPalette } from './landform-study';
+import { createIslandAscentRoad, type IslandAscentRoad } from './island-ascent-road';
 
 export const MAIN_ROAD_WIDTH = 4;
 export const MAIN_ROAD_MIN_BEACH_AREA = 512;
@@ -39,13 +40,14 @@ export interface IslandMainRoad {
   message: string;
   routes: readonly IslandBeachRoad[];
   uplandRoutes: readonly IslandUplandRoad[];
+  ascentRoad: IslandAscentRoad | undefined;
   commons: IslandRoadCommons | undefined;
   beaches: number;
   skippedBeaches: number;
   unconnected: readonly { beachId: number; reason: string }[];
   width: number;
   length: number;
-  coverage(x: number, y: number): number;
+  coverage(x: number, y: number, z?: number): number;
   sandCoverage(x: number, y: number): number;
 }
 
@@ -357,7 +359,7 @@ export function createIslandMainRoad(
       return true;
     };
     const approachClear = (a: Point, b: Point) => segmentClear(a, b) && outsideSegment(a, b);
-    function connect(start: number, endpoint: Point, gate?: BeachGate): RoadPath | undefined {
+    function connect(start: number, endpoint: Point, gate?: BeachGate, lead?: Point): RoadPath | undefined {
       const angle = Math.atan2(endpoint.y - center.y, endpoint.x - center.x);
       const shared = sockets.filter(socket => delta(socket.angle, angle) < 0.8);
       const candidates = shared.length ? shared : [...Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)
@@ -372,12 +374,13 @@ export function createIslandMainRoad(
         }), ...sockets];
       const choices: { socket: typeof sockets[number]; points: Point[]; score: number }[] = [];
       for (const socket of candidates) {
-        const direct = distance(endpoint, center) <= COMMONS_RADIUS + 8
+        const direct = !lead && distance(endpoint, center) <= COMMONS_RADIUS + 8
           && delta(socket.angle, angle) < 0.5 && segmentClear(endpoint, socket.entrance);
         const path = direct ? [endpoint] : search(start, socket.end);
         if (!path) continue;
-        const raw = distance(endpoint, path[0]) < 1e-7 ? path : [endpoint, ...path];
-        const points = direct ? raw : gate
+        const raw = lead ? [endpoint, lead, ...path.filter(point => distance(point, lead) > 1e-7)]
+          : distance(endpoint, path[0]) < 1e-7 ? path : [endpoint, ...path];
+        const points = direct ? raw : (gate || lead)
           ? [raw[0], ...simplify(raw.slice(1), approachClear)] : simplify(raw, approachClear);
         if (!direct) points.push(socket.approach);
         const before = points.at(-2) ?? endpoint;
@@ -394,7 +397,7 @@ export function createIslandMainRoad(
       for (const choice of choices.sort((a, b) => a.score - b.score)) {
         const { socket } = choice;
         const joined = joinRoad(choice.points, socket.entrance, branches, MAIN_ROAD_WIDTH, segmentClear, clearance,
-          approachClear, gate ? MAIN_ROAD_WIDTH * 2 : 0);
+          approachClear, gate || lead ? MAIN_ROAD_WIDTH * 2 : 0);
         const shared = joined.points.findIndex(point => branches.some(branch =>
           branch.points.some(existing => distance(existing, point) < 1e-7)));
         const points = roundRoadCorners(joined.points, MAIN_ROAD_WIDTH, segmentClear,
@@ -411,6 +414,11 @@ export function createIslandMainRoad(
           const mouth = createBeachRoadMouth(endpoint, next, gate.beachEntrance, gate.outward, MAIN_ROAD_WIDTH, drySandAt);
           if (!mouthFits(mouth)) continue;
         }
+        if (lead) {
+          const next = points[1], length = distance(endpoint, next) * distance(endpoint, lead);
+          if (!length || ((next.x - endpoint.x) * (lead.x - endpoint.x)
+            + (next.y - endpoint.y) * (lead.y - endpoint.y)) / length < 0.9) continue;
+        }
         if (joined.commonsEntrance === socket.entrance && !sockets.includes(socket)) sockets.push(socket);
         const branch = { commonsEntrance: joined.commonsEntrance, points, length: roadLength(points) };
         branches.push(branch);
@@ -421,7 +429,27 @@ export function createIslandMainRoad(
     const targets = entrances.filter(target => components[target.end] === component)
       .sort((a, b) => distance(a.endpoint, center) - distance(b.endpoint, center));
     for (const target of targets) {
-      const path = connect(target.end, target.endpoint);
+      const ascent = ascents.find(ascent => ascent.id === target.ascentId)!;
+      const section = ascent.sections.at(-1)!;
+      const direction = section.axis?.direction ?? ascent.direction;
+      let path: RoadPath | undefined;
+      for (const length of [MAIN_ROAD_WIDTH * 2, MAIN_ROAD_WIDTH * 1.5, MAIN_ROAD_WIDTH]) {
+        const lead = { x: target.endpoint.x + direction.x * length, y: target.endpoint.y + direction.y * length };
+        if (!approachClear(target.endpoint, lead)) continue;
+        const gx = Math.floor(lead.x / GRID), gy = Math.floor(lead.y / GRID);
+        const starts = [];
+        for (let y = gy - 1; y <= gy + 1; y++) for (let x = gx - 1; x <= gx + 1; x++) {
+          const index = indexAt(x, y);
+          if (index >= 0 && open[index] && components[index] === component
+            && approachClear(lead, pointAt(index))) starts.push(index);
+        }
+        starts.sort((a, b) => distance(lead, pointAt(a)) - distance(lead, pointAt(b)));
+        for (const start of starts) {
+          path = connect(start, target.endpoint, undefined, lead);
+          if (path) break;
+        }
+        if (path) break;
+      }
       if (!path) continue;
       uplandRoutes.push({ ...path, ascentId: target.ascentId, slopeEntrance: target.entrance });
       break;
@@ -505,19 +533,27 @@ export function createIslandMainRoad(
       }
     }
   }
+  const upland = uplandRoutes[0];
+  const ascent = upland && ascents.find(candidate => candidate.id === upland.ascentId);
+  if (upland && !ascent) throw new Error('The shared upland approach has no supporting gully.');
+  const ascentRoad = ascent ? createIslandAscentRoad(ascent, upland.points[0], width, height,
+    raster, isGrass, MAIN_ROAD_WIDTH) : undefined;
   return {
-    status: !routes.length ? 'unsupported' : unconnected.length ? 'partial' : 'ready',
+    status: !routes.length ? 'unsupported' : unconnected.length || ascentRoad && ascentRoad.status !== 'ready' ? 'partial' : 'ready',
     message: (!beaches.length ? 'No coastal sand beaches large enough for a road were found in the visible terrain.'
       : `${routes.length} of ${beaches.length} eligible beaches connected to the village commons.`
-        + (commons ? uplandRoutes.length ? ' One shared gully approach stops before the climb.'
+        + (commons ? ascentRoad ? ` ${ascentRoad.message}`
           : ' A lowland settlement center joins the beach roads without a gully approach.' : ' No settlement center was placed.')
         + (unconnected.length ? ` ${unconnected.map(issue => `Beach ${issue.beachId + 1}: ${issue.reason}`).join(' ')}` : ''))
       + (skippedBeaches ? ` ${skippedBeaches} small shores left without roads.` : ''),
-    routes, uplandRoutes, commons, beaches: beaches.length, skippedBeaches, unconnected, width: MAIN_ROAD_WIDTH,
-    length: [...routes, ...uplandRoutes].reduce((sum, route) => sum + route.length, 0),
-    coverage(x, y) {
+    routes, uplandRoutes, ascentRoad, commons, beaches: beaches.length, skippedBeaches, unconnected, width: MAIN_ROAD_WIDTH,
+    length: [...routes, ...uplandRoutes].reduce((sum, route) => sum + route.length, ascentRoad?.length ?? 0),
+    coverage(x, y, z) {
       finite(x, y);
-      return x < 0 || y < 0 || x >= width || y >= height ? 0 : coverage[Math.floor(y) * width + Math.floor(x)] / 255;
+      if (z !== undefined && !Number.isFinite(z)) throw new RangeError('Main-road coordinates must be finite.');
+      const lowland = (z === undefined || Math.abs(z) < 1e-7) && x >= 0 && y >= 0 && x < width && y < height
+        ? coverage[Math.floor(y) * width + Math.floor(x)] / 255 : 0;
+      return z === undefined ? lowland : Math.max(lowland, ascentRoad?.coverage(x, y, z) ?? 0);
     },
     sandCoverage(x, y) {
       finite(x, y);

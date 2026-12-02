@@ -153,7 +153,7 @@ export function sampleBeachWash(
   return { coverage, foam, wetness, height: current.height };
 }
 
-export const BEACH_WASH_GLSL = `
+export const beachWashGlsl = (advanceGlsl: string) => `
 uniform float u_waveEndSoftness;
 float beachCycle(float p,float t){return fract(mod(t,${BEACH_WASH_PERIOD.toFixed(2)})/${BEACH_WASH_PERIOD.toFixed(2)}+p);}
 float beachSmoothSlope(float a, float b, float value) {
@@ -179,7 +179,7 @@ vec2 beachHeightProfile(float distance, float cycle, float front, float advance)
   return vec2(max(runup,crest),runup >= crest ? runupSlope : crestSlope);
 }
 vec4 beachProfile(float distance, float cycle) {
-  float advance=smoothstep(0.04,0.36,cycle)*(1.0-smoothstep(0.44,0.9,cycle));
+  ${advanceGlsl}
   float front=5.0-advance*12.0+(1.0-smoothstep(0.0,0.15,cycle))*10.0;
   float envelope=smoothstep(0.0,0.1,cycle)*(1.0-smoothstep(0.9,1.0,cycle));
   float coverage=smoothstep(front-0.7,front+0.7,distance)
@@ -235,3 +235,7 @@ vec4 beachWash(float distance, float beach, float phase, float breakup, float se
   return vec4(coverage,foam,wetness,current.y);
 }
 `;
+
+export const BEACH_WASH_GLSL = beachWashGlsl(
+  'float advance=smoothstep(0.04,0.36,cycle)*(1.0-smoothstep(0.44,0.9,cycle));',
+);

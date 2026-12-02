@@ -1,0 +1,76 @@
+.alt-ui {
+  --alt-theme-surface: #182f33;
+  --alt-theme-text: #f4ecd8;
+  --coast-deep: #102629;
+  --coast-seam: #4a6963;
+  --coast-edge: #7e9b90;
+  --coast-selection: #a8c5b5;
+  --coast-selected-face: #2b4947;
+  --coast-sand: #e3c184;
+  --coast-sand-hover: #efd39e;
+  --coast-sand-active: #cfaa6b;
+  --ui-glint: #dce5cc;
+  --game-ink: var(--alt-theme-surface);
+  --game-deep: var(--coast-deep);
+  --game-paper: var(--alt-theme-text);
+  --game-muted: #baccc3;
+  --game-edge: var(--coast-seam);
+  --game-active: var(--coast-selection);
+  --game-error: #f2bfaa;
+}
+
+@media (forced-colors: none) {
+  .alt-ui .pixel-frame::before { box-shadow: inset 0 0 0 1px var(--coast-seam); }
+  .alt-ui .pixel-frame::after { filter: none; }
+  .alt-ui :is(.key, .ui-button):enabled > .control-surface,
+  .alt-ui .seed-input:has(:enabled) > .control-surface { background: var(--coast-edge); }
+  .alt-ui .seed-input { --control-face: var(--coast-deep); }
+  .alt-ui :is(.key, .ui-button)[aria-pressed="true"]:enabled {
+    --control-face: var(--coast-selected-face);
+  }
+  .alt-ui :is(.key, .ui-button)[aria-pressed="true"]:enabled > .control-surface {
+    background: var(--coast-selection);
+  }
+  .alt-ui :is(.key, .ui-button):enabled:hover > .control-surface,
+  .alt-ui .seed-input:has(:enabled:hover) > .control-surface { background: var(--coast-selection); }
+  .alt-ui :is(.key, .ui-button):enabled:active,
+  .alt-ui .seed-input:has(:enabled:active) { --control-face: var(--coast-selection); }
+
+  .alt-ui .generate:enabled { --control-face: var(--coast-sand); }
+  .alt-ui .generate:enabled:hover { --control-face: var(--coast-sand-hover); }
+  .alt-ui .generate:enabled:active { --control-face: var(--coast-sand-active); color: var(--coast-deep); }
+  .alt-ui .generate:enabled > .control-surface { background: var(--control-face); }
+
+  .alt-ui details + details:not([open]),
+  .alt-ui .ui-disclosures--divided > details:first-child:not([open]) { border-top-color: var(--coast-seam); }
+  .alt-ui details[open] > summary .surface,
+  .alt-ui summary:active .surface { background: var(--coast-selection); }
+  .alt-ui details[open] > summary .surface::before { background: var(--coast-selected-face); }
+  .alt-ui details[open] > summary:active .surface::before { background: var(--coast-selection); }
+
+  @media (hover: hover) {
+    .alt-ui details > summary:hover { text-decoration: none; }
+    .alt-ui details:not([open]) > summary:hover:not(:active) > .surface {
+      clip-path: var(--step-shape);
+      background: color-mix(in srgb, var(--ui-black), var(--ui-white) 13%);
+    }
+    .alt-ui details[open] > summary:hover:not(:active) > .surface::before {
+      background: color-mix(in srgb, var(--coast-selected-face), var(--ui-white) 18%);
+    }
+  }
+
+  .alt-ui .ui-check-mark { border-color: var(--coast-edge); }
+  .alt-ui .ui-check input:checked + .ui-check-mark,
+  .alt-ui .ui-check input:enabled:hover + .ui-check-mark { color: var(--coast-selection); }
+  .alt-ui .ui-check input:enabled:active + .ui-check-mark {
+    background: var(--coast-selection);
+    color: var(--coast-deep);
+  }
+  .alt-ui input[type="range"] { --thumb-face: var(--coast-selection); }
+  .alt-ui input[type="range"]:enabled:active { --track-face: var(--coast-selection); }
+  .alt-ui input[type="range"]::-webkit-slider-runnable-track,
+  .alt-ui input[type="range"]::-webkit-slider-thumb { border-color: var(--coast-edge); }
+  .alt-ui input[type="range"]::-moz-range-track { border-color: var(--coast-edge); }
+  .alt-ui input[type="range"]::-moz-range-thumb { border-color: var(--coast-edge); }
+  .alt-ui .ui-loader { color: var(--coast-selection); }
+}

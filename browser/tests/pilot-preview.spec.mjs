@@ -12,11 +12,12 @@ test.beforeEach(async () => {
   fixture = fileURLToPath(new URL(`../.cache/preview-fixture-${randomUUID()}/`, import.meta.url));
   await mkdir(`${fixture}/src/pilot`, { recursive: true });
   await mkdir(`${fixture}/src/bush-patch`, { recursive: true });
+  await mkdir(`${fixture}/src/shape-study`, { recursive: true });
   await mkdir(`${fixture}/public`);
   await writeFile(`${fixture}/index.html`, '<html><body><h1></h1><input aria-label="Note"><script type="module" src="/main.js"></script></body></html>');
   await writeFile(`${fixture}/main.js`, `import './shared.css';
 const route = location.hash.slice(2).split('?')[0];
-const routes = { character: () => import('./src/pilot/character.ts'), foliage: () => import('./src/pilot/trees.ts'), 'bush-patch': () => import('./src/bush-patch/explorer.ts') };
+const routes = { character: () => import('./src/pilot/character.ts'), foliage: () => import('./src/pilot/trees.ts'), 'bush-patch': () => import('./src/bush-patch/explorer.ts'), base: () => import('./src/shape-study/explorer.ts'), uplands: () => import('./src/shape-study/explorer.ts') };
 const feature = await routes[route]();
 document.querySelector('h1').textContent = feature.label;
 window.token = crypto.randomUUID();`);
@@ -24,6 +25,7 @@ window.token = crypto.randomUUID();`);
   await writeFile(`${fixture}/src/pilot/character.ts`, "export const label = 'Character one';");
   await writeFile(`${fixture}/src/pilot/trees.ts`, "export const label = 'Trees one';");
   await writeFile(`${fixture}/src/bush-patch/explorer.ts`, "export const label = 'Patch one';");
+  await writeFile(`${fixture}/src/shape-study/explorer.ts`, "export const label = 'Uplands one';");
   preview = await startParallelPreview({ root: fixture, port: 0, scopes, configFile: false });
 });
 test.afterEach(async () => {
@@ -40,11 +42,45 @@ test('pilot scopes classify private and shared source correctly', () => {
   expect(affectedRoutes(['src/tree-source/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
   expect(affectedRoutes(['src/character-family/core/character-species.ts'], scopes)).toEqual(['/character']);
   expect(affectedRoutes(['src/foliage-family/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
-  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation']);
+  expect(affectedRoutes(['src/shape-study/explorer.ts'], scopes)).toEqual(['/base', '/uplands', '/ui']);
+  expect(affectedRoutes(['src/pilot/view-hud.css', 'src/pilot/study-side-panel.css'], scopes)).toEqual(['/base', '/uplands', '/ui', '/uplands-material', '/island', '/navigation']);
+  expect(affectedRoutes(['src/uplands-study/explorer.ts'], scopes)).toEqual(['/uplands-material', '/island', '/navigation']);
+  expect(affectedRoutes(['src/pilot/retained-study.ts', 'src/pilot/viewport-camera.css'], scopes)).toEqual(['/base', '/uplands', '/uplands-material', '/island', '/navigation', '/ui']);
+  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation', '/base', '/uplands', '/uplands-material', '/ui']);
   expect(affectedRoutes(['src/pilot/home.ts'], scopes)).toEqual(['/', '/ui']);
   expect(affectedRoutes(['src/pilot/play.ts'], scopes)).toEqual(['/play']);
   expect(affectedRoutes(['src/pilot/pilot.css'], scopes)).toBeNull();
   expect(affectedRoutes(['src/pilot/ui.ts'], scopes)).toBeNull();
+});
+
+test('refresh picks up a held uplands update without reloading foliage', async ({ page, context }) => {
+  const trees = await context.newPage();
+  await page.goto(`${preview.url}/#/uplands?seed=902479`);
+  await trees.goto(`${preview.url}/#/foliage`);
+  await expect(page.getByRole('heading')).toHaveText('Uplands one');
+  await expect(trees.getByRole('heading')).toHaveText('Trees one');
+  await expect(updates(page).locator('summary')).toHaveText('Updates held');
+  await expect(updates(trees).locator('summary')).toHaveText('Updates held');
+  await trees.getByLabel('Note').fill('Protected foliage session');
+  const treeToken = await trees.evaluate(() => window.token);
+  await writeFile(`${fixture}/src/shape-study/explorer.ts`, "export const label = 'Uplands two';");
+  await expect(updates(page).locator('summary')).toHaveText('Update available');
+  await expect(updates(trees).locator('summary')).toHaveText('Updates held');
+  await expect(page.getByRole('heading')).toHaveText('Uplands one');
+  await page.reload();
+  await expect(page.getByRole('heading')).toHaveText('Uplands two');
+  await expect(page).toHaveURL(/#\/uplands\?seed=902479$/);
+  expect(await trees.evaluate(() => window.token)).toBe(treeToken);
+  await expect(trees.getByLabel('Note')).toHaveValue('Protected foliage session');
+  await page.getByLabel('Note').fill('Protected uplands session');
+  const uplandsToken = await page.evaluate(() => window.token);
+  await writeFile(`${fixture}/src/pilot/trees.ts`, "export const label = 'Trees two';");
+  await expect(updates(trees).locator('summary')).toHaveText('Update available');
+  await expect(updates(page).locator('summary')).toHaveText('Updates held');
+  await updates(trees).getByRole('button', { name: 'Apply update' }).click();
+  await expect(trees.getByRole('heading')).toHaveText('Trees two');
+  expect(await page.evaluate(() => window.token)).toBe(uplandsToken);
+  await expect(page.getByLabel('Note')).toHaveValue('Protected uplands session');
 });
 
 test('bush-patch private updates leave held foliage sessions untouched', async ({ page, context }) => {
