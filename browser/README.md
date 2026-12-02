@@ -187,6 +187,64 @@ physically exact rough-surface transport.
 
 ## Run
 
+**Card Placement (V2)** is an isolated study for card targeting and terrain
+distribution. It opens in a single **Oblique** view with the Base Shapes V2
+relief defaults, the Lighting V2 pipeline, and the Textures V2 World-space
+volume cliff material. The water plane, seabed, cloud shadows, and Custom sea
+fog are on. The bottom toolbar keeps Top-down, Oblique, and the camera controls;
+the side panel keeps the Base Shapes V2 header with the shared Seed field and
+Random / Generate action.
+
+Pass one shows the whole targeting grid while comparing cell shapes. A seeded
+near-hex cluster anchors staggered rows across open ground. Cells can vary in
+size and pack tighter around narrow land. Both banks of the authored winding
+channel count as part of the main island, but neither channel water nor offshore
+islets are targetable, even where an islet touches the finished coast. Layout,
+outlines, and hover use the coast bake's original mainland/islet classification.
+The overlay is drawn and picked on the top surface only. Coastal cells close
+at the surface rim without drawing down cliff
+faces. Outlines are translucent white at rest; the hovered target uses a solid
+white outline and a translucent white fill. Changing view or zoom does not
+reroll the grid.
+
+Click or tap land to tighten the grid around that point. The nearest cells
+shrink and pack together while the surrounding web stretches into the
+unchanged grid. The motion travels outward with a soft rebound and holds
+until the next click. Near water it follows the available land rather than
+forming a full ring. The shoreline, terrain, and base cell count stay fixed.
+A new click redirects from the displayed shape. Drag still pans the camera.
+With reduced motion enabled, the grid settles immediately. The clicked point
+stays in place through camera changes, but is not saved across reloads or grid
+regeneration.
+
+**Density** ranges from 30% to 360%, with a default of 298%. The click controls
+update the current focus without rebuilding the base grid:
+
+- **Pinch** (0–70%, default 40%): target reduction in spacing at the center on
+  open ground, not a fixed reduction to the area of each cell.
+- **Reach** (50–150%, default 150%): radius relative to the 100% click radius
+  at that location and density.
+- **Falloff** (0–100%, default 100%): higher values drop off faster away from the
+  center, while Reach still sets the outer limit.
+
+Non-default values travel in the preview URL. **Reset grid** restores the four
+defaults and clears the clicked point without resetting the camera or terrain.
+Size variation and coastal fit are fixed at 100%. Try seed `185000` to see
+the winding channel and nearby islets. Seeds `213952` and `293912` at 160%
+show islets close enough to touch the finished rim. Cards, placement rules, and
+local reveal are not part of this study.
+The reference studies keep their own controls and defaults.
+
+From `browser/`, run `npm run dev -- --port 5199` in the
+`a-long-table-card-placement` worktree and open
+<http://127.0.0.1:5199/studies/card-placement/index.html#/card-placement?seed=902479>.
+For card study source changes, run
+`node scripts/build-v2-studies.mjs public --only card-placement` and reload
+only the card study tab. The built study does not hot-reload; the URL preserves
+the seed and view selection on reload. The default seed is `902479`; use
+`?seed=…` on the hash route to select another seed. To return to the opening
+view, remove `coastView` from the URL.
+
 Base Shapes V2 opens with **Custom** sea fog: **Haze strength** 40%,
 **Clear-water reach** 90%, and **Low mist strength** 30%.
 

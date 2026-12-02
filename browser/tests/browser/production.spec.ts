@@ -100,6 +100,111 @@ for (const [label, app, hash, route] of studyEntries) {
   });
 }
 
+test.describe('Card Placement V2', () => {
+  test.use({ viewport: { width: 1600, height: 920 }, deviceScaleFactor: 1 });
+  const examples = [
+    { seed: 213952, view: 'oblique', islet: [278, 322], banks: [[430, 396]] },
+    { seed: 213952, view: 'plan', islet: [285, 468], banks: [[391, 469]] },
+    { seed: 293912, view: 'oblique', islet: [383, 222], banks: [[455, 315], [923, 551]] },
+    { seed: 293912, view: 'plan', islet: [244, 328], banks: [[335, 330], [864, 410]] },
+  ] as const;
+  for (const { seed, view, islet, banks } of examples) {
+    test(`ignores touching islets for seed ${seed} in ${view}`, async ({ page }) => {
+      await page.goto(`./studies/card-placement/index.html#/card-placement?seed=${seed}&view=0&coastView=${view}&cardDensity=160`);
+      const scene = page.getByRole('img', { name: 'Card Placement Lowlands' });
+      await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
+      await expect(scene).toHaveAttribute('data-card-grid-cells', /^[1-9]\d*$/);
+      for (const [x, y] of banks) {
+        await page.mouse.move(x, y);
+        await expect(scene).toHaveAttribute('data-card-hover', /^[1-9]\d*$/);
+      }
+      await page.mouse.move(islet[0], islet[1]);
+      await expect(scene).toHaveAttribute('data-card-hover', '0');
+    });
+  }
+
+  test('click fits more targets into the same local area without shifting distant targets', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('./studies/card-placement/index.html#/card-placement?seed=293912&view=0&coastView=oblique&cardDensity=160&cardPinch=66&cardPinchReach=100&cardPinchFalloff=25');
+    const scene = page.getByRole('img', { name: 'Card Placement Lowlands' });
+    await expect(scene).toHaveAttribute('data-card-grid-cells', /^[1-9]\d*$/);
+    async function targets(x0: number, x1: number, y: number) {
+      const ids: string[] = [];
+      for (let x = x0; x <= x1; x += 8) {
+        await page.mouse.move(x, y);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        ids.push((await scene.getAttribute('data-card-hover'))!);
+      }
+      return ids;
+    }
+    const near = await targets(510, 590, 330);
+    const distant = await targets(868, 900, 520);
+    await page.mouse.click(550, 330);
+    await expect(scene).toHaveAttribute('data-card-motion', 'settled');
+    const tightened = await targets(510, 590, 330);
+    expect(tightened).not.toContain('0');
+    expect(new Set(tightened).size).toBeGreaterThan(new Set(near).size);
+    expect(await targets(868, 900, 520)).toEqual(distant);
+
+    const focus = (await scene.getAttribute('data-card-focus'))!;
+    const bakes = (await scene.getAttribute('data-card-grid-bakes'))!;
+    await page.getByRole('slider', { name: 'Pinch', exact: true }).fill('0');
+    await expect(page).toHaveURL(/[?&]cardPinch=0(?:&|$)/);
+    expect(await targets(510, 590, 330)).toEqual(near);
+    await expect(scene).toHaveAttribute('data-card-focus', focus);
+    await expect(scene).toHaveAttribute('data-card-grid-bakes', bakes);
+    await page.getByRole('slider', { name: 'Reach', exact: true }).fill('130');
+    await page.getByRole('slider', { name: 'Falloff', exact: true }).fill('55');
+    await page.reload();
+    await expect(page.getByRole('slider', { name: 'Pinch', exact: true })).toHaveValue('0');
+    await expect(page.getByRole('slider', { name: 'Reach', exact: true })).toHaveValue('130');
+    await expect(page.getByRole('slider', { name: 'Falloff', exact: true })).toHaveValue('55');
+    await page.getByRole('button', { name: 'Reset grid' }).click();
+    const defaults = { Density: '298', Pinch: '40', Reach: '150', Falloff: '100' };
+    for (const [name, value] of Object.entries(defaults)) {
+      await expect(page.getByRole('slider', { name, exact: true })).toHaveValue(value);
+    }
+    await expect(page).not.toHaveURL(/[?&]card(?:Density|Pinch(?:Reach|Falloff)?)=/);
+    await page.reload();
+    for (const [name, value] of Object.entries(defaults)) {
+      await expect(page.getByRole('slider', { name, exact: true })).toHaveValue(value);
+    }
+  });
+
+  test('clicks redirect the grid without rebuilding it, while water and drags leave focus alone', async ({ page }) => {
+    await page.goto('./studies/card-placement/index.html#/card-placement?seed=293912&view=0&coastView=oblique&cardDensity=160');
+    const scene = page.getByRole('img', { name: 'Card Placement Lowlands' });
+    await expect(scene).toHaveAttribute('data-card-grid-cells', /^[1-9]\d*$/);
+    const cells = (await scene.getAttribute('data-card-grid-cells'))!;
+    const bakes = (await scene.getAttribute('data-card-grid-bakes'))!;
+    await page.mouse.click(455, 315);
+    await expect(scene).toHaveAttribute('data-card-focus', /^\d+(\.\d+)?,\d+(\.\d+)?$/);
+    const first = await scene.getAttribute('data-card-focus');
+    await page.mouse.click(465, 321);
+    await expect(scene).not.toHaveAttribute('data-card-focus', first!);
+    await expect(scene).toHaveAttribute('data-card-motion', 'settled');
+    const second = (await scene.getAttribute('data-card-focus'))!;
+    await page.mouse.click(383, 222); // Detached islet.
+    await page.mouse.click(120, 400); // Water.
+    await expect(scene).toHaveAttribute('data-card-focus', second);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.mouse.click(455, 315);
+    await expect(scene).toHaveAttribute('data-card-focus', first!);
+    await expect(scene).toHaveAttribute('data-card-motion', 'settled');
+    await page.mouse.move(455, 315);
+    await page.mouse.down();
+    await page.mouse.move(510, 335, { steps: 4 });
+    await page.mouse.up();
+    await expect(scene).toHaveAttribute('data-card-focus', first!);
+    await expect(scene).toHaveAttribute('data-card-grid-cells', cells);
+    await expect(scene).toHaveAttribute('data-card-grid-bakes', bakes);
+    await page.getByRole('button', { name: 'Reset grid' }).click();
+    await expect(scene).toHaveAttribute('data-card-motion', 'idle');
+    await expect(scene).not.toHaveAttribute('data-card-focus', /.+/);
+  });
+});
+
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {
   await page.goto('./studies/lighting/index.html#/lighting?seed=902479&waveMotion=still&cloudMotion=still&seaFog=off&waves=0');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');

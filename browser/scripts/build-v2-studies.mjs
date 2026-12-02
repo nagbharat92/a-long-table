@@ -9,10 +9,12 @@ const browser = fileURLToPath(new URL('../', import.meta.url));
 const project = resolve(browser, '..');
 const source = join(browser, 'studies/v2');
 const terrainOverlays = ['coastal', 'materials', 'study-panel', 'terrain'];
+const lightingOverlays = ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'];
 // Apply only the runtime source needed by each entry, with shared deltas kept once.
 const studies = {
   terrain: terrainOverlays,
-  lighting: ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'],
+  'card-placement': [...lightingOverlays, 'card-placement', 'card-grid-render'],
+  lighting: lightingOverlays,
   textures: ['materials', 'study-navigation', 'study-title', 'textures'],
   benches: ['coastal', 'study-navigation', 'study-panel', 'benches'],
   style: ['study-navigation', 'study-panel', 'study-title', 'style'],
@@ -62,12 +64,13 @@ async function build(output, names) {
         const patches = overlays.map(overlay => join(source, 'patches', `${overlay}.patch`));
         command('git', ['apply', '--whitespace=nowarn', ...selectors, '--', ...patches], options);
       }
-      if (name === 'lighting') {
+      if (name === 'lighting' || name === 'card-placement') {
         // Use the current Textures material directly without changing Base Shapes' comparison baseline.
         apply(['viewport', ...terrainOverlays], cliffMaterialFiles.map(path => `--exclude=${path}`));
         apply(['textures'], cliffMaterialFiles.map(path => `--include=${path}`));
         for (const overlay of studies[name]) apply([overlay]);
       } else apply(['viewport', ...studies[name]]);
+      if (name === 'card-placement') cpSync(join(source, name), join(root, 'src', name), { recursive: true });
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));
 
