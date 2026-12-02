@@ -48,7 +48,7 @@ test('production Home and every explorer family run from a project subpath', asy
   await expect(page.locator('.p-home-card img').first()).toBeVisible();
   await expect(page.locator('aside[data-parallel-preview]')).toHaveCount(0);
   expect(await page.evaluate(() => Object.hasOwn(window, '__longTable'))).toBe(false);
-  for (const mode of ['gameplay', 'play', 'island', 'character', 'character-lab', 'foliage', 'navigation', 'ui']) {
+  for (const mode of ['geometry-lab', 'gameplay', 'play', 'island', 'character', 'character-lab', 'foliage', 'navigation', 'ui']) {
     await page.goto(`./#/${mode}?paused=1`);
     await expect(page.locator('.pilot')).toHaveAttribute('data-route', mode);
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');

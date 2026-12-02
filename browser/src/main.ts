@@ -103,6 +103,10 @@ async function route(): Promise<void> {
       const { mountGameplay } = await import('./gameplay/explorer');
       if (current !== revision) return;
       mounted = await mountGameplay(shell);
+    } else if (id === 'geometry-lab') {
+      const { mountGeometryLab } = await import('./geometry-lab/explorer');
+      if (current !== revision) return;
+      mounted = mountGeometryLab(shell, parameters);
     } else if (id === 'foliage') {
       const { mountFoliageFamily } = await import('./pilot/foliage-family');
       if (current !== revision) return;

@@ -10,21 +10,24 @@ export interface CameraBounds {
   height: number;
   contentWidth: number;
   contentHeight: number;
+  minZoom?: number;
 }
 
 export const initialViewportCamera = (): ViewportCamera => ({ zoom: 1, x: 0, y: 0 });
 
+const clampZoom = (zoom: number, bounds: CameraBounds) => Math.max(bounds.minZoom ?? 1, Math.min(6, zoom));
+
 export function constrainCamera(camera: ViewportCamera, bounds: CameraBounds): ViewportCamera {
-  const zoom = Math.max(1, Math.min(6, camera.zoom));
+  const zoom = clampZoom(camera.zoom, bounds);
   // Near Fit, smoothly reduce the available pan rather than suddenly recentering.
-  const freedom = Math.min(1, (zoom - 1) / 0.75);
+  const freedom = Math.max(0, Math.min(1, (zoom - 1) / 0.75));
   const limitX = Math.max(0, (bounds.contentWidth * zoom + bounds.width) / 2 - Math.min(bounds.contentWidth * zoom * 0.3, bounds.width * 0.4)) * freedom;
   const limitY = Math.max(0, (bounds.contentHeight * zoom + bounds.height) / 2 - Math.min(bounds.contentHeight * zoom * 0.3, bounds.height * 0.4)) * freedom;
   return { zoom, x: Math.max(-limitX, Math.min(limitX, camera.x)) || 0, y: Math.max(-limitY, Math.min(limitY, camera.y)) || 0 };
 }
 
 export function zoomCamera(camera: ViewportCamera, zoom: number, anchor: { x: number; y: number }, bounds: CameraBounds): ViewportCamera {
-  const nextZoom = Math.max(1, Math.min(6, zoom));
+  const nextZoom = clampZoom(zoom, bounds);
   const ratio = nextZoom / camera.zoom;
   return constrainCamera({
     zoom: nextZoom,

@@ -1,0 +1,14 @@
+{
+  "schema": "alt-terrain-landmarks/v1",
+  "coordinateSystem": "source-image-pixels-x-right-y-down",
+  "image": { "width": 480, "height": 368 },
+  "landmarks": {
+    "top-back": { "x": 240, "y": 20 },
+    "top-right": { "x": 451, "y": 202 },
+    "top-front": { "x": 241, "y": 267 },
+    "top-left": { "x": 29, "y": 199 },
+    "base-right": { "x": 446, "y": 265 },
+    "base-front": { "x": 241, "y": 345 },
+    "base-left": { "x": 29, "y": 263 }
+  }
+}

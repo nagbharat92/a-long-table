@@ -1,6 +1,6 @@
 # a long table
 
-A small, systems-driven foraging game, built for the browser with Phaser, TypeScript and Vite.
+A browser game in development, built with Phaser, TypeScript and Vite. The [Design Bible](design-bible/README.md) records intended game and world design; the [Geometry Lab runbook](browser/README.md#geometry-lab) explains the terrain artwork checkpoint.
 
 ## Run locally
 

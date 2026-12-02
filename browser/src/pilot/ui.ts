@@ -40,7 +40,8 @@ export function choices<T extends string | number>(
   return { element, set };
 }
 
-export function slider(label: string, min: number, max: number, step: number, value: number, change: (value: number) => void, signal: AbortSignal): HTMLLabelElement {
+export function slider(label: string, min: number, max: number, step: number, value: number, change: (value: number) => void, signal: AbortSignal,
+  { resetTo }: { resetTo?: number } = {}): HTMLLabelElement {
   const row = el('label', 'p-slider');
   const heading = el('span', 'p-slider-heading');
   const output = el('output', '', String(value));
@@ -57,6 +58,30 @@ export function slider(label: string, min: number, max: number, step: number, va
     output.value = input.value;
     change(input.valueAsNumber);
   }, { signal });
+  if (resetTo !== undefined) {
+    input.classList.add('p-resettable-slider');
+    input.title = 'Double-click the thumb to reset to default';
+    const hitsThumb = ({ clientX, clientY }: MouseEvent) => {
+      const { left, top, width, height } = input.getBoundingClientRect();
+      const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--slider-thumb-size'));
+      const fraction = max > min ? (input.valueAsNumber - min) / (max - min) : 0;
+      const position = getComputedStyle(input).direction === 'rtl' ? 1 - fraction : fraction;
+      const center = left + thumb / 2 + (width - thumb) * position;
+      return Math.abs(clientX - center) <= thumb / 2 && Math.abs(clientY - (top + height / 2)) <= thumb / 2;
+    };
+    let thumbClicks = false;
+    input.addEventListener('mousedown', event => {
+      if (event.button !== 0) return;
+      // Check before the native track click moves the thumb under the pointer.
+      thumbClicks = hitsThumb(event) && (event.detail === 1 || thumbClicks && event.detail === 2);
+    }, { signal });
+    input.addEventListener('dblclick', () => {
+      if (!thumbClicks || input.disabled) return;
+      thumbClicks = false;
+      input.valueAsNumber = resetTo;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, { signal });
+  }
   return row;
 }
 

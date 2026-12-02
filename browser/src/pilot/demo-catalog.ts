@@ -42,7 +42,9 @@ export const homeDemos: readonly Demo[] = [
   { id: 'paths', title: 'Paths', description: 'A cliff descent that switches from a ledge to a switchback as the cliff gets taller.', group: 'v2', app: 'benches', route: 'paths', image: 'paths' },
   { id: 'style', title: 'Style', description: 'Compare four visual treatments on the same island.', group: 'v2', app: 'style', route: 'style', image: 'style' },
   { id: 'island-v1', title: 'Original Island', description: 'The preserved V1 terrain and landform renderer.', group: 'v1', route: 'island?version=v1&seed=902479&paused=1', image: 'island-v1' },
-  { id: 'gameplay', title: 'Gameplay', description: 'A fixed hex island for testing gameplay.', group: 'shared', route: 'gameplay', image: 'gameplay' },
+  { id: 'gameplay', title: 'Gameplay', description: 'A fixed hex island for testing gameplay.', group: 'shared', route: 'gameplay', image: 'gameplay', variations: [
+    { id: 'geometry-lab', title: 'Geometry Lab', route: 'geometry-lab' },
+  ] },
   { id: 'character-lab', title: 'Character Lab', description: 'Compare Tiny Swords animations and make character variants.', group: 'shared', route: 'character-lab', image: 'character-lab' },
   { id: 'play', title: 'Play', description: 'Explore the island and gather berries.', group: 'shared', route: 'play?seed=42', image: 'play' },
   { id: 'navigation', title: 'Navigation Explorer', description: 'Movement, terrain costs, and route inspection.', group: 'shared', route: 'navigation', image: 'navigation' },

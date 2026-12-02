@@ -33,6 +33,12 @@ Home and Play are not study shells.
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
+## Geometry Lab
+
+[Geometry Lab](http://127.0.0.1:5185/#/geometry-lab) is available in the Shared gallery. **Texturing → Import PNGs** accepts multiple original images and automatically prepares square artwork using an embedded reference or the current shape and extrusion (0.50 by default). Wait for **Ready**, then choose the artwork and click a tile in **Composition**, or use **Shuffle artwork**. **Needs review** explains why the pipeline declined to apply the mesh automatically. The original PNG and per-artwork corrections are saved locally in the same browser and site origin; layout, tile assignments, and view state reset on refresh.
+
+Open **Texturing → Advanced corrections** for registration, optional landmark and material-trace edits, mesh and coverage settings, reference import/export, and edge diagnostics. Changes apply to the shared artwork, not one tile. Mesh preview uses the canonical camera and matching foundation extrusion. See [Geometry Lab scope](../design-bible/03-development-tools/geometry-lab.md) and the [single-asset CLI](../design-bible/02-art-pipeline/asset-registration.md).
+
 ## Reuse Character Lab assets
 
 [Character Lab](http://localhost:5185/#/character-lab) previews the same rendering components that demos can import from `src/components/`. Mounting the Lab is not required.
@@ -202,6 +208,10 @@ The reduced reflection-normal slope is an artistic filter, not a claim of
 physically exact rough-surface transport.
 
 ## Run
+
+### Scoped V2 terrain demo defaults
+
+New terrain demos built on the Base Shapes V2 stack reuse its relief, water plane, visible seabed, cloud shadows, Custom sea fog, and Textures V2 cliffs from their shared sources. V2 renderer hosts use `APPROVED_LIGHTING_V2` through `renderLightingV2Terrain` with the host's own seed, terrain and camera; add the lighting panel and sun guide only when requested. An explicitly scoped comparison may use a different preset. Do not retrofit existing baseline studies. The individual opening defaults below remain scoped to the named routes.
 
 **Cloud Shapes (V2)** opens at
 <http://127.0.0.1:5185/studies/cloud-shapes/index.html#/cloud-shapes>.

@@ -1,0 +1,51 @@
+.geometry-canvas { display: block; width: 100%; height: 100%; }
+.geometry-viewport[data-tile-hover]:not([data-dragging="true"]) { cursor: pointer; }
+.p-geometry-lab .geometry-sea-mark { text-align: center; }
+.geometry-hover-label {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 4px 8px;
+  background: var(--lab-surface);
+  color: var(--game-paper);
+  border: 1px solid var(--lab-divider);
+  border-radius: 3px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.geometry-hover-label[hidden] { display: none; }
+.geometry-source-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 144px;
+  object-fit: contain;
+  background: var(--lab-canvas);
+}
+.geometry-source-preview[hidden] { display: none; }
+.p-geometry-lab .p-muted[role="status"] { overflow-wrap: anywhere; }
+.geometry-measurements {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.geometry-measurements dd { margin: 0; text-align: right; }
+.geometry-measurement-heading { margin: 8px 0 4px; }
+.geometry-edge-diagnostics { min-width: 0; }
+.geometry-edge-diagnostics summary { cursor: pointer; }
+.geometry-edge-controls { padding-block-start: var(--lab-property-gap); }
+.geometry-edge-control { width: 100%; }
+.geometry-edge-control > p { margin: 0; }
+.geometry-edge-legend { list-style: none; margin: 0; padding: 0; }
+.geometry-edge-legend li:not([hidden]) { display: flex; align-items: baseline; gap: 8px; }
+.geometry-edge-legend li::before {
+  content: '';
+  display: inline-block;
+  flex: 0 0 12px;
+  height: 2px;
+  background: var(--edge-ink);
+}
+.geometry-edge-legend .geometry-edge-owner-key::before {
+  background: linear-gradient(90deg, #70cba6 50%, #b3a5ed 50%);
+}

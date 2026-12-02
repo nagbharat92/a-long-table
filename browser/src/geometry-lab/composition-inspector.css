@@ -1,0 +1,67 @@
+.geometry-composition-library > .p-muted {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.p-lab-workspace .geometry-composition-library > .p-lab-file:has(input:disabled) {
+  opacity: .48;
+  cursor: not-allowed;
+  background: var(--lab-control);
+}
+
+.geometry-composition-list {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.geometry-composition-list > li { min-width: 0; }
+
+.p-lab-workspace .geometry-composition-list .geometry-composition-option {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  justify-content: stretch;
+  width: 100%;
+  padding: 6px;
+  text-align: start;
+}
+
+.p-lab-workspace .geometry-composition-option[aria-selected="true"] {
+  border-color: var(--lab-track);
+}
+
+.geometry-composition-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--lab-control-radius);
+  background: var(--lab-well);
+}
+
+.geometry-composition-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.geometry-composition-entry-text {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.geometry-composition-entry-status {
+  color: var(--game-muted);
+  font-weight: 400;
+}
+
+.geometry-composition-message:empty { position: absolute; }
+
+@media (forced-colors: active) {
+  .p-lab-workspace .geometry-composition-option[aria-selected="true"] { border-color: Highlight; }
+}

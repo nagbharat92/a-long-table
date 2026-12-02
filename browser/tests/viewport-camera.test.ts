@@ -10,6 +10,12 @@ describe('viewport camera', () => {
     expect(zoomCamera(initialViewportCamera(), 99, { x: 0, y: 0 }, bounds).zoom).toBe(6);
   });
 
+  it('lets a lab opt into an overview below Fit without moving the center', () => {
+    const overview = { ...bounds, minZoom: .35 };
+    expect(zoomCamera(initialViewportCamera(), .8, { x: 120, y: 80 }, overview)).toEqual({ zoom: .8, x: 0, y: 0 });
+    expect(constrainCamera({ zoom: .1, x: 400, y: -200 }, overview)).toEqual({ zoom: .35, x: 0, y: 0 });
+  });
+
   it('preserves the world point underneath the zoom anchor in both directions', () => {
     const start = { zoom: 2, x: 40, y: -20 };
     const anchor = { x: 120, y: 80 };
