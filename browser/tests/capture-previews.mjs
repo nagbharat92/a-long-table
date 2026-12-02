@@ -2,11 +2,11 @@ import { chromium } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const origin = process.env.APP_URL ?? 'http://127.0.0.1:5185';
+const origin = process.env.APP_URL ?? 'http://127.0.0.1:5190';
 const output = process.env.CAPTURE_DIR ?? resolve('test-results/manual');
 await mkdir('public/previews', { recursive: true });
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL });
 const context = await browser.newContext({
   viewport: { width: 1280, height: 850 },
   deviceScaleFactor: 1,
@@ -31,7 +31,11 @@ try {
     await page.locator('canvas').screenshot({ path: `public/previews/${mode}.png` });
     await page.screenshot({ path: resolve(output, `${mode}-desktop.png`) });
   }
-  await page.goto(origin);
+  await page.goto(`${origin}/#/ui?seed=42&paused=1`);
+  await page.waitForFunction(() => window.__longTable?.ready, { timeout: 20000 });
+  await page.screenshot({ path: 'public/previews/ui.png' });
+  await page.screenshot({ path: resolve(output, 'ui-desktop.png') });
+  await page.goto(`${origin}/#/`);
   await page.reload();
   await page.locator('img').evaluateAll((images) => {
     for (const image of images) image.loading = 'eager';
@@ -44,7 +48,7 @@ try {
   await page.waitForFunction(() => window.__longTable?.ready);
   await page.screenshot({ path: resolve(output, 'island-portrait.png'), fullPage: true });
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log(`Captured five real scene previews and desktop/portrait review images in ${output}`);
+  console.log(`Captured five real scenes, the UI library and desktop/portrait review images in ${output}`);
 } finally {
   await context.close();
   await browser.close();

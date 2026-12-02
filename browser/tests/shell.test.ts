@@ -5,9 +5,9 @@ import { destinations, destinationById } from '../src/destinations';
 describe('destination registry', () => {
   it('includes the game and every requested explorer exactly once', () => {
     expect(destinations.map((destination) => destination.id)).toEqual([
-      'play', 'island', 'character', 'foraging', 'navigation',
+      'play', 'island', 'character', 'foraging', 'navigation', 'ui',
     ]);
-    expect(new Set(destinations.map((destination) => destination.id)).size).toBe(5);
+    expect(new Set(destinations.map((destination) => destination.id)).size).toBe(6);
     expect(destinations.every((destination) => destination.title && destination.description && destination.detail)).toBe(true);
   });
 

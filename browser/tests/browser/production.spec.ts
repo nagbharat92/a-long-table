@@ -21,13 +21,14 @@ test('production home stays lightweight and every destination runs from a projec
   await expect(page.locator('canvas')).toHaveCount(0);
   expect(requests.some(url => /\/(phaser|world|reference-data|game-view)-[^/]+\.js/.test(url))).toBe(false);
   expect(await page.evaluate(() => Object.hasOwn(window, '__longTable'))).toBe(false);
-  for (const mode of ['play', 'island', 'character', 'foraging', 'navigation']) {
+  for (const mode of ['play', 'island', 'character', 'foraging', 'navigation', 'ui']) {
     await page.goto(`./#/${mode}?paused=1`);
     await expect(page.locator('canvas')).toHaveCount(1);
     await expect(page.locator('.stage-loading')).toHaveCount(0);
     await expect(page.getByRole('alert')).toBeHidden();
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await page.getByRole('button', { name: 'Fit view', exact: true }).click();
+    if (mode === 'island' || mode === 'ui') await page.getByRole('button', { name: 'Open game menu' }).click();
     await page.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.locator('canvas')).toHaveCount(0);
   }

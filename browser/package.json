@@ -7,11 +7,13 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5185 --strictPort",
+    "dev": "node scripts/parallel-preview.mjs",
+    "dev:hot": "vite --host 127.0.0.1 --port 5191 --strictPort",
     "build": "npm run fixtures:check && tsc --noEmit && vite build && node scripts/check-build.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 5186 --strictPort",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "test:parallel": "playwright test --config tests/parallel-preview.config.mjs",
     "test:production": "npm run build && playwright test --config playwright.production.config.ts",
     "check": "npm run test:production && npm test && npm run test:browser",
     "fixtures:pack": "node scripts/pack-references.mjs",

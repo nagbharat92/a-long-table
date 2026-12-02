@@ -21,11 +21,11 @@ async function clickWorld(page: Page, point: Point): Promise<void> {
   await page.mouse.click(screen.x, screen.y);
 }
 
-test('home exposes all five destinations and does not run a game', async ({ page }) => {
-  await page.goto('/');
+test('home exposes all six destinations and does not run a game', async ({ page }) => {
+  await page.goto('/#/');
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toHaveAttribute('href', '#/play');
-  for (const name of ['Island Explorer', 'Character Explorer', 'Foraging Explorer', 'Navigation Explorer']) {
+  for (const name of ['Island Explorer', 'Character Explorer', 'Foraging Explorer', 'Navigation Explorer', 'UI Explorer']) {
     await expect(page.getByRole('link').filter({ has: page.getByRole('heading', { name, exact: true }) })).toBeVisible();
   }
   await expect(page.locator('canvas')).toHaveCount(0);
@@ -33,9 +33,10 @@ test('home exposes all five destinations and does not run a game', async ({ page
 });
 
 test('each explorer opens directly and tears down on returning home', async ({ page }) => {
-  for (const mode of ['play', 'island', 'character', 'foraging', 'navigation']) {
+  for (const mode of ['play', 'island', 'character', 'foraging', 'navigation', 'ui']) {
     await openMode(page, mode);
     expect(await page.evaluate(() => window.__longTable?.mode)).toBe(mode);
+    if (mode === 'island' || mode === 'ui') await page.getByRole('button', { name: 'Open game menu' }).click();
     await page.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.locator('canvas')).toHaveCount(0);
     expect(await page.evaluate(() => window.__longTable)).toBeUndefined();
@@ -87,6 +88,7 @@ test('island elevation is separate, inspectable and deterministic', async ({ pag
   expect(baseline.ramps).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Levels', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Levels', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Open developer tools' }).click();
   await page.getByRole('button', { name: 'Reset this explorer' }).click();
   expect(await page.evaluate(() => Array.from(window.__longTable!.world.heights.slice(1000, 1020)))).toEqual(baseline.samples);
   await page.getByRole('spinbutton', { name: 'Seed', exact: true }).fill('-1');
@@ -152,7 +154,7 @@ test('navigation marking changes walkability and reset restores the fixture', as
 
 test('portrait layout stays within viewport and camera coordinates round trip', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto('/');
+  await page.goto('/#/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await openMode(page, 'island');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -187,7 +189,7 @@ test('fractional display density preserves pointer mapping after zoom', async ({
   const context = await browser.newContext({
     viewport: { width: 1100, height: 760 },
     deviceScaleFactor: 1.25,
-    baseURL: process.env.APP_URL ?? 'http://127.0.0.1:5185',
+    baseURL: process.env.APP_URL ?? 'http://127.0.0.1:5195',
   });
   const page = await context.newPage();
   try {

@@ -1,6 +1,6 @@
 import './styles.css';
 import './debug';
-import { destinations, destinationById } from './destinations';
+import { destinations, destinationById, type AppDestinationId } from './destinations';
 import type { CharacterMode, DestinationId, Point, World } from './core/contracts';
 import type { GameView } from './render/game-view';
 
@@ -42,7 +42,7 @@ function button(label: string, action: () => void, attributes: Record<string, st
   return node;
 }
 
-function preview(id: DestinationId, alt: string): HTMLImageElement {
+function preview(id: AppDestinationId, alt: string): HTMLImageElement {
   return element('img', {
     class: 'preview',
     src: `${base}previews/${id}.png`,
@@ -584,6 +584,29 @@ async function route(): Promise<void> {
       element('a', { class: 'button', href: '#/' }, 'Home'),
     );
     root.replaceChildren(content);
+    return;
+  }
+  if (destination.id === 'island' || destination.id === 'ui') {
+    const signal = routeController.signal;
+    try {
+      const mount = destination.id === 'ui'
+        ? (await import('./ui-explorer')).mountUiExplorer
+        : (await import('./island-explorer')).mountIslandExplorer;
+      if (signal.aborted) return;
+      const view = await mount(root, parameters, signal);
+      if (signal.aborted) view?.destroy();
+      else activeView = view;
+    } catch (cause) {
+      if (signal.aborted) return;
+      console.error('[a long table]', cause);
+      const recovery = element('main', { class: 'empty' });
+      recovery.append(
+        element('h1', {}, 'This explorer could not open.'),
+        element('p', { role: 'alert' }, cause instanceof Error ? cause.message : String(cause)),
+        element('a', { class: 'button', href: '#/' }, 'Home'),
+      );
+      root.replaceChildren(recovery);
+    }
     return;
   }
   await renderRuntime(destination.id, parameters, revision);

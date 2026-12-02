@@ -1,7 +1,9 @@
 import type { DestinationId } from './core/contracts';
 
+export type AppDestinationId = DestinationId | 'ui';
+
 export interface Destination {
-  id: DestinationId;
+  id: AppDestinationId;
   title: string;
   description: string;
   detail: string;
@@ -42,6 +44,13 @@ export const destinations: readonly Destination[] = [
     title: 'Navigation Explorer',
     description: 'Where we can walk, and how we get there.',
     detail: 'Inspect routes, movement costs and clearance. Paint a test world.',
+    experimental: true,
+  },
+  {
+    id: 'ui',
+    title: 'UI Explorer',
+    description: 'The shared controls, patterns and small details around the world.',
+    detail: 'Try the real game UI against a live island scene.',
     experimental: true,
   },
 ];
