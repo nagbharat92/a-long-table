@@ -40,7 +40,9 @@ test('pilot scopes classify private and shared source correctly', () => {
   expect(affectedRoutes(['src/tree-source/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
   expect(affectedRoutes(['src/character-family/core/character-species.ts'], scopes)).toEqual(['/character']);
   expect(affectedRoutes(['src/foliage-family/core/tree-motion.ts'], scopes)).toEqual(['/foliage', '/trees', '/foraging']);
-  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/island', '/navigation']);
+  expect(affectedRoutes(['src/world-family/core/navigation.ts'], scopes)).toEqual(['/style', '/island', '/navigation']);
+  expect(affectedRoutes(['src/pilot/retained-study.ts', 'src/pilot/viewport-camera.css'], scopes)).toEqual(['/style', '/island', '/navigation']);
+  expect(affectedRoutes(['src/style-study/recipe.ts'], scopes)).toEqual(['/style']);
   expect(affectedRoutes(['src/pilot/home.ts'], scopes)).toEqual(['/', '/ui']);
   expect(affectedRoutes(['src/pilot/play.ts'], scopes)).toEqual(['/play']);
   expect(affectedRoutes(['src/pilot/pilot.css'], scopes)).toBeNull();

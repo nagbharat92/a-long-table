@@ -7,6 +7,7 @@ import { WATER_MAX_DEPTH } from './island-water-color';
 import { projectedWaterColor } from './island-water-projection';
 import type { WaterSettings } from './island-water-settings';
 import type { CloudReflectionField } from './island-cloud-reflections';
+import type { IslandTreatment } from './island-treatment';
 
 interface OceanCamera {
   width: number;
@@ -25,6 +26,7 @@ interface OceanCamera {
   lighting?: boolean;
   cloudAt?: (x: number, y: number) => number;
   cloudReflection?: CloudReflectionField;
+  treatment?: IslandTreatment;
 }
 
 export class IslandOceanBackdrop {
@@ -48,6 +50,7 @@ export class IslandOceanBackdrop {
   private cloudTime = NaN;
   private cloudAt?: (x: number, y: number) => number;
   private cloudReflection?: CloudReflectionField;
+  private treatment?: IslandTreatment;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d');
@@ -76,6 +79,7 @@ export class IslandOceanBackdrop {
     const key = `${m}:${scale}:${camera.origin.x}:${camera.origin.y}:${camera.projection}:${camera.camera?.yaw}:${camera.camera?.center.x}:${camera.camera?.center.y}:${Boolean(camera.surfaceSun)}:${Boolean(camera.surfaceHighlights)}:${Boolean(camera.cloudAt)}:${Boolean(camera.cloudReflection?.enabled())}`;
     if (this.ocean !== ocean || this.key !== key || !this.frame
       || this.waterSettings !== camera.waterSettings || this.patches !== camera.patches || this.cloudReflection !== camera.cloudReflection
+      || this.treatment !== camera.treatment
       || this.colorPatches !== (camera.colorPatches !== false) || this.lighting !== (camera.lighting !== false)
       || startX < this.left || startY < this.top
       || startX + visibleColumns > this.left + this.width || startY + visibleRows > this.top + this.height) {
@@ -97,6 +101,7 @@ export class IslandOceanBackdrop {
       this.points = points;
       this.response = camera.surfaceSun ? createWaterSurfaceResponse(camera.surfaceSun, camera.projection, camera.camera, camera.cloudReflection) : undefined;
       this.cloudReflection = camera.cloudReflection;
+      this.treatment = camera.treatment;
       this.highlights = Boolean(camera.surfaceHighlights);
       this.waterSettings = camera.waterSettings;
       this.patches = camera.patches;
@@ -137,7 +142,7 @@ export class IslandOceanBackdrop {
         const lit = this.lighting ? this.frame.shade(i, body) : body;
         const color = this.response ? this.response(lit, x, y, seconds, 0, this.frame.visibility[i] / 255,
           1, undefined, this.cloudAt?.(x, y) ?? 1) : lit;
-        this.image.data.set(color, offset);
+        this.image.data.set(this.treatment ? this.treatment.water(color, x, y) : color, offset);
       }
     }
     this.context.putImageData(this.image, 0, 0);

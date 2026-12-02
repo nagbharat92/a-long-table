@@ -25,6 +25,7 @@ import { createIslandShoreMesh, shoreMeshSample, shoreMeshTriangles, type Island
 import { cloudTransmission } from './island-cloud-shadows';
 import { cloudLitChannel } from './island-cloud-lighting';
 import type { CloudReflectionField } from './island-cloud-reflections';
+import type { IslandTreatment } from './island-treatment';
 
 export { ISLAND_SEA } from './island-shore-water';
 export { createCoastField } from './island-shore-field';
@@ -104,7 +105,10 @@ export function createIslandEnvironment(
   const cloudReflection: CloudReflectionField = {
     seed: world.seed, seconds: () => cloudSeconds, enabled: () => cloudsEnabled && cloudReflectionsEnabled,
   };
-  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
+  let groundVisibility: ((point: LandVertex) => number) | undefined;
+  let treatment: IslandTreatment | undefined;
+  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled,
+    point => groundVisibility?.(point) ?? 1, () => treatment);
   const unlitOcean = createIslandOcean(world.seed);
   let waterDepth: IslandWaterDepth | undefined;
   let depthLand = island.triangles, depthBed = island.beach.underwaterTriangles;
@@ -150,6 +154,11 @@ export function createIslandEnvironment(
     shadowSeabed = island.beach.underwaterTriangles;
   }
   return {
+    get treatment() { return treatment; },
+    setTreatment(next: IslandTreatment | undefined): void {
+      if (next === treatment) return;
+      treatment = next;
+    },
     get surface() { return surface; },
     get shore() { return shore; },
     get shoreMesh() { return beachMesh(); },
@@ -161,6 +170,12 @@ export function createIslandEnvironment(
       waterSettings = freezeWaterSettings(settings);
     },
     get sun() { return sun; },
+    setGroundVisibility(visibility: ((point: LandVertex) => number) | undefined): void {
+      if (visibility === groundVisibility) return;
+      groundVisibility = visibility;
+      // Invalidate the terrain atlas without rebuilding unchanged terrain shadow geometry.
+      sun = { ...sun };
+    },
     get cloudsEnabled() { return cloudsEnabled; },
     get cloudSeconds() { return cloudSeconds; },
     get cloudReflectionsEnabled() { return cloudReflectionsEnabled; },
@@ -201,9 +216,9 @@ export function createIslandEnvironment(
         && !inspect;
       const shadeTriangle = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
         const base = colors.levels[triangle.level];
-        const weight = triangle.level === 0 && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
-          ? surface.mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
-        const road = surface.roadColor(point.x, point.y);
+        const weight = triangle.plane === 'top' && !triangle.submerged
+          ? surface.mainRoad?.coverage(point.x, point.y, point.z) ?? 0 : 0;
+        const road = surface.roadColor(point.x, point.y, point.z);
         return [
           base[0] + (road[0] - base[0]) * weight,
           base[1] + (road[1] - base[1]) * weight,
@@ -403,8 +418,9 @@ export function createIslandEnvironment(
             ? surfaceResponse(composite, points[i * 2], points[i * 2 + 1], seconds, t, oceanFrame.visibility[i] / 255,
               1, normal, cloudActive ? cloudAt(points[i * 2], points[i * 2 + 1]) : 1)
             : composite;
-          const result = foam > 0 ? compositeWaterFoam(water, foam,
+          const rawResult = foam > 0 ? compositeWaterFoam(water, foam,
             wState.lighting ? oceanFrame.shade(i, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;
+          const result = treatment ? treatment.water(rawResult, points[i * 2], points[i * 2 + 1]) : rawResult;
           const coverage = dry ? wash : 1;
           for (let channel = 0; channel < 3; channel++) {
             const sand = original[offset + channel] * (1 - (dry ? wetness * 0.18 : 0));
@@ -505,8 +521,9 @@ export function createIslandEnvironment(
               ? surfaceResponse(composite, point.x, point.y, seconds, transmission, waveOcean.visibility[cursor] / 255, 1, normal,
                 cloudActive ? cloudAt(point.x, point.y, point.z) : 1, point.z)
               : composite;
-            const color = foam > 0 ? compositeWaterFoam(water, foam,
+            const rawColor = foam > 0 ? compositeWaterFoam(water, foam,
               wState.lighting ? waveOcean.shade(cursor, WATER_FOAM_COLOR) : WATER_FOAM_COLOR) : water;
+            const color = treatment ? treatment.water(rawColor, point.x, point.y) : rawColor;
             for (let channel = 0; channel < 3; channel++) {
               raster.pixels[pixel + channel] = Math.round(raster.pixels[pixel + channel] * (1 - opacity) + color[channel] * opacity);
             }

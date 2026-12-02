@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
-const dist = new URL('../dist/', import.meta.url);
+const dist = new URL(process.env.STUDY_BUILD_DIR ?? '../dist/', import.meta.url);
 const files = await readdir(dist, { recursive: true });
 const retired = files.filter(path => /^(?:world-family\/v1|versions\/island-v1|previews)(?:\/|$)/.test(path));
 if (retired.length) {
@@ -40,8 +40,17 @@ const budgets = [
   // Cloud-field CPU/GLSL, lighting and independent controls add 12 KB raw / 3 KB gzip.
   // Opt-in cloud reflection CPU/GLSL and comparison controls add 6 KB raw / 2 KB gzip.
   // Water absorption, caustics and fine refraction have a 4 KB raw / 2 KB gzip allowance.
-  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000 + 12_000 + 6_000 + 4_000],
-  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768 + 3_000 + 2_000 + 2_000],
+  // Full-climb circular bend fitting adds 2 KB raw / 1 KB gzip; Home is unchanged.
+  // The isolated style-study adapter adds 2 KB raw / 1.5 KB gzip; Home limits stay fixed.
+  // Style-only deterministic foliage, existing-art reuse and CPU/GPU depth integration:
+  // a separate bounded 10 KB raw / 4 KB gzip feature allowance. Home stays unchanged.
+  // Dense typed pockets and world-space tree shadows reuse the tree study filters:
+  // bounded follow-up allowance of 4 KB raw / 2 KB gzip, never on Home.
+  // Four-style comparison: material ramps, generated CPU/GLSL water and native selector.
+  // The study entry including foliage measures ~14.8 KB raw / 7 KB gzip.
+  // Comparison follow-up is bounded at 10 KB / 4 KB gzip. Home stays fixed.
+  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000 + 12_000 + 6_000 + 4_000 + 2_000 + 2_000 + 10_000 + 4_000 + 10_000],
+  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768 + 3_000 + 2_000 + 2_000 + 1_024 + 1_536 + 4_000 + 2_000 + 4_000],
 ];
 for (const [label, actual, limit] of budgets) {
   console.log(`${label}: ${actual} / ${limit} bytes`);

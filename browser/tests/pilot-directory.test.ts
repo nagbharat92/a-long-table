@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { explorers, resolveRoute, routeTitle } from '../src/pilot/directory';
 
 describe('explorer hierarchy', () => {
+  it('uses the short style-study title', () => {
+    expect(routeTitle('style')).toBe('Style');
+  });
   it('uses Home as the entry point and separates gameplay and tooling from explorers', () => {
     expect(resolveRoute('', new URLSearchParams())).toBe('home');
     expect(resolveRoute('/', new URLSearchParams())).toBe('home');

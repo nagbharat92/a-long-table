@@ -13,6 +13,8 @@
 .p-world-version { font-size: 13px; margin-bottom: 20px; }
 .p-world-family .p-world-status { display: block; font-size: 13px; color: var(--game-muted); margin-top: 12px; font-variant-numeric: tabular-nums; }
 .p-world-family .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.p-style-study .style-zoom { position: absolute; z-index: 3; top: 12px; right: 12px; margin: 0; }
+.p-style-study .style-zoom .p-button { min-width: 44px; min-height: 44px; }
 .p-world-family .p-session-controls .p-choices + .p-choices { margin-top: 10px; }
 .p-world-family .p-tools label { display: grid; gap: 6px; font-size: 13px; }
 .p-world-family .p-tools label + label { margin-top: 12px; }

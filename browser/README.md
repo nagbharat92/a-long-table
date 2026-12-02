@@ -1,5 +1,177 @@
 # a long table: browser edition
 
+Browser tabs use short demo-only names through `pilot/title.ts` and the route
+directory: **Style** for this study, with readable defaults for future demos.
+This title-only integration does not change rendering or held-preview updates.
+
+Style and Island Explorer share the checkout-local `pilot/study`, `retained-study`
+and `study-navigation` adapters. One/Four retains at most four generated islands,
+creates missing views once, and pauses hidden renderers. Generate random replaces
+only visible subjects with distinct seeds, preserving settings and cameras.
+`studyView=grid` and `studySeeds` persist layout and subjects alongside existing URLs.
+Each bottom strip has plain seed text, rotation, zoom and Fit. Drag/WASD pans,
+wheel zoom is pointer-anchored, two-finger scroll pans, and ctrl-wheel/pinch zooms.
+Fit/0 recenters with padding; zoom is bounded to 1–6 times Fit with recoverable pan.
+Cameras are independent per cell and layout. Settings reach all cached views.
+Held updates still require the tab's explicit Apply. Apply/reload loses in-memory
+cameras and clocks, not URL settings or seeds. Synthetic gestures do not verify
+native Mac trackpad behavior.
+
+## Isolated island style study
+
+This checkout is the standalone style lab on `prototype/style-study`, based on
+main commit `4634835` plus the uncommitted island/road changes copied on
+November 16, 2026. Main and the existing studies are not modified by this lab.
+The copied baseline is intentionally retained as uncommitted changes here.
+
+Run `npm run dev` from this checkout's `browser` directory and open
+<http://127.0.0.1:5195/#/style>. Opening the preview root also selects this route.
+The initial seed is 902479 with roads, cloud shadows, cloud reflections and foliage on.
+The **Visual style** selector compares four coordinated treatments:
+
+| Style | Treatment |
+| --- | --- |
+| Baseline | Original terrain, water, approved foliage artwork and shadows, unchanged. |
+| Patterned diorama | Blue-gray cliffs, lively yellow-green foliage, golden sand, deep shadow clusters and selective ordered shading transitions. |
+| Soft storybook pixels | Warm greens, creamy beaches, muted blue water, broad gentle clusters and restrained shadow dithering. |
+| Graphic coastal | Clean grass planes, bold cliffs, distinct shore bands and fewer tonal steps for readability. |
+
+The presets are material-aware terrain, road, sand, ocean and foliage palettes, not a
+CSS tint. The island, scatter, silhouettes, light direction
+and geometry do not change. No splat renderer, props or buildings are added.
+
+The `/style` side panel contains only **Visual style** and **GPU finish**.
+Zoom/fit and quarter-turn rotation remain on stage. Generic generation, roads,
+layers, lighting, water, clouds, diagnostics and projection controls stay on
+`/island`, unchanged. Their existing URL parameters still support reproducible
+inspection links on `/style`. The visual reference is linked below rather than
+occupying the editing panel.
+
+The live GPU finish has strength, contrast, lightness, color strength, tone banding,
+dither amount and dither scale. Tone banding mixes an eight-step color quantization
+into the lit scene; ordered 4×4 dithering controls its transitions. Scale is in
+framebuffer pixels and is screen-aligned, not world-aligned. Dither controls are
+disabled until tone banding is enabled. Finish strength blends only these GPU
+adjustments, not the baked palette itself. It is disabled at neutral settings,
+with an explanation to change contrast, lightness, color strength or tone banding
+first. Strength zero bypasses the finish and disables dependent controls while
+adjustments exist; a neutral zero-strength URL keeps the adjustment controls
+available so editing cannot get stuck. This optional post-lighting GPU pass affects visible
+terrain, foliage, shadows and water together, without changing their geometry,
+light direction or shadow placement. It is not a replacement material or lighting
+model. Defaults bypass the pass entirely, retaining the exact approved baseline
+and preset pixels. Selecting a palette restores those defaults. **Reset style**
+resets only the GPU finish for the selected palette, not the scene or camera.
+
+Live edits coalesce to one animation-frame draw and URL write. They bind uniforms
+and copy the current framebuffer on the GPU: no CPU atlas recoloring, shader
+compilation, renderer recreation, surface sampling or clock advancement.
+One finish texture is allocated lazily and resized only when the viewport changes.
+The existing palette selector remains a slower CPU-baked starting point; it can
+replace color atlases and water shaders. The panel explicitly distinguishes this
+from uniform-only GPU editing. WebGL/depth-texture unavailability, context loss and
+non-environment inspection views disable editing instead of claiming GPU success.
+CPU fallback displays the selected baked palette read-only; GPU finish values
+remain in the URL for a later supported reload.
+
+Recipe fields persist as `styleStrength`, `styleContrast`, `styleLight`,
+`styleColor`, `styleBands`, `styleDither`, `styleScale`. Missing fields use neutral
+defaults; duplicate, empty and non-finite fields are rejected, finite out-of-range
+values clamp to the slider bounds and pixel scale rounds to an integer.
+Seed, view and render settings persist in the style route, including explicit
+`style=baseline`; allowed variants
+are `style=diorama`, `style=storybook` and `style=coastal`. Unknown or duplicate style
+values show an error. Switching styles preserves the live seed, camera, projection,
+zoom, pan, foliage, sun/water settings and both animation clocks. Use
+`water=still&cloudMotion=still` for a paused comparison. Reload/apply still resets
+zoom, pan and animation clocks, just as before.
+The [Asobodesign reference](https://x.com/asobodesign/status/2121932055265378709)
+informs the diorama's separated blue-gray shadows, lime highlights and ordered
+pixel transitions, not scene content or a claimed rendering technique. Its
+implementation is not assumed to be Gaussian splatting.
+Home's existing size limits are unchanged.
+
+The default foliage layer adds deterministic bush-dominant thickets,
+tree-dominant groves and mixed woodland pockets only in
+this style demo. `foliage=0` is an explicit, reload-safe baseline opt-out (also
+preserved when changing seed, projection or view). Trees reuse `tree-assets`
+recipes and `drawTree`; shrubs reuse `bush-appearance` and `drawBushPreview`.
+Placement samples the actual top-surface mesh and grass materials, rejecting
+slopes, sand, water, roads, commons/frontage and a footprint-sized margin around
+cliffs. Irregular pocket boundaries, overlapping crowns and tightly spaced
+understory create higher local densities, with deliberately unplanted corridors
+between pockets. Placement clearance uses the full artwork footprint, independently
+of the smaller within-pocket spacing. Upright sprites face
+the camera during orbit and share terrain's depth buffer before water compositing;
+the CPU fallback uses the same per-height depth test. Elevation plan shows compact
+artwork footprints. Diagnostics and hidden mesh layers do not acquire foliage.
+Baseline foliage retains its authored colors; variants recolor the same opaque
+pixels without changing alpha, recipes, scatter or silhouettes. No wind is added. Tree cast
+shadows project the approved alpha cutouts in world space onto same-height
+supported grass, facing the sun rather than the camera. They reuse the existing
+tree shadow study's quality and hard/filtered/contact sampling, then attenuate
+terrain direct light through the existing sun shader in both GPU texture bakes
+and CPU rendering. Direction, elevation, intensity, strength, sky fill and
+softness remain coherent with terrain lighting. Shadows do not cross onto roads,
+commons, beaches, slopes, cliffs or water; higher/lower terraces are deliberately
+not receivers. There are no bush shadows or foliage-on-foliage shadows.
+Elevation plans and unlit diagnostics have no cast shadows. Setting `foliage=0`
+also removes all its shadows and restores the baseline.
+Read-only counts, pocket compositions, elevated placements, seed and a deterministic
+signature are available at `window.__pilot.snapshot().foliage`.
+The feature has a separate bounded 10 KB raw / 4 KB gzip allowance; the original
+adapter and Home limits remain unchanged. Dense pockets and cast shadows have a
+further bounded 4 KB raw / 2 KB gzip allowance. Other studies do not mount this layer.
+
+Style recipes, GPU finish and the selector stay inside the lazy `src/style-study` boundary.
+`treatments.ts` owns material ramps, ordered coverage and matching generated water
+GLSL. Shared renderers accept the optional typed `IslandTreatment` contract:
+terrain and tree/terrain shadows are shaded through the existing lighting before
+material-specific tonal clustering; foliage sprites are recolored once per cached
+recipe/style; water is treated in its existing CPU/GPU composite and CPU ocean
+backdrop loops. There is no additional full-frame CPU image scan. World-space
+patterns follow the terrain/water, including negative coordinates. Foliage patterns
+are sprite-local so the authored billboard artwork stays coherent during orbit.
+Palette switches replace GPU color programs/atlases, not terrain or camera state.
+The shared renderer accepts an optional typed `IslandGPUFinish`; `/island` never
+supplies it and allocates no finish program or texture.
+The additional comparison feature has a bounded 10 KB raw / 4 KB gzip allowance;
+Home budgets stay unchanged.
+
+Elevation plans, blockout, checker, wireframe, material regions, ground masks and
+non-default layer inspections bypass style treatment. Their original meanings and
+foliage rules remain intact. CPU/GPU water use the same palette and ordered
+thresholds, although the existing rasterization, refraction and minification paths
+are not pixel-identical across backends. Cloud lighting remains continuous between
+the treated terrain's lit/ambient clusters; this is not a new fully quantized
+lighting model. Bright accents reuse existing highlights; no glow pass is added.
+Color atlas rebuilding is synchronous, not a scene regeneration: the matched
+headless review measured about 0.7–1.2 seconds per GPU variant and 2.1 seconds
+for CPU fallback on these two seeds. This is not a zero-latency shader-uniform
+switch; per-frame rendering does not add a CPU postprocess. The separate live GPU
+finish sliders do not use that baked-palette path.
+
+The existing watched-build preview holds updates per tab by default. Applying
+an update is explicit and resets unsaved runtime state. Style-private source
+updates affect `/style`; shared island sources affect `/style`, `/island` and
+`/navigation`; unknown/shared app sources conservatively notify every tab.
+Dependencies are installed per checkout. No production HMR controls are added.
+The local preview is session-attached; rerun the command if the process stops.
+
+Focused checks: `npm test -- tests/style-study.test.ts tests/style-foliage.test.ts tests/style-treatments.test.ts tests/style-recipe.test.ts`, `npm run build`, and
+`npx playwright test --config playwright.style.config.ts`. Browser checks use
+their own production preview on port 5196, never the main project's ports.
+GPU checks instrument compilation, texture uploads, CPU readbacks and draw calls,
+verify RAF coalescing, exact reset/bypass, URL reload, scene/clock invariance,
+GPU-unavailable/context-loss disabling and the unchanged `/island` baseline.
+Desktop/mobile comparison screenshots are in `test-results/style-gpu/`.
+`node scripts/capture-style-comparison.mjs` uses its own headless contexts against
+the existing port 5195 preview (override with `STYLE_PREVIEW_URL`), without changing
+servers or user tabs. It records matched paused desktop, close-up, mobile,
+second-seed reverse-view and CPU scenes plus snapshots in
+`test-results/style-comparison/evidence.json`. Read-only CPU scenes use explicit
+style URLs; their timing includes a route load, not a live palette switch.
+
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
 ## Integrated island review
@@ -82,11 +254,11 @@ npm run dev
 
 Open <http://localhost:5185/>.
 
-**Current V2 ascent rule:** Gullies only. Generated stairs and their fitting/fallback code are retired. Earlier dated notes mentioning V2 stairs describe superseded behavior; the gully-only decision below is authoritative. Beach roads stop before supported gully mouths, never at unbuilt source connections.
+**Current V2 ascent rule:** Gullies only. Generated stairs and their fitting/fallback code are retired. Earlier dated notes mentioning V2 stairs describe superseded behavior; the gully-only decision below is authoritative. The shared road now continues through a reachable gully onto its upland; it never targets an unbuilt source connection.
 
 **Current beach-road origin rule:** Only connected coastal sand patches of at least 512 square world units qualify for roads. Smaller shores remain untouched and do not influence commons placement or count as failed connections. The road readout counts eligible beaches and separately reports small shores skipped. This supersedes the earlier one-road-from-every-beach rule; beach and island geometry are unchanged.
 
-**Current beach-road connectivity rule:** The beach network and village commons do not require uplands or a supported gully. Flat islands also receive a shared lowland center. A reachable gully adds an optional approach that stops before the climb; it never gates beach-road generation. Each commons mouth has an aligned outer lead-in so a valid route is not rejected because its final grid step points sideways or back out. Roads may share an existing mouth when no additional spaced entrance fits, rather than dropping an otherwise reachable beach. Full-width grassy clearance, settlement frontage and the small-shore exclusion remain unchanged. The earlier gully-required behavior is superseded.
+**Current beach-road connectivity rule:** The beach network and village commons do not require uplands or a supported gully. Flat islands also receive a shared lowland center. A reachable gully adds an optional shared approach and climb; it never gates beach-road generation. Each commons mouth has an aligned outer lead-in so a valid route is not rejected because its final grid step points sideways or back out. Roads may share an existing mouth when no additional spaced entrance fits, rather than dropping an otherwise reachable beach. Full-width grassy clearance, settlement frontage and the small-shore exclusion remain unchanged. The earlier gully-required behavior is superseded.
 
 **Beach entrance rule, corrected November 15, 2026:** The earlier small-flare and road-fading-onto-sand treatment is rejected. Each path opens into a concave funnel: quarter-circle shoulders widen from the four-unit road toward the beach, with an eight-unit fillet radius. Their width follows distance to the actual dry-sand boundary, not a straight invented beach edge. Only supported lowland grass is overlaid; the beach itself is never recolored or reshaped. Beach sand covers the mouth and thins inland over the road, reaching farther along the edges than the center. It uses the existing dry-sand texture and finish, not a new sand tint. Small deterministic variations affect the inland reach rather than adding scattered grain. Shared trunks, commons, wet sand, lower treads and island geometry remain unchanged by the entrance treatment. Oblique views, turns and the elevation plan share the same world-space shape and sand field; diagnostic masks retain the original materials.
 
@@ -94,13 +266,19 @@ The visual target is Bharat's concave funnel and sand-carry direction. The inspe
 
 **Junction and commons correction (November 15, 2026):** The village commons is now a true twelve-unit-radius circle, sampled on the one-unit pixel grid. Seeded radial lobes and the former two-unit outline quantization are removed. This supersedes the irregular-commons description below; the conservative site/frontage reservation remains unchanged. Road mouths still attach to its boundary rather than crossing its interior.
 
-Beach approaches reserve an eight-unit beach-aligned lead before searching or merging inland. Up to eight spaced entrance candidates per connected lowland region can be tried. The complete widened footprint is checked with the same coverage routine used to draw it, so a supported centerline cannot hide a clipped shoulder. Unsupported sites are rejected rather than straightened into elbows. Remaining abrupt approach corners are rounded with terrain-checked tangent joins, preserving already shared tails; candidates retaining turns of sixty degrees or more are rejected. A three-unit morphological closing of the combined beach/road outline fills small reentrant grass wedges locally at beach junctions, without blurring the pixel grid, changing sand, crossing protected terrain, or modifying the commons. The approved broad concave funnels and inland sand carry are retained. The lazy-loaded fitting and outline code has a bounded additional 2 KB raw / 1 KB gzip allowance; Home limits are unchanged.
+Beach approaches reserve an eight-unit inland lead before searching or merging. The road-to-mouth tangent may curve within a 45-degree inland cone; the cubic mouth preserves its road tangent and still meets the beach boundary normally. Full widened-footprint fitting, rather than a rigid near-straight heading cutoff, remains required. Up to eight spaced entrance candidates per connected lowland region can be tried. The complete widened footprint is checked with the same coverage routine used to draw it, so a supported centerline cannot hide a clipped shoulder. Unsupported sites are rejected rather than straightened into elbows. Remaining abrupt approach corners are rounded with terrain-checked tangent joins, preserving already shared tails; candidates retaining turns of sixty degrees or more are rejected. A three-unit morphological closing of the combined beach/road outline fills small reentrant grass wedges locally at beach junctions, without blurring the pixel grid, changing sand, crossing protected terrain, or modifying the commons. The approved broad concave funnels and inland sand carry are retained. The lazy-loaded fitting and outline code has a bounded additional 2 KB raw / 1 KB gzip allowance; Home limits are unchanged.
+
+**Ground-level gully junctions (November 16, 2026):** A gully's visible, flat terminal pocket at height zero is walkable ground shared by the lowland road network, not an obstacle to route around. The shared approach begins at the uphill edge of that landing, where the actual grade starts. Beach branches can merge across the landing into the same commons-bound trunk; the uphill continuation starts at that same network endpoint. This removes artificial beachward hooks caused by excluding the entire gully footprint, without adding separate crossing road strips. The exception is limited to the last flat, zero-height pocket: slopes, banks, raised pockets, beach sand and unsupported mesh remain blocked to lowland planning. Commons and settlement frontage remain outside the landing. Terrain and beach masks are unchanged.
 
 **Current road-layout rule (November 15, 2026):** Roads form a shared network rooted at the commons, not independent overlapping beach-to-center lines. Aligned approaches within 45 degrees seek a merge when they remain within six road widths for six road widths of travel and can retain at least six road widths of shared trunk. Actual road contact joins immediately, even when the original commons mouths differ. Only the new branch is curved into the junction; it then follows the existing root-directed geometry without splitting again. Crossings encountered during shaping are absorbed into the first existing road rather than left as X junctions or triangles. Roads terminate at the commons boundary and blend into its filled surface. Full-width clearance is required for every merge, so nearby roads across cliffs or sand never snap together.
 
 Long approaches prefer open lowland corridors over cliff-hugging shortcuts. New, unshared stretches can take a broad, deterministic bow into clear ground, capped at five road widths of displacement and 25% additional length per shaping operation. The bow fades at its ends and contracts near obstacles; short roads and constrained corridors need not curve. Shared trunks are never reshaped independently for each beach. This supersedes the earlier same-mouth-only merge and shortest-distance-led appearance; commons siting and island geometry remain unchanged.
 
-**Main-road prototype:** In Whole island, enable **Main road prototype**, or open `#/island?seed=902479&mainRoad=1`. Four-unit-wide beach approaches meet a filled village commons on broad lowland grass below the uplands. The commons uses the same sunlit road material, a roughly twelve-unit radius, restrained irregularity and two-unit square-stepped edges. Site selection prioritizes reachable beaches, then balances their approach distances with proximity to a supported gully. Six units of surrounding frontage are required, beyond the commons boundary and road clearance; this is a planning allowance, not a building placement. Roads use spaced, gently flared mouths, with nearby approaches sharing a trunk and entrance. Searches stay outside the commons until their assigned mouth. One shared upland branch stops just outside an existing downhill gully mouth, before the climb. No circle is squeezed into narrow terrain and no fallback gully is invented: disconnected beaches and unsupported sites are reported explicitly. This is a provisional settlement anchor only, with no buildings, props, fields, bridges or terrain changes. Planning uses the visible top mesh, final sand mask and full-width clearance. The toggle defaults off, persists in the URL, and restores original ground when disabled. Oblique views, quarter turns, and the elevation plan share the same world-space network; the plan retains its elevation colours outside the roads. Blockout and material/mask diagnostics retain their existing meanings. This is a visual layout test, not gameplay navigation integration. Shared-network junction and curvature planning add a bounded 2 KB raw / 1 KB gzip to the earlier 9 KB / 2 KB prototype allowance, for 11 KB raw / 3 KB gzip total; initial-load budgets are unchanged.
+**Upland road continuation (November 15, 2026):** The optional shared commons-to-gully branch continues over the existing gully floor to an open arrival on the reached upland. This supersedes the earlier stop-before-the-climb rule, not the shared-network rules or gully geometry. The lowland branch normally reserves a terrain-checked four-to-eight-unit aligned lead at the foot. A nearby commons can connect directly at its facing perimeter instead of rejecting an otherwise aligned short approach. If a gully's nose meets beach sand, candidate side exits from its flat lower pocket are retained across connected lowland regions; the road does not cross sand or reshape the gully. The four-unit road follows the slope sections at their actual heights. Its internal turns now use true tangent circular arcs, preferring a three-road-width radius and never shrinking below two road widths. Straight-run space is reserved along both adjoining legs, with neighboring turns sharing the available length. This supersedes the earlier small quadratic rounds and quarter-size fallback, not just at the summit but throughout the climb. A side-entry bend uses the selected entry's position along the flat terminal pocket rather than detouring through its midpoint. Full-footprint fitting keeps the complete road width plus a half-unit spare shoulder on floors at least three road widths across; narrower gullies retain a quarter-unit shoulder instead of rejecting an otherwise supported broad turn. Banks, cliff faces, beach sand and other elevations at the same map coordinates are not painted. Full-climb circular fitting has a bounded additional 2 KB raw / 1 KB gzip lazy-code allowance; Home limits are unchanged.
+
+At the crest, the arrival is fitted as one heading-continuous road rather than a short lead connected to a separately chosen endpoint. Candidate curves preserve the outgoing gully tangent, use a minimum centerline bend radius of two road widths, and meet any final straight tangentially. Turning is capped at 120 degrees and travel at twelve road widths. Short optional leads are tested as part of the complete curve, never as forced elbows. Endpoints are ranked together with turn and curvature costs; candidates requiring tighter bends or unsupported road footprints are rejected and alternatives tried. The arrival endpoint must still have ten world units of clear ground in every direction, keeping the road edge at least eight units from higher tiers or drops. This supersedes both the earlier straight stub and the grid-connector-then-rounding approach. The rules apply to all seeds without seed-specific overrides. No castle footprint, gate, courtyard or second commons is placed. A constrained summit retains the fitted climb with an explicit partial result rather than forcing an extension. Missing connections to existing lowland gullies also report a partial result instead of describing the island as having no gully approach. The existing road toggle controls the entire route, including software, WebGL and elevation-plan rendering; material and ground-mask diagnostics stay unchanged. `mainRoad.ascentRoad` in the read-only snapshot reports status, height-bearing points, the summit entrance and any supported arrival; `mainRoad.uplandIssue` explains a missing lowland connection. Flat islands and gullies disconnected from the lowland network do not gain invented climbs.
+
+**Main-road prototype:** In Whole island, enable **Main road prototype**, or open `#/island?seed=902479&mainRoad=1`. Four-unit-wide beach approaches meet a filled village commons on broad lowland grass below the uplands. The commons uses the same sunlit road material and a true twelve-unit-radius circle with one-unit pixel-stepped edges. Site selection prioritizes reachable beaches, then balances their approach distances with proximity to a supported gully. Six units of surrounding frontage are required, beyond the commons boundary and road clearance; this is a planning allowance, not a building placement. Roads use spaced, gently flared mouths, with nearby approaches sharing a trunk and entrance. Searches stay outside the commons until their assigned mouth. One optional shared upland branch continues through the gully as described above. No circle is squeezed into narrow terrain and no fallback gully is invented: disconnected beaches and unsupported sites are reported explicitly. This is a provisional settlement anchor only, with no buildings, props, fields, bridges or terrain changes. Planning uses the visible top mesh, final sand mask and full-width clearance. The toggle defaults off, persists in the URL, and restores original ground when disabled. Oblique views, quarter turns, and the elevation plan share the same world-space network; the plan retains its elevation colours outside the roads. Blockout and material/mask diagnostics retain their existing meanings. This is a visual layout test, not gameplay navigation integration. Shared-network junction and curvature planning add a bounded 2 KB raw / 1 KB gzip to the earlier 9 KB / 2 KB prototype allowance, for 11 KB raw / 3 KB gzip total; initial-load budgets are unchanged.
 
 Home pairs a live island preview with pinned Play and a directory of complete explorer families: `#/character`, `#/foliage`, `#/island` and `#/navigation`. `#/ui` is development tooling. Old `#/foraging` and `#/trees` links open Foliage. Hash destinations work in static project subdirectories. Phaser and reference data remain separately chunked, but the live Home now requests them asynchronously. In `#/foliage?tab=trees`, the ground always matches the preview backdrop; **Sun and shadows** starts enabled and controls the cast shadows on the existing individual and layered tree previews. It shares the island sun's settings, defaults and URL parameters, but uses a 2D pixel approximation rather than the island's terrain shadow map. The transparent tree PNG export remains unchanged; this does not yet place trees on the island.
 
@@ -450,6 +628,8 @@ Generation is deterministic and capped at 256 scene attempts. Exhaustion reports
 Year-round accents add one small connected pocket of muted ochre/tawny foliage at a cluster edge. Green remains dominant. No more than eight construction sites, 10% of a scene or 25% of the selected group, locate that pocket. Both the warm pocket and the two or three green shade groups use actual merged crown silhouettes, composited back-to-front so foreground green foliage can overlap brown. The elliptical brown stencil and unrelated sinusoidal green colour masks were rejected. Each shade group contributes a small rise to the shared height field, giving it sun-facing volume and coherent shadows without adding separate render objects or tracing every dome. Other groups remain green, and some seeds have no warm pocket. Colour selection uses a separate seeded stream after layout. Warm shades do not depend on depth or calendar date. **Warm shrub pockets** defaults on; turning it off changes colour only, retaining the crown contours and raised volume without regenerating the scene. The URL preserves this comparison setting. Seasons, trees, berry bushes and island placement are unchanged.
 
 `src/core/contracts.ts` defines world, traversal and actor data. World generation and terrain classification live in `world.ts`, pathfinding in `navigation.ts`, and character/gathering state in `game.ts`. `src/render/` is the shared Phaser adapter. Destinations compose these modules instead of copying them.
+
+The world and character family paths for `sandy-steps`, `island-steps` and `island-contour-field` re-export the identical, stateless implementations in `src/render/`. This keeps one production copy while preserving family import paths, pixel recipes and generator isolation. Their shared source retains the default shared held-update scope; private family files retain their existing route scopes.
 
 `src/pilot/directory.ts` is the Home and route registry; `src/main.ts` mounts one explorer at a time and disposes its renderer and listeners on navigation. Home uses a live island. Hidden tabs pause simulation rather than replaying elapsed wall time.
 

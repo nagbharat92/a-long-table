@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { presentationImage } from './island-presentation';
 
-for (const seed of [902497, 902498, 902500, 902502, 5, 19]) {
+for (const seed of [902497, 902498, 902500, 902502, 902482, 902486, 902488, 902492, 5, 19]) {
   test(`all eligible beaches join the commons on seed ${seed}, including flat islands`, async ({ page }) => {
     await page.goto(`/#/island?version=v2&seed=${seed}&view=2&water=still&mainRoad=1`);
     const canvas = page.locator('[data-island-surface="true"]');
@@ -9,7 +9,8 @@ for (const seed of [902497, 902498, 902500, 902502, 5, 19]) {
     const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
       mainRoad: { beaches: number; routes: { beachId: number;
         mouth: { inlandLength: number; sandLength: number; outward: { x: number; y: number } } }[]; unconnected: unknown[];
-        uplandRoutes: unknown[]; commons: { center: { x: number; y: number }; radius: number } };
+        uplandRoutes: unknown[]; commons: { center: { x: number; y: number }; radius: number };
+        ascentRoad?: { status: string; points: { x: number; y: number; z: number }[]; arrival: { z: number } } };
     }).mainRoad);
     expect(network.beaches).toBeGreaterThan(0);
     expect(network.routes).toHaveLength(network.beaches);
@@ -22,6 +23,23 @@ for (const seed of [902497, 902498, 902500, 902502, 5, 19]) {
       expect(Math.hypot(route.mouth.outward.x, route.mouth.outward.y)).toBeCloseTo(1, 6);
     }
     expect(network.commons.radius).toBe(12);
+    const climb = network.ascentRoad?.points ?? [];
+    for (let i = 1; i < climb.length - 1; i++) {
+      const a = climb[i - 1], b = climb[i], c = climb[i + 1];
+      const cross = Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
+      if (cross < 1e-8) continue;
+      const radius = Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y)
+        * Math.hypot(c.x - a.x, c.y - a.y) / (2 * cross);
+      expect(radius).toBeGreaterThanOrEqual(8 - 1e-5);
+    }
+    if ([902482, 902486, 902488, 902492].includes(seed)) {
+      expect(network.uplandRoutes).toHaveLength(1);
+      expect(network.ascentRoad?.status).toBe('ready');
+      expect(network.ascentRoad!.points[0].z).toBe(0);
+      const height = seed === 902492 ? 16 : 8;
+      expect(network.ascentRoad!.points.at(-1)!.z).toBe(height);
+      expect(network.ascentRoad!.arrival.z).toBe(height);
+    }
     await expect(page.getByLabel('Main road status')).toContainText(
       `${network.beaches} of ${network.beaches} eligible beaches connected to the village commons`);
     if (seed === 5 || seed === 19) {
@@ -66,7 +84,9 @@ test('main road is opt-in, visible, reversible and reproducible without changing
   await expect(page.getByLabel('Main road status')).toContainText('2 of 2 eligible beaches connected to the village commons');
   const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
     mainRoad: { beaches: number; routes: { beachId: number }[]; unconnected: unknown[];
-      commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[] };
+      commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[];
+      ascentRoad: { status: string; points: { x: number; y: number; z: number }[];
+        summitEntrance: { z: number }; arrival: { x: number; y: number; z: number } } };
   }).mainRoad);
   expect(network.beaches).toBe(2);
   expect(network.routes).toHaveLength(2);
@@ -75,6 +95,12 @@ test('main road is opt-in, visible, reversible and reproducible without changing
   expect(network.commons.radius).toBe(12);
   expect(network.commons.entrances.length).toBeGreaterThanOrEqual(2);
   expect(network.uplandRoutes).toHaveLength(1);
+  expect(network.ascentRoad.status).toBe('ready');
+  expect(network.ascentRoad.points[0].z).toBe(0);
+  expect(network.ascentRoad.summitEntrance.z).toBe(8);
+  expect(network.ascentRoad.points.at(-1)).toEqual(network.ascentRoad.arrival);
+  expect(network.ascentRoad.arrival.z).toBe(8);
+  await expect(page.getByLabel('Main road status')).toContainText('climbs the gully to a short upland arrival');
   await expect(canvas).toHaveAttribute('data-triangles', geometry!);
   await toggle.uncheck();
   await expect(canvas).toHaveAttribute('data-main-road', 'off');

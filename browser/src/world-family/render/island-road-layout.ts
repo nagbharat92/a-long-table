@@ -7,6 +7,48 @@ const mix = (a: Point, b: Point, t: number): Point => ({
 export const roadLength = (points: readonly Point[]) => points.slice(1)
   .reduce((sum, point, i) => sum + distance(points[i], point), 0);
 
+export function fitRoadArrival(
+  start: Point, heading: Point, end: Point, width: number,
+  allowed: (a: Point, b: Point) => boolean,
+): { points: Point[]; length: number; radius: number; turn: number } | undefined {
+  const across = { x: -heading.y, y: heading.x };
+  let best: { points: Point[]; length: number; radius: number; turn: number; score: number } | undefined;
+  for (const lead of [width, width / 2, 0]) {
+    const origin = { x: start.x + heading.x * lead, y: start.y + heading.y * lead };
+    const dx = end.x - origin.x, dy = end.y - origin.y;
+    const forward = dx * heading.x + dy * heading.y, side = dx * across.x + dy * across.y;
+    if (forward <= 0 || !allowed(start, origin)) continue;
+    for (const radius of [width * 2, width * 3, width * 4, width * 6]) for (const sign of [-1, 1]) {
+      const offset = radius - sign * side, distance = Math.hypot(forward, offset);
+      if (distance < radius) continue;
+      const turn = Math.asin(Math.min(1, radius / distance)) - Math.atan2(offset, forward);
+      if (turn < -1e-7 || turn > Math.PI * 2 / 3) continue;
+      const angle = Math.max(0, turn), run = forward * Math.cos(angle) - offset * Math.sin(angle);
+      const length = lead + radius * angle + run;
+      if (run < 0 || length > width * 12) continue;
+      const points = lead ? [start, origin] : [start];
+      const steps = Math.max(1, Math.ceil(radius * angle * 2));
+      for (let step = 1; step <= steps && angle > 1e-7; step++) {
+        const t = angle * step / steps, x = radius * Math.sin(t), y = sign * radius * (1 - Math.cos(t));
+        points.push({ x: origin.x + heading.x * x + across.x * y, y: origin.y + heading.y * x + across.y * y });
+      }
+      const tangent = { x: heading.x * Math.cos(angle) + across.x * sign * Math.sin(angle),
+        y: heading.y * Math.cos(angle) + across.y * sign * Math.sin(angle) };
+      const from = points.at(-1)!;
+      const lineSteps = Math.max(1, Math.ceil(run * 2));
+      for (let step = 1; step <= lineSteps; step++) {
+        points.push(step === lineSteps ? end : {
+          x: from.x + tangent.x * run * step / lineSteps, y: from.y + tangent.y * run * step / lineSteps,
+        });
+      }
+      if (points.slice(1).some((point, i) => !allowed(points[i], point))) continue;
+      const score = length + angle * width * 2 + Math.max(0, width * 3 - radius);
+      if (!best || score < best.score) best = { points, length, radius, turn: angle, score };
+    }
+  }
+  return best;
+}
+
 function intersection(a: Point, b: Point, c: Point, d: Point): number | undefined {
   const dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y;
   const determinant = dx * ey - dy * ex;
@@ -36,6 +78,67 @@ export function crossesItself(points: readonly Point[]): boolean {
     if (intersection(points[i - 1], points[i], points[j - 1], points[j]) !== undefined) return true;
   }
   return false;
+}
+
+export function fitRoadBends(
+  points: readonly Point[], width: number, allowed: (a: Point, b: Point) => boolean,
+): Point[] | undefined {
+  const nodes: Point[] = [];
+  for (const point of points) {
+    if (nodes.length && distance(nodes.at(-1)!, point) < 1e-7) continue;
+    while (nodes.length > 1) {
+      const a = nodes.at(-2)!, b = nodes.at(-1)!;
+      if (Math.abs((b.x - a.x) * (point.y - b.y) - (b.y - a.y) * (point.x - b.x)) > 1e-7
+        || (b.x - a.x) * (point.x - b.x) + (b.y - a.y) * (point.y - b.y) <= 0) break;
+      nodes.pop();
+    }
+    nodes.push(point);
+  }
+  if (nodes.length < 2) return undefined;
+  const minimum = width * 2;
+  const bends = nodes.map((b, i) => {
+    if (!i || i === nodes.length - 1) return undefined;
+    const a = nodes[i - 1], c = nodes[i + 1], ab = distance(a, b), bc = distance(b, c);
+    const incoming = { x: (b.x - a.x) / ab, y: (b.y - a.y) / ab };
+    const outgoing = { x: (c.x - b.x) / bc, y: (c.y - b.y) / bc };
+    const angle = Math.acos(Math.max(-1, Math.min(1, incoming.x * outgoing.x + incoming.y * outgoing.y)));
+    return { incoming, outgoing, angle, tangent: Math.tan(angle / 2),
+      sign: Math.sign(incoming.x * outgoing.y - incoming.y * outgoing.x) };
+  });
+  const trims = bends.map(bend => bend ? minimum * bend.tangent : 0);
+  const result = [nodes[0]];
+  for (let i = 1; i < nodes.length - 1; i++) {
+    const b = nodes[i], bend = bends[i]!;
+    if (!bend.sign || !Number.isFinite(trims[i])) return undefined;
+    const room = Math.min(distance(nodes[i - 1], b) - trims[i - 1],
+      distance(b, nodes[i + 1]) - trims[i + 1]);
+    if (room + 1e-7 < trims[i]) return undefined;
+    let fitted = false;
+    for (const radius of [width * 3, width * 2.5, minimum]) {
+      const trim = radius * bend.tangent;
+      if (trim > room + 1e-7) continue;
+      const from = { x: b.x - bend.incoming.x * trim, y: b.y - bend.incoming.y * trim };
+      const to = { x: b.x + bend.outgoing.x * trim, y: b.y + bend.outgoing.y * trim };
+      const center = { x: from.x - bend.incoming.y * bend.sign * radius,
+        y: from.y + bend.incoming.x * bend.sign * radius };
+      const start = Math.atan2(from.y - center.y, from.x - center.x);
+      const steps = Math.max(2, Math.ceil(radius * bend.angle * 2));
+      const arc = Array.from({ length: steps + 1 }, (_, step) => {
+        const angle = start + bend.sign * bend.angle * step / steps;
+        return !step ? from : step === steps ? to
+          : { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+      });
+      if (!allowed(result.at(-1)!, from) || arc.slice(1).some((point, j) => !allowed(arc[j], point))) continue;
+      result.push(...arc);
+      trims[i] = trim;
+      fitted = true;
+      break;
+    }
+    if (!fitted) return undefined;
+  }
+  if (!allowed(result.at(-1)!, nodes.at(-1)!)) return undefined;
+  result.push(nodes.at(-1)!);
+  return result.filter((point, i, all) => !i || distance(point, all[i - 1]) > 1e-7);
 }
 
 export function roundRoadCorners(

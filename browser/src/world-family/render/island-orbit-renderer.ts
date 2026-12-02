@@ -25,6 +25,8 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
 import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
 import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
+import type { IslandSceneLayer } from './island-scene-layer';
+import type { IslandTreatment } from './island-treatment';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
@@ -32,6 +34,14 @@ export interface IslandOrbitRenderer {
   /** Only uniforms and GPU draws; never samples the CPU surface, sun, or shore. */
   draw(camera: LandCamera, seconds: number): void;
   destroy(): void;
+}
+
+/** Optional route-owned GPU finish, compiled once and bound on each draw. */
+export interface IslandGPUFinish {
+  readonly fragment: string;
+  readonly uniforms: readonly string[];
+  active(): boolean;
+  bind(gl: WebGLRenderingContext, uniforms: Record<string, WebGLUniformLocation>): void;
 }
 
 type Environment = ReturnType<typeof createIslandEnvironment>;
@@ -182,8 +192,9 @@ void main() {
   v_beachGradient=a_beachGradient;
   gl_Position=projectIslandVertex(v_position);
 }`;
-const waterShader = `
+const waterShader = (treatment?: IslandTreatment) => `
 precision highp float;
+${treatment?.waterGLSL ?? ''}
 uniform sampler2D u_scene;
 uniform sampler2D u_depth;
 uniform sampler2D u_ocean;
@@ -450,7 +461,7 @@ void main() {
   // A displaced water surface replaces flat water; wash coverage is only for dry sand.
   float opacity=(dryWash ? max(wash.x,foam) : 1.0)*smoothstep(0.01,0.12,surfaceHeight-u_waterHeight);
   if (opacity <= 0.0) discard;
-  gl_FragColor=vec4(composite,opacity);
+  gl_FragColor=vec4(${treatment ? 'studyWater(composite,p)' : 'composite'},opacity);
 #else
   if (u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
@@ -460,7 +471,7 @@ void main() {
   if (dryWash) composite=land.rgb*(1.0-wash.z*0.18);
   else if (foam > 0.0)
     composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
-  gl_FragColor=vec4(composite,1.0);
+  gl_FragColor=vec4(${treatment ? '(dryWash ? composite : studyWater(composite,p))' : 'composite'},1.0);
 #endif
 }`;
 
@@ -526,7 +537,8 @@ function faceFor(triangle: LandTriangle, resolution: number): Face | undefined {
 }
 
 /** A dedicated canvas is required: WebGL and the CPU renderer cannot share a context. */
-export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment): IslandOrbitRenderer | undefined {
+export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: IslandLandform, environment: Environment,
+  sceneLayer?: () => IslandSceneLayer | undefined, finish?: IslandGPUFinish): IslandOrbitRenderer | undefined {
   let gl: GL | null;
   try {
     gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -596,19 +608,34 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         'u_ambient','u_clouds','u_cloudSeconds','u_cloudSeed','u_sunDirection',
         ...(derivatives ? ['u_texel','u_minification'] : [])]);
     programs.push(geometry);
-    const water = program(context, screenVertexShader, waterShader, ['a_position'],
-      ['u_scene','u_depth','u_ocean','u_coast','u_detail','u_light','u_size','u_origin','u_center','u_rotation',
-        'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
-        'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
-        'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
-        'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
-        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
-    programs.push(water);
-    const shoreWater = program(context, shoreVertexShader,
-      (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+waterShader,
-      ['a_position','a_shore','a_gradient','a_beachGradient'],
-      Object.keys(water.uniforms).filter(name => name !== 'u_inspect' && name !== 'u_detail'));
-    programs.push(shoreWater);
+    const finishProgram = finish ? program(context, screenVertexShader, finish.fragment, ['a_position'],
+      ['u_finishSource', ...finish.uniforms]) : undefined;
+    if (finishProgram) programs.push(finishProgram);
+    const finishSource = finish ? texture() : undefined;
+    let finishWidth = 0, finishHeight = 0;
+    function waterPrograms(): [Program, Program] {
+      const treatedWaterShader = waterShader(environment.treatment);
+      const water = program(context, screenVertexShader, treatedWaterShader, ['a_position'],
+        ['u_scene','u_depth','u_ocean','u_coast','u_detail','u_light','u_size','u_origin','u_center','u_rotation',
+          'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
+          'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
+          'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
+          'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
+          'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
+      try {
+        const shoreWater = program(context, shoreVertexShader,
+          (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+treatedWaterShader,
+          ['a_position','a_shore','a_gradient','a_beachGradient'],
+          Object.keys(water.uniforms).filter(name => name !== 'u_inspect' && name !== 'u_detail'));
+        return [water, shoreWater];
+      } catch (error) {
+        context.deleteProgram(water.value);
+        throw error;
+      }
+    }
+    let [water, shoreWater] = waterPrograms();
+    programs.push(water, shoreWater);
+    let bakedTreatment = environment.treatment;
     const scene = texture(), depth = texture(), ocean = texture(true), coast = texture(true), detail = texture(true), light = texture();
     const patches = texture(), waves = texture();
     const bake = environment.oceanBake;
@@ -850,13 +877,24 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         environment.setLayers(diagnostics.layers);
         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
-        if (signature !== bakedSignature || changed) bakeSurface();
+        const treatmentChanged = bakedTreatment !== environment.treatment;
+        if (treatmentChanged) {
+          const next = waterPrograms();
+          for (const old of [water, shoreWater]) {
+            context.deleteProgram(old.value);
+            programs.splice(programs.indexOf(old), 1);
+          }
+          [water, shoreWater] = next;
+          programs.push(...next);
+        }
+        if (signature !== bakedSignature || changed || treatmentChanged) bakeSurface();
         if (changed) waterPrepared = false;
         if (projection !== 'plan' && !waterPrepared) {
           bakeWater();
           waterPrepared = true;
         }
         bakedSignature = signature; bakedSun = environment.sun;
+        bakedTreatment = environment.treatment;
         bakedTriangles = island.triangles; bakedUnderwater = island.beach.underwaterTriangles;
       },
       draw(camera,seconds) {
@@ -922,6 +960,10 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           gl.drawArrays(gl.TRIANGLES,0,batch.count);
         };
         batches.forEach(drawBatch);
+        if (sceneLayer) {
+          Object.values(geometry.attributes).forEach(location => gl.disableVertexAttribArray(location));
+          sceneLayer()?.drawGPU(gl, projection, view, camera, range, diagnostics);
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
         gl.useProgram(water.value);
@@ -992,6 +1034,27 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           gl.depthFunc(gl.LEQUAL);
           gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
           Object.values(shoreWater.attributes).forEach(location => gl.disableVertexAttribArray(location));
+        }
+        if (finish && finishProgram && finishSource && finish.active() && projection !== 'plan'
+          && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe
+          && !hasActiveMeshInspection(diagnostics.layers)) {
+          gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D,finishSource);
+          if (finishWidth !== view.width || finishHeight !== view.height) {
+            // The opaque default framebuffer is RGB; WebGL 1 forbids copying it into RGBA.
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,view.width,view.height,0,gl.RGB,gl.UNSIGNED_BYTE,null);
+            finishWidth = view.width; finishHeight = view.height;
+          }
+          gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,view.width,view.height);
+          gl.useProgram(finishProgram.value);
+          gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+          const position = finishProgram.attributes.a_position;
+          gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+          gl.uniform1i(finishProgram.uniforms.u_finishSource,0);
+          finish.bind(gl,finishProgram.uniforms);
+          gl.drawArrays(gl.TRIANGLES,0,6);
+          gl.disableVertexAttribArray(position);
         }
       },
       destroy,
