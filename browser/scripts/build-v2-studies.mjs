@@ -9,14 +9,17 @@ const browser = fileURLToPath(new URL('../', import.meta.url));
 const project = resolve(browser, '..');
 const source = join(browser, 'studies/v2');
 const terrainOverlays = ['coastal', 'materials', 'study-panel', 'terrain'];
+const lightingOverlays = ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'];
 // Apply only the runtime source needed by each entry, with shared deltas kept once.
 const studies = {
   terrain: terrainOverlays,
-  lighting: ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'],
+  lighting: lightingOverlays,
+  camera: lightingOverlays,
   textures: ['materials', 'study-navigation', 'study-title', 'textures'],
   benches: ['coastal', 'study-navigation', 'study-panel', 'benches'],
   style: ['study-navigation', 'study-panel', 'study-title', 'style'],
 };
+const cameraV2Studies = new Set(['camera']);
 const cliffMaterialFiles = ['src/texture-study/cliff-material.ts', 'src/texture-study/cliff-settings.ts'];
 
 function command(program, args, options) {
@@ -62,11 +65,19 @@ async function build(output, names) {
         const patches = overlays.map(overlay => join(source, 'patches', `${overlay}.patch`));
         command('git', ['apply', '--whitespace=nowarn', ...selectors, '--', ...patches], options);
       }
-      if (name === 'lighting') {
+      const cameraV2 = cameraV2Studies.has(name);
+      if (name === 'lighting' || cameraV2) {
         // Use the current Textures material directly without changing Base Shapes' comparison baseline.
         apply(['viewport', ...terrainOverlays], cliffMaterialFiles.map(path => `--exclude=${path}`));
         apply(['textures'], cliffMaterialFiles.map(path => `--include=${path}`));
         for (const overlay of studies[name]) apply([overlay]);
+        cpSync(join(browser, 'src/lighting-v2'), join(root, 'src/lighting-v2'), { recursive: true });
+        if (cameraV2) {
+          apply(['camera-v2']);
+          cpSync(join(source, 'components/camera-v2'), join(root, 'src/shape-study/camera-v2'), { recursive: true });
+          copyFileSync(join(source, 'components/lighting-terrain.ts'), join(root, 'src/texture-study/lighting-terrain.ts'));
+          cpSync(join(source, 'components/lighting'), join(root, 'src/shape-study'), { recursive: true });
+        }
       } else apply(['viewport', ...studies[name]]);
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));

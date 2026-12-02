@@ -1,0 +1,91 @@
+.pilot .lighting-slider > span:first-child output {
+  font-size: 0.875em;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.pilot .lighting-slider > .lighting-scale,
+.pilot .lighting-slider > .lighting-hint,
+.pilot .lighting-camera-side {
+  color: var(--color-muted, #b9ccc5);
+  font-size: 0.875em;
+  line-height: 1.35;
+}
+
+.pilot .lighting-slider > .lighting-hint {
+  display: block;
+}
+
+.pilot .lighting-sun-guide {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-start: 10px;
+}
+
+.pilot .lighting-sun-view {
+  align-items: start;
+  display: grid;
+  grid-template-rows: minmax(2lh, auto) auto auto;
+  justify-items: center;
+  text-align: center;
+}
+
+.pilot .lighting-sun-profile,
+.pilot .lighting-sun-diagram {
+  aspect-ratio: 1;
+  display: block;
+  width: min(100%, 80px);
+}
+
+.pilot .lighting-sun-diagram { position: relative; }
+
+.pilot .lighting-sun-diagram > :is(canvas, svg) {
+  height: 100%;
+  inset: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.pilot .lighting-sun-diagram canvas {
+  color: var(--color-control, #9fb8a7);
+}
+
+.pilot .lighting-sun-orbit {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.42;
+  stroke-width: 1;
+}
+
+.pilot .lighting-sun-marker {
+  color: color-mix(in srgb, #ffbe66 var(--lighting-sun-warmth, 0%), #fbf3d9);
+  fill: currentColor;
+  opacity: var(--lighting-sun-strength, 1);
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.pilot .is-sun-off .lighting-sun-marker {
+  color: var(--color-muted, #b9ccc5);
+}
+
+.pilot .lighting-sun-horizon,
+.pilot .lighting-sun-beam {
+  stroke: currentColor;
+  stroke-opacity: 0.65;
+  stroke-width: 1.4;
+}
+
+.pilot .lighting-sun-beam { stroke-dasharray: 4 3; }
+.pilot .is-sun-off .lighting-sun-beam { visibility: hidden; }
+
+.pilot .lighting-sun-reading {
+  align-self: end;
+  font-size: 0.875em;
+  line-height: 1.35;
+}
+
+.pilot .lighting-shadows {
+  margin-block-start: 10px;
+}

@@ -9,7 +9,7 @@ export type DemoGroup = (typeof demoGroups)[number]['id'];
 
 interface Destination {
   route?: string;
-  app?: 'sculpting' | 'terrain' | 'lighting' | 'textures' | 'benches' | 'style';
+  app?: 'sculpting' | 'terrain' | 'lighting' | 'textures' | 'benches' | 'style' | 'camera';
 }
 
 export interface Demo extends Destination {
@@ -30,6 +30,7 @@ export const homeDemos: readonly Demo[] = [
     { id: 'upland-shapes', title: 'Upland Shapes', app: 'terrain', route: 'uplands' },
   ] },
   { id: 'lighting', title: 'Lighting', description: 'Tune the sun and sky over the Lowlands.', group: 'v2', app: 'lighting', route: 'lighting', image: 'lighting' },
+  { id: 'camera', title: 'Camera', description: 'Explore camera views of the island.', group: 'v2', app: 'camera', route: 'camera', image: 'camera' },
   { id: 'textures', title: 'Textures', description: 'Tune Lowlands surfaces and compare cliff materials.', group: 'v2', app: 'textures', route: 'textures', image: 'textures', variations: [
     { id: 'uplands-materials', title: 'Uplands Materials', app: 'terrain', route: 'uplands-material' },
   ] },

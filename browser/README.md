@@ -215,6 +215,154 @@ speed, so nearby stretches can release or rest at different times.
 the outer ribbon; **Shore wake speed** at zero freezes it without changing the
 beach surf. **Animate waves** pauses both; **Show waves** hides only breakers.
 
+**Camera (V2)** opens from Home or at
+<http://localhost:5203/studies/camera/index.html#/camera?seed=902479> in the
+isolated review preview. It starts with one Oblique island, the Base Shapes
+Seed and Random / Generate controls, and the shared bottom camera toolbar.
+The scene uses Base Shapes relief, Textures V2 cliffs, water, visible seabed,
+cloud shadows, and Custom sea fog. Open **Lighting** in the sidebar for the
+shared Lighting V2 controls and sun guide. Camera uses the approved Lighting V2
+preset and renderer from the same shared source as the reference study.
+Lighting edits are saved in the URL and retained across island changes without
+changing the camera or fog settings.
+The sidebar exposes the **Sea fog** controls from Base Shapes and Water:
+**Off**, **Pass 1** (the fixed reference), and **Custom**. Custom starts at
+40% **Haze strength**, 90% **Clear-water reach**, and 30% **Low mist strength**.
+In Camera, **Clear-water reach** runs from -300% to 100%. The original 0–100%
+settings are unchanged; negative values bring the fog inward, allowing it to
+overlap at the center without raising the fog layers.
+Camera adds **Fog cover** (`seaFogCover`, 0–100%). At 0% it keeps the original
+look. Raising it closes the clear opening and deepens both world-space layers
+until the island and water are hidden at 100% with the default strengths.
+The two strength sliders still control their layers independently.
+Expand **Haze shape** or **Low mist shape** in Custom to edit each layer:
+**Shift X / Y** moves it horizontally along the world axes, **Height offset**
+moves it vertically, **Thickness** scales its vertical depth from its base,
+and **Spread** scales its horizontal footprint around its center. **Bank shape**
+changes the density pattern within that footprint: left gives broad, connected
+banks; right breaks it into wisps. It is independent for haze (`seaFogHazeBank`)
+and low mist (`seaFogMistBank`), with **Original** at 0 and a range of -100 to 100.
+Offsets are in world units. Both layers start with zero X/Y shift and the
+original bank pattern. Haze starts at 12 units above its base, 138% thickness,
+and 91% spread; low mist starts at 18 units, 86% thickness, and 93% spread. To shape one layer in
+isolation, set the other layer's strength to 0%; keep Fog cover low to see the
+edges of the banks.
+**Reset fog** restores Custom with the Base Shapes values (40% haze, 90% reach,
+30% mist), 0% Fog cover, and both starting shapes without changing the seed
+or camera. Fog changes
+apply live without regenerating the island. Settings stay in the URL and carry
+over when generating another seed. **Play fog** previews one pass
+from the current fog values to 100% haze, -300% reach, 100% low mist, and
+75% cover, then smoothly back to the same values. The fog starts moving quickly
+and slows into a rounded peak with no timed hold. The default **Soft settle**
+clearing curve reveals the island early, then slows into the resting fog. The
+banks drift through the turn and return to their starting positions as the fog
+settles. The preview keeps both bank shapes and does not save animated values. **Stop fog**
+restores the manual settings immediately. With reduced
+motion, **Show fog peak** displays the same peak without animating.
+Expand **Fog timing** to edit **Total time** (2.5 s by default), **Time in**
+(1.0 s to peak), and **Time out** (1.5 s to clear). The earlier 6.0 s pacing
+can still be compared with `fogTimeIn=2.7&fogTimeOut=3.3`. Editing the total scales both
+legs proportionally, within the 0.2–15.0 s range for each leg. Editing either leg
+updates the total. The settings apply on the next Play fog, Generate, or Random and are saved as
+`fogTimeIn` and `fogTimeOut` in the URL when changed. **Clearing curve** offers
+Soft settle, Linear, Ease, Ease in, Ease out, Ease in-out, and Custom. Custom
+starts from the selected preset and exposes its two cubic Bézier handles:
+X controls time and Y controls how much fog has cleared. The curve affects
+only Time out and is saved as `fogEaseOut`. **Reset timing** restores the
+default durations and curve without changing the fog or camera.
+With Custom fog, the seed button uses the same Time in, Time out, and Clearing
+curve whether it reads **Generate** (typed seed) or **Random** (no seed edit).
+The new seed builds off the main thread from the moment the button is pressed.
+The island swaps only once the fog fully covers the scene and the new terrain
+is ready. The cover fog stays fixed to the viewport rather than the island
+canvas and keeps drifting on the same clock through the refit. The reveal
+starts after the new scene is drawn. There is no fixed wait.
+**Camera motion** adds zoom and tilt to Generate and Random. **Wide framing**
+defaults to **80% of Fit** and **Zoom-out time** to **1.0 s**. The stacked
+**Before swap** and **After swap** timelines show the relative starts and
+durations of zoom and fog. Drag a bar or use its arrow keys to shift its start
+without changing its duration. Pullback starts immediately by default; fog
+starts **0.2 s** later and lasts **1.0 s**, gathering gently at first before
+thickening. The island swaps only after pullback and fog-in have both finished and
+the next island is ready. After the swap, both tracks start together by
+default. The new island starts at the same percentage of its own Fit framing
+and zooms to Fit with the chosen **Clearing curve**. **Extra zoom-in time**
+adds **0.9 s** to the fog-out duration by default, for a **2.4 s** zoom-in.
+**Wide tilt** and **Close tilt** pitch the oblique camera around its horizontal
+axis, following the existing zoom tracks and curves. Positive values look
+more overhead. Wide defaults to **+8°** and Close to **0°**, the original
+oblique angle. Close updates the resting view immediately; Wide is used on the
+next transition. Top-down ignores tilt. There is no animated pan, yaw, or roll.
+**Camera lens** opens in **Perspective** at 70 mm. **Orthographic** remains
+available. In Perspective, **Focal length** (28–135 mm on a fixed
+36 mm-wide sensor) changes the field of view without moving the camera.
+**Camera distance** moves the camera toward or away from its island target,
+changing depth and foreground/background proportions. Start at **70 mm,
+100% distance** to match the original magnification at the target, not the
+island's exact silhouette. **Camera X** and **Camera Y** move along the camera's
+local right and up axes in world units; **Camera distance** is the Perspective
+depth control. In Orthographic, **Orthographic framing** changes
+the view size without adding perspective. Lens edits don't regenerate terrain,
+change the transition timing, or affect Top-down. Settings persist in the URL
+as `cameraProjection`, `cameraLens`, `cameraDistance`, `cameraFraming`, `cameraX`,
+and `cameraY`. **Reset lens** restores the Perspective defaults, zero Camera
+X/Y, and a **+20% Zoom offset**.
+The existing scale-based Generate animation and manual rotation are unchanged.
+**Show rotation guide** in **Camera lens** draws a square around the island
+at world height zero and marks its center. All four sides have equal world
+length, so the outline can look skewed in oblique views. The top-down inset
+shows the camera-to-center line in Perspective and a viewing direction in
+Orthographic. The guide is off by default and saved as `rotationGuide=1`.
+It only shows or hides the drawing; it does not change the camera.
+**Fit** centers the projected square at each 90° stop in the usable view
+above the toolbar and outside the sidebar, even when both guides are hidden.
+The framing updates on resize and stays fixed through the turn. With Zoom
+offset at 0%, Fit leaves room for the full sweep of the square. The dot marks
+the stationary world-space pivot, which can appear off-center in Perspective.
+Manual zoom and pan while zoomed in work whether the guide is shown or hidden. **Zoom offset** scales
+the view about the framing center without changing focal length, distance, or
+animation timing. Positive zoom can crop the outline. It ranges from −50% to
++50%, defaults to +20%, and is saved as `zoomOffset`. **Show viewport bounds** draws
+that usable rectangle and reports its width and height in CSS pixels. It is
+independent of the rotation guide, off by default, and saved as `viewportGuide=1`.
+Clip starts save to `zoomOutAt`, `fogInAt`, `zoomInAt`, and `fogOutAt`; the
+other camera controls still save to `cameraWide`, `cameraZoomOut`, and
+`cameraSettle`, with angles saved as `wideTilt` and `closeTilt`.
+**Reset clip positions** changes only starts. **Play fog**
+does not use the timeline or move the camera.
+Reduced motion and the Off and Pass 1 fog modes use the standard
+loader. Before this transition was added, regeneration on an M1 Pro took
+0.66–2.40 s to the first paint opportunity (36 runs across 12 seeds, warmed
+Edge Canary with hardware WebGL). Start the isolated
+preview with `npm run dev -- --port 5203` in this checkout. Reload resets
+unsaved camera and animation state.
+
+### Using Camera V2 in another V2 Lowlands study
+
+Opt in from a V2 Lowlands study entry: give it the Lighting-compatible Lowlands
+overlay stack in `scripts/build-v2-studies.mjs`, add its study key to
+`cameraV2Studies`, and call `mountCameraV2` from `./shape-study/camera-v2/mount`
+with that study's title and description. `studies/v2/entries/camera.ts` is the
+reference. This is independent of the route name and does not change existing
+reference studies.
+
+The shared source is `studies/v2/components/camera-v2`. It includes the
+approved lens, responsive fit and fixed-pivot rotation, optional visual guides,
+camera motion, and fog/Generate timing. `patches/camera-v2.patch` wires it into
+the pinned Lowlands renderer and study shell. The opening camera is Perspective
+at 70 mm, 100% distance, zero X/Y, and +20% Zoom offset. Both guides are hidden
+by default. The `camera-polish` and `camera-focus-orbit` patches are historical
+experiments, not part of this setup.
+
+The adopting entry keeps its route and seed. It can supply its own Lighting V2
+preset and water/fog environment defaults; the lighting controls are optional
+(`lightingControls: true` in the reference). If it has a different Lowlands
+generator, provide both `terrain.generate` for the opening/fallback and
+abort-aware `terrain.build` for the fog-covered swap. They must return the same
+Lowlands scene format. Other renderers need an adapter; this entry point does
+not make them Lowlands-compatible.
+
 **Lighting (V2)** opens from Home or at
 <http://localhost:5185/studies/lighting/index.html#/lighting>. It uses the Base
 Shapes Lowlands with seed `902479` by default, the Textures study's **World-space
