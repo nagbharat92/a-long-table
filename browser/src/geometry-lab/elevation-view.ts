@@ -58,6 +58,12 @@ export function drawElevation(ctx: CanvasRenderingContext2D, scene: Scene, frame
   dpr: number, guides: boolean, selected?: string, hovered?: string, artwork?: ArtworkProjections, diagnostics?: EdgeDiagnostics,
   canonicalGuides?: Scene, smoothNormals = false) {
   const raster = rasterize(scene, frame, 'oblique', project, artwork, smoothNormals ? { ...diagnostics, smoothNormals } : diagnostics);
+  paintElevation(ctx, raster, scene, frame, project, dpr, guides, selected, hovered, artwork, diagnostics, canonicalGuides);
+}
+
+export function paintElevation(ctx: CanvasRenderingContext2D, raster: Raster, scene: Scene, frame: Frame, project: Projection,
+  dpr: number, guides: boolean, selected?: string, hovered?: string, artwork?: ArtworkProjections, diagnostics?: EdgeDiagnostics,
+  canonicalGuides?: Scene) {
   const guideScene = diagnostics?.geometry || diagnostics?.ownership ? scene : canonicalGuides ?? scene;
   let guideOwner = raster.owner;
   const ink = (owner: number | string, a: Point, b: Point, radius: number, color: Ink, dashed = false, block = false) => {
@@ -144,7 +150,5 @@ export function drawElevation(ctx: CanvasRenderingContext2D, scene: Scene, frame
       if (raster.filled[i]) raster.rgba.set(filledInk, i * 4);
     }
   }
-  const pixels = ctx.createImageData(frame.width, frame.height);
-  pixels.data.set(raster.rgba);
-  ctx.putImageData(pixels, 0, 0);
+  ctx.putImageData(new ImageData(raster.rgba, frame.width, frame.height), 0, 0);
 }

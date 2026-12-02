@@ -1,8 +1,8 @@
 # Geometry Lab
 
-**Status:** One variable-height terrain and artwork workflow serves all three tabs. This is a Lab implementation, not a production terrain pipeline.
+**Status (2026-12-02):** Paused at the [Geometry and Surface Labs development checkpoint](../04-planning/roadmap.md#geometry-and-surface-labs-checkpoint). One variable-height terrain and artwork workflow serves all three tabs. This is a Lab implementation, not a production terrain pipeline or a Gameplay migration.
 
-**Validated milestone:** Geometry, Texturing and Composition share one modular column builder, fixed-depth artwork registration and per-block role resolution. The Island preset exercises the full elevation range with textured, beveled stacks and an independent sea-level plane. Cluster remains the flat comparison. Geometry Lab owns construction, registration and role assignment; downstream experiments should consume them without adding new editing modes here.
+**Validated milestone:** Geometry, Texturing and Composition share one modular column builder, fixed-depth artwork registration and per-block role resolution. The Island preset exercises the full elevation range with textured, beveled stacks and an independent sea-level plane. Cluster remains the flat comparison. Geometry Lab owns construction, registration and role assignment. [Surface Lab](surface-lab.md) consumes the builder, registration, block projection and rasterizer without importing Geometry Lab's editing and composition workflow.
 
 The [Geometry Lab](http://127.0.0.1:5185/#/geometry-lab) stays on the same route in the Shared gallery. It opens on a single tile at the origin. Arrangement adds fixed Single, Pair, Junction and Cluster layouts for both canonical shapes. A junction has four squares or three hexes at one corner; a cluster has nine squares or seven hexes. The [world-unit](../01-foundations/world-units-and-scale.md) and [camera conventions](../01-foundations/camera-and-projection.md) define the reference, not the artwork.
 
@@ -138,6 +138,7 @@ After uniform, landmark, or continuous mesh mapping, the projector can borrow a 
 |---|---|
 | Implemented and exercised in tests | Square and regular hex geometry, automatic square preparation, aligned hex import, mesh and coverage, library restore, layer placement, hover, guides and framing. |
 | Verified in Edge Canary | One block had the same dimensions and framing in all tabs at 0.50, 1.00 and 2.50 units. The supplied grass and earth PNGs registered through Import PNGs. A stepped square pair retained the shared foundation and water plane. |
+| Authored Island comparison | The direct Island link opens the 32-column square preset in Composition with automatically assigned materials, stacked relief and submerged terrain. This is a fixed fixture, not procedural material placement or a navigation test. |
 | Not yet validated | Arbitrary painted perspectives, automated hex landmark detection, production gameplay scale, shoreline art and procedural compositions. |
 
 Generated art can have the correct silhouette yet still paint an apparent step inside a flat face. Mesh constraints and structural front refinement address different parts of that mismatch. Coverage diagnostics showed that requiring alpha 255 excluded a guided PNG whose maximum alpha was 254, and that filling all zero-alpha holes still left clay visible through low-alpha pixels. Local backing substantially reduced that residue in the tested pair. These checks do not imply seamless materials. Judge what remains in the composed world before polishing isolated assets at diagnostic zoom.

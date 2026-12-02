@@ -22,6 +22,7 @@ Integrated 2026-12-01. This is the canonical source for intended design, not a c
 - [Texture Projection](02-art-pipeline/texture-projection.md)
 - [Export Contract](03-development-tools/export-contract.md)
 - [Geometry Lab](03-development-tools/geometry-lab.md)
+- [Surface Lab](03-development-tools/surface-lab.md)
 - [Shared Lab Workspace](03-development-tools/lab-workspace.md)
 - [Terrain Foundry](03-development-tools/terrain-foundry.md)
 - [Validation System](03-development-tools/validation-system.md)

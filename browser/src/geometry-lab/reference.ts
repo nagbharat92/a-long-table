@@ -12,7 +12,7 @@ type Rgb = readonly [number, number, number]
 
 export type Frame = { width: number; height: number; origin: Point; pixelsPerUnit: number }
 export type Raster = {
-  rgba: Uint8ClampedArray; owner: Int32Array; width: number; height: number
+  rgba: Uint8ClampedArray<ArrayBuffer>; owner: Int32Array<ArrayBuffer>; width: number; height: number
   sourceAlpha?: Uint8Array
   filled?: Uint8Array
   clip?: Uint8Array

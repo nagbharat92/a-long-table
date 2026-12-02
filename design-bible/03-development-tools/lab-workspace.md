@@ -25,6 +25,8 @@ The inspector keeps its 320px desktop width and uses a shrinkable grid column wi
 
 Inspector actions fill the available content width, with centered labels. A single button or file-picker action spans the full row. Two actions in a `.p-lab-control-row` share the row equally after the gap. Additional actions wrap in pairs; a final unpaired action fills its row. Use the shared layout rather than per-demo button widths. Tabs, selectable list rows, inline icon actions, and viewport toolbars keep their own layouts.
 
+Keep repeat actions reachable when they change inspector height. Surface Lab opts into a fixed action footer: its settings scroll independently so repeated shuffle clicks do not move, even when algorithm-specific controls appear or disappear. This does not change the Geometry Lab inspector.
+
 ## Interactive performance
 
 Responsiveness is a default for every demo, not a follow-up feature. Before handoff, measure input-to-preview and time to full detail separately on the default scene and a representative busy scene, including high-DPI. Exercise slider drags, orbit/pan/zoom, and any expensive preview control. Record the viewport, pixel density, browser and scene; report remaining stalls. Aim to keep interactive work within a display frame (about 17 ms at 60 Hz), not as a universal hardware guarantee.

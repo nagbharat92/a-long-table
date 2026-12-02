@@ -44,6 +44,7 @@ export const homeDemos: readonly Demo[] = [
   { id: 'island-v1', title: 'Original Island', description: 'The preserved V1 terrain and landform renderer.', group: 'v1', route: 'island?version=v1&seed=902479&paused=1', image: 'island-v1' },
   { id: 'gameplay', title: 'Gameplay', description: 'A fixed hex island for testing gameplay.', group: 'shared', route: 'gameplay', image: 'gameplay', variations: [
     { id: 'geometry-lab', title: 'Geometry Lab', route: 'geometry-lab' },
+    { id: 'surface-lab', title: 'Surface Lab', route: 'surface-lab' },
   ] },
   { id: 'character-lab', title: 'Character Lab', description: 'Compare Tiny Swords animations and make character variants.', group: 'shared', route: 'character-lab', image: 'character-lab' },
   { id: 'play', title: 'Play', description: 'Explore the island and gather berries.', group: 'shared', route: 'play?seed=42', image: 'play' },

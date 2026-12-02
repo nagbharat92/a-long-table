@@ -57,7 +57,7 @@ async function route(): Promise<void> {
     history.replaceState(null, '', `#/foliage?${parameters}`);
   }
   if (id === 'bush-patch' && path !== '/bush-patch') history.replaceState(null, '', `#/bush-patch?${parameters}`);
-  const shell = createShell(id, lifetime.signal, { stageOnly: id === 'geometry-lab' });
+  const shell = createShell(id, lifetime.signal, { stageOnly: id === 'geometry-lab' || id === 'surface-lab' });
   root!.replaceChildren(shell.root);
   if (preview) shell.previewControls.append(preview);
   else if (document.querySelector('meta[name="parallel-preview-version"]')) {
@@ -107,6 +107,10 @@ async function route(): Promise<void> {
       const { mountGeometryLab } = await import('./geometry-lab/explorer');
       if (current !== revision) return;
       mounted = mountGeometryLab(shell, parameters);
+    } else if (id === 'surface-lab') {
+      const { mountSurfaceLab } = await import('./surface-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountSurfaceLab(shell);
     } else if (id === 'foliage') {
       const { mountFoliageFamily } = await import('./pilot/foliage-family');
       if (current !== revision) return;

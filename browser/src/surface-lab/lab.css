@@ -1,0 +1,38 @@
+.p-surface-canvas { width: 100%; height: 100%; }
+[data-route="surface-lab"] .p-lab-workspace .p-slider[hidden] { display: none; }
+.p-lab-inspector-mode.p-surface-inspector {
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-content: stretch;
+  gap: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding: 0;
+}
+.p-surface-settings {
+  display: grid;
+  align-content: start;
+  gap: var(--lab-section-gap);
+  min-width: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  scroll-padding: 8px;
+  padding: var(--lab-section-gap) var(--lab-inset) var(--lab-inset);
+}
+.p-surface-actions {
+  display: grid;
+  gap: var(--lab-property-gap);
+  padding: var(--lab-inset);
+  border-block-start: 1px solid var(--lab-divider);
+}
+.p-surface-hover {
+  position: absolute;
+  inset: 12px auto auto 12px;
+  max-width: calc(100% - 24px);
+  padding: 5px 8px;
+  border: 1px solid var(--lab-divider);
+  border-radius: var(--lab-group-radius);
+  color: var(--lab-text);
+  background: var(--lab-surface);
+  pointer-events: none;
+}

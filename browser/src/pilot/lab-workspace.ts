@@ -58,7 +58,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   sidebar.setAttribute('aria-label', 'Inspector');
   const inspectorHeader = el('div', 'p-lab-inspector-header');
   inspectorHeader.append(navigation);
-  sidebar.append(inspectorHeader);
+  if (modes.length > 1) sidebar.append(inspectorHeader);
   const toggle = action('Inspector', () => {
     sidebar.hidden = !sidebar.hidden;
     syncInspectorToggle();
@@ -85,8 +85,10 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
     const panel = el('div', 'p-lab-inspector-mode');
     panel.id = `${id}-panel-${index}`;
     panel.tabIndex = 0;
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', tab.id);
+    if (modes.length > 1) {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+    } else panel.style.gridRow = '2';
     tab.setAttribute('aria-controls', panel.id);
     tab.addEventListener('keydown', event => {
       let next: number;

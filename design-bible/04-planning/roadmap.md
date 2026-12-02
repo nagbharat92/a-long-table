@@ -14,12 +14,18 @@ First integrate the Bible and reconcile active repo instructions. Then resume de
 
 The [Geometry Lab checkpoint](../03-development-tools/geometry-lab.md#milestone-validation) establishes the initial import, correction and square composition workflow. It does not choose a final topology, migrate Gameplay, or authorize the next implementation. Gameplay work remains independent; preserve existing demos until a validated migration plan exists.
 
+## Geometry and Surface Labs checkpoint
+
+**2026-12-02:** Terrain and surface experimentation is deliberately paused. The next phase is gameplay exploration and playtesting. Keep [Geometry Lab](../03-development-tools/geometry-lab.md) and [Surface Lab](../03-development-tools/surface-lab.md) available on their current routes as reproducible comparisons, and retain the [shared workspace and interactive performance standards](../03-development-tools/lab-workspace.md#interactive-performance). The sequence above is historical planning, not an instruction to resume terrain work.
+
+The checkpoint preserves modular construction, registration and Terrain Sets, plus the independent Uniform, Tile Noise and World Noise comparisons. It does not complete the terrain system, select a production topology or surface effect, or move Gameplay onto the lab renderer. The [deferred surface experiments](../03-development-tools/surface-lab.md#deferred-surface-experiments) stay parked until playtesting reveals a specific need.
+
 ### Deferred terrain investigations
 
 | Topic | Question to investigate |
 |---|---|
-| Bevels and rounded edges | Compare shared and exposed edges without disturbing exact adjacency or making equal-height joins appear raised. |
-| Elevation and extrusion | Test artwork across stepped heights and varying extrusion; evaluate separate terrain-specific raiser artwork rather than stretching the existing face. |
+| Bevels and rounded edges | [Clay shading and artwork projection implemented in the Lab](../03-development-tools/geometry-lab.md#fixed-artwork-source-and-clipping); production use remains open. |
+| Elevation and construction | [Variable-height modular terrain](../03-development-tools/geometry-lab.md#modular-terrain-construction) is in review. Production terrain appearance remains open. |
 | Shoreline and submerged artwork | Explore how painted materials read at and below sea level, beyond the Lab's current flat water tint. |
 | Materials and variation | Evaluate material transitions, repetition and variation across larger views. |
 | World composition | Scale the comparison from fixed arrangements to larger terrain and procedural islands before deciding on production integration. |

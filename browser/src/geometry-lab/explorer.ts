@@ -1,5 +1,6 @@
-import { createLabField, createLabToggle, createLabToolbarPopover, createLabWorkspace } from '../pilot/lab-workspace';
-import { action, choices, el, section, slider, type PilotShell } from '../pilot/ui';
+import { createLabField, createLabToggle, createLabWorkspace } from '../pilot/lab-workspace';
+import { action, choices, el, section, type PilotShell } from '../pilot/ui';
+import { fitTerrainView, measuredSlider, terrainCameraControls } from '../pilot/terrain-lab-view';
 import { viewZoomButtons } from '../pilot/view-hud';
 import { createInteractivePreview } from '../pilot/interactive-preview';
 import { bindViewportNavigation, constrainCamera, initialViewportCamera, zoomCamera } from '../pilot/viewport-camera';
@@ -33,25 +34,6 @@ function disclosure(label: string, ...content: HTMLElement[]) {
   const details = el('details', 'geometry-debug');
   details.append(el('summary', '', label), ...content);
   return details;
-}
-
-function measuredSlider(
-  label: string, min: number, max: number, step: number, initial: number, format: (value: number) => string,
-  change: (value: number) => void, signal: AbortSignal,
-) {
-  const field = slider(label, min, max, step, initial, value => {
-    showValue(value);
-    change(value);
-  }, signal, { resetTo: initial });
-  const input = field.querySelector('input')!;
-  const output = field.querySelector('output')!;
-  function showValue(value: number) {
-    const text = format(value);
-    output.value = text;
-    input.setAttribute('aria-valuetext', text);
-  }
-  showValue(initial);
-  return { field, set(value: number) { input.value = String(value); showValue(value); } };
 }
 
 export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
@@ -176,7 +158,6 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   }
   const units = (value: number) => `${value.toFixed(2)} units`;
   const heightText = (value: number) => value < 0 ? `−${units(-value)}` : units(value);
-  const degrees = (value: number) => `${value}°`;
   const heightHelp = el('p', 'p-muted');
   heightHelp.id = 'geometry-block-height-help';
   const blockHeightControl = measuredSlider('Block Height', BLOCK_HEIGHT.min, BLOCK_HEIGHT.max, BLOCK_HEIGHT.step,
@@ -243,15 +224,16 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   waterLabel.title = waterHelp.textContent ?? '';
   water.append(waterLabel, waterHelp);
 
-  const camera = createLabToolbarPopover('Camera', signal);
-  const elevationControl = measuredSlider('Camera elevation', 5, 90, 1, elevation, degrees, value => {
-    elevation = value; updateMeshCamera();
-    settleAfterSlider();
-  }, signal);
-  const yawControl = measuredSlider('Camera yaw', 0, 360, 1, yaw, degrees, value => {
-    yaw = value; updateMeshCamera();
-    settleAfterSlider();
-  }, signal);
+  const camera = terrainCameraControls(signal, { elevation, yaw }, {
+    elevation(value) { elevation = value; updateMeshCamera(); settleAfterSlider(); },
+    yaw(value) { yaw = value; updateMeshCamera(); settleAfterSlider(); },
+    reset() {
+      elevation = CAMERA_ELEVATION_DEGREES;
+      yaw = CAMERA_YAW_DEGREES;
+      updateMeshCamera();
+      fit();
+    },
+  });
   function isRange(target: EventTarget | null) {
     return target instanceof HTMLInputElement && target.type === 'range' && !target.disabled;
   }
@@ -277,21 +259,12 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   window.addEventListener('pointerup', endSliderPointer, { capture: true, signal });
   window.addEventListener('pointercancel', endSliderPointer, { capture: true, signal });
   window.addEventListener('blur', releaseSlider, { signal });
-  camera.content.append(elevationControl.field, yawControl.field, action('Reset camera', () => {
-    elevation = CAMERA_ELEVATION_DEGREES;
-    yaw = CAMERA_YAW_DEGREES;
-    elevationControl.set(elevation);
-    yawControl.set(yaw);
-    updateMeshCamera();
-    fit();
-  }, signal));
-
   const { element: guideLabel, input: guideInput } = createLabToggle('Guides', guides,
     checked => { guides = checked; draw(); }, signal);
   guideInput.setAttribute('aria-label', 'Show geometry guides');
   guideLabel.title = 'Show geometry guides';
   workspace.toolbar.setAttribute('aria-label', 'Geometry view controls');
-  workspace.toolbar.append(camera.element, guideLabel, ...viewZoomButtons(() => zoom(0.8), () => zoom(1.25), fit, signal));
+  workspace.toolbar.append(camera, guideLabel, ...viewZoomButtons(() => zoom(0.8), () => zoom(1.25), fit, signal));
 
   const information = el('details', 'geometry-debug');
   information.append(el('summary', '', 'Geometry information'));
@@ -534,11 +507,9 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
 
   function fittedFrame(): Frame {
     const width = Math.max(1, viewport.clientWidth), height = Math.max(1, viewport.clientHeight);
-    const padding = Math.min(42, width * .075, height * .075);
-    const verticalPadding = Math.min(height / 4, Math.max(padding, workspace.fitClearance()));
     const next = pendingTerrain();
     const mesh = next ? projectedBounds(next, showWater ? arrangementWater(next) : []) : projectedBounds();
-    return { x: mesh.x, y: mesh.y, scale: Math.min((width - 2 * padding) / mesh.width, (height - 2 * verticalPadding) / mesh.height) };
+    return fitTerrainView(mesh, width, height, workspace.fitClearance());
   }
 
   function bounds() {
