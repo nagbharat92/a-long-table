@@ -1,0 +1,269 @@
+@scope (.alt-ui) {
+    :scope, :scope * { box-sizing: border-box; }
+    :scope {
+      --ui-black: var(--alt-theme-surface, #000);
+      --ui-white: var(--alt-theme-text, #fff);
+      --step-shape: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%, 0 100%, 0 4px, 2px 4px, 2px 2px, 4px 2px);
+      background: var(--ui-black);
+      color: var(--ui-white);
+      color-scheme: dark;
+      scrollbar-color: var(--ui-white) var(--ui-black);
+      font: 15px/1.4 "Trebuchet MS", "Avenir Next", sans-serif;
+      font-synthesis: none;
+    }
+    .pixel-frame {
+      --frame-corner: 12px;
+      --frame-step: calc(var(--frame-corner) / 4);
+      --frame-cut: calc(2 * var(--frame-step));
+      position: relative;
+      isolation: isolate;
+      border: 1px solid transparent;
+    }
+    /* Clip the artwork, not the controls or their focus outlines. */
+    .pixel-frame::before, .pixel-frame::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      z-index: -1;
+      pointer-events: none;
+    }
+    .pixel-frame::before, .pixel-frame::after, .control-surface, .control-surface::before {
+      clip-path: polygon(
+        var(--frame-cut) 0, calc(100% - var(--frame-cut)) 0,
+        calc(100% - var(--frame-cut)) var(--frame-step), calc(100% - var(--frame-step)) var(--frame-step),
+        calc(100% - var(--frame-step)) var(--frame-cut), 100% var(--frame-cut),
+        100% calc(100% - var(--frame-cut)), calc(100% - var(--frame-step)) calc(100% - var(--frame-cut)),
+        calc(100% - var(--frame-step)) calc(100% - var(--frame-step)), calc(100% - var(--frame-cut)) calc(100% - var(--frame-step)),
+        calc(100% - var(--frame-cut)) 100%, var(--frame-cut) 100%,
+        var(--frame-cut) calc(100% - var(--frame-step)), var(--frame-step) calc(100% - var(--frame-step)),
+        var(--frame-step) calc(100% - var(--frame-cut)), 0 calc(100% - var(--frame-cut)),
+        0 var(--frame-cut), var(--frame-step) var(--frame-cut),
+        var(--frame-step) var(--frame-step), var(--frame-cut) var(--frame-step)
+      );
+    }
+    .pixel-frame::before {
+      background: var(--ui-black);
+      box-shadow: inset 0 0 0 1px var(--ui-white);
+    }
+    .pixel-frame::after {
+      border: 1px solid transparent;
+      border-image: url("./pixel-frame.svg") 16 / var(--frame-corner);
+      filter: brightness(0) invert(1);
+    }
+    .view-bar { display: flex; gap: 4px; padding: 4px; }
+    button, summary, input, select { font: inherit; }
+    button, summary, select, input[type="range"] { cursor: pointer; }
+    :is(button, summary, input, select, a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; z-index: 1; }
+    .key, .ui-button, summary { position: relative; isolation: isolate; color: var(--ui-white); }
+    .key {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+      border: 0;
+      background: none;
+      display: grid;
+      place-items: center;
+    }
+    .surface {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+    }
+    .ui-light-sweep {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      color: var(--ui-glint, var(--ui-white));
+      pointer-events: none;
+    }
+    .control-surface {
+      --frame-step: 2px;
+      --frame-cut: calc(2 * var(--frame-step));
+      background: var(--ui-white);
+    }
+    .control-surface::before {
+      --frame-cut: 3px;
+      --frame-step: 1px;
+      content: "";
+      position: absolute;
+      inset: 1px;
+      background: var(--control-face, var(--ui-black));
+    }
+    details[open] > summary .surface {
+      clip-path: var(--step-shape);
+      background: var(--ui-white);
+    }
+    details[open] > summary .surface::before {
+      content: "";
+      position: absolute;
+      inset: 2px;
+      clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 1px) calc(100% - 3px), calc(100% - 1px) calc(100% - 1px), calc(100% - 3px) calc(100% - 1px), calc(100% - 3px) 100%, 0 100%, 0 3px, 1px 3px, 1px 1px, 3px 1px);
+      background: var(--ui-black);
+    }
+    .key svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .side-panel { --frame-corner: 16px; padding: 7px; }
+    .ui-disclosures--divided { row-gap: 0; }
+    details + details:not([open]),
+    .ui-disclosures--divided > details:first-child:not([open]) { border-top: 1px solid var(--ui-white); }
+    details + details[open],
+    .ui-disclosures--divided > details:first-child[open] { padding-top: 1px; }
+    summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; font-size: 13px; font-weight: 700; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateX(-2px) rotate(-45deg); flex: none; }
+    details[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+    .field { display: grid; gap: 5px; padding: 12px; font-size: 13px; }
+    .field span { display: flex; justify-content: space-between; gap: 8px; }
+    output { font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; margin: 0; }
+    .seed-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 360px; align-items: end; }
+    .ui-field { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+    .seed-input, .generate { position: relative; isolation: isolate; min-width: 0; }
+    .seed-input { display: grid; }
+    .ui-input, .ui-select, .ui-button, .generate { min-width: 0; min-height: 44px; border: 0; padding: 8px 12px; background: transparent; }
+    .ui-input, .ui-select { color: var(--ui-white); width: 100%; font-variant-numeric: tabular-nums; }
+    .ui-select option { background: var(--ui-black); color: var(--ui-white); }
+    .ui-input[type="color"] { padding: 8px; }
+    .ui-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ui-hint { font-size: 12px; }
+    .generate { --control-face: var(--ui-white); color: var(--ui-black); font-weight: 700; }
+    .generate:focus-visible { outline-color: var(--ui-white); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (forced-colors: none) {
+      :is(.key[aria-pressed="true"], .ui-button[aria-pressed="true"], .seed-input:has(:enabled:hover)) > .control-surface::before { inset: 2px; }
+      .key:enabled:hover svg { stroke-width: 2.5; }
+      :is(.key, .ui-button):enabled:active { --control-face: var(--ui-white); color: var(--ui-black); }
+      summary:hover,
+      :is(.generate, .ui-button):enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+      summary:active { color: var(--ui-black); }
+      summary:active .surface { clip-path: var(--step-shape); background: var(--ui-white); }
+      details[open] > summary:active .surface::before { background: var(--ui-white); }
+      .seed-input:has(:enabled:active) { --control-face: var(--ui-white); }
+      .seed-input :enabled:active { color: var(--ui-black); }
+      .seed-input input::selection { color: var(--ui-black); background: var(--ui-white); }
+      .generate:enabled:active { --control-face: var(--ui-black); color: var(--ui-white); }
+      input[type="range"] {
+        --thumb-face: var(--ui-white);
+        --thumb-stroke: 2px;
+        --track-face: var(--ui-black);
+        appearance: none;
+        height: 24px;
+        background: transparent;
+      }
+      input[type="range"]:enabled:hover { --thumb-face: var(--ui-black); }
+      input[type="range"]:enabled:active { --thumb-stroke: 4px; --track-face: var(--ui-white); }
+      input[type="range"]::-webkit-slider-runnable-track {
+        box-sizing: border-box;
+        height: 4px;
+        border: 1px solid var(--ui-white);
+        background: var(--track-face);
+      }
+      input[type="range"]::-moz-range-track {
+        box-sizing: border-box;
+        height: 4px;
+        border: 1px solid var(--ui-white);
+        background: var(--track-face);
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        box-sizing: border-box;
+        width: 14px;
+        height: 14px;
+        border: var(--thumb-stroke) solid var(--ui-white);
+        border-radius: 0;
+        background: var(--thumb-face);
+        appearance: none;
+        margin-top: -6px;
+      }
+      input[type="range"]::-moz-range-thumb {
+        box-sizing: border-box;
+        width: 14px;
+        height: 14px;
+        border: var(--thumb-stroke) solid var(--ui-white);
+        border-radius: 0;
+        background: var(--thumb-face);
+      }
+      input[type="range"]:disabled { --thumb-face: var(--ui-black); --thumb-stroke: 1px; }
+      input[type="range"]:disabled::-webkit-slider-runnable-track { border-style: dashed; }
+      input[type="range"]:disabled::-moz-range-track { border-style: dashed; }
+      :is(button:disabled, .seed-input:has(:disabled)) > .control-surface {
+        clip-path: none;
+        background: var(--ui-black);
+        border: 1px dashed var(--ui-white);
+      }
+      :is(button:disabled, .seed-input:has(:disabled)) > .control-surface::before { display: none; }
+      .generate:disabled { color: var(--ui-white); }
+      .ui-select-field .seed-input::after {
+        content: "";
+        position: absolute;
+        inset-inline-end: 14px;
+        inset-block-start: 17px;
+        width: 7px;
+        height: 7px;
+        border: solid var(--ui-white);
+        border-width: 0 1px 1px 0;
+        transform: rotate(45deg);
+        pointer-events: none;
+      }
+      .ui-select-field .seed-input:has(select:enabled:active)::after { border-color: var(--ui-black); }
+      .ui-select { appearance: none; padding-inline-end: 30px; }
+      .ui-input:disabled { -webkit-text-fill-color: currentColor; }
+    }
+    :disabled { cursor: not-allowed; }
+    .ui-check { display: flex; align-items: center; gap: 8px; position: relative; min-height: 28px; font-size: 13px; }
+    .ui-check:has(input:enabled) { cursor: pointer; }
+    .ui-check:has(input:disabled) { cursor: not-allowed; }
+    .ui-check input { flex: none; margin: 0; }
+    .ui-check-mark { display: none; }
+    .ui-link { color: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
+    .ui-link:hover { text-decoration-thickness: 2px; }
+    .ui-link[aria-current]:not(:focus-visible) { outline: 1px solid currentColor; }
+    .ui-link:active { background: var(--ui-white); color: var(--ui-black); }
+    .ui-status { padding: 8px 12px; border-inline-start: 2px solid currentColor; }
+    .ui-status[role="alert"] { border: 2px solid currentColor; }
+    .ui-loader { display: flex; align-items: center; gap: 10px; }
+    .ui-loading-mark { display: flex; gap: 3px; flex: none; }
+    .ui-loading-mark i { width: 6px; height: 6px; border: 1px solid currentColor; }
+    .ui-loading-mark i:first-child { background: currentColor; }
+    .ui-progress { width: 100%; height: 12px; }
+    @media (forced-colors: none) {
+      .ui-check input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+      .ui-check-mark { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1px solid var(--ui-white); }
+      .ui-check input:enabled:hover + .ui-check-mark { box-shadow: inset 0 0 0 1px currentColor; }
+      .ui-check input:enabled:active + .ui-check-mark { background: var(--ui-white); color: var(--ui-black); }
+      .ui-check input:checked + .ui-check-mark::before {
+        content: "";
+        width: 8px;
+        height: 5px;
+        border: solid currentColor;
+        border-width: 0 0 2px 2px;
+        transform: translateY(-1px) rotate(-45deg);
+      }
+      .ui-check input:focus-visible + .ui-check-mark { outline: 2px solid currentColor; outline-offset: 2px; }
+      .ui-check input:disabled + .ui-check-mark { border-style: dashed; }
+      .ui-progress[value] { appearance: none; border: 1px solid var(--ui-white); background: var(--ui-black); }
+      .ui-progress[value]::-webkit-progress-bar { background: var(--ui-black); }
+      .ui-progress[value]::-webkit-progress-value { background: var(--ui-white); }
+      .ui-progress[value]::-moz-progress-bar { background: var(--ui-white); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .ui-loading-mark i { animation: alt-ui-loading 1.05s steps(1, end) infinite; }
+      .ui-loading-mark i:nth-child(2) { animation-delay: .35s; }
+      .ui-loading-mark i:nth-child(3) { animation-delay: .7s; }
+    }
+    @media (forced-colors: active) {
+      .pixel-frame { border-color: CanvasText; background: Canvas; }
+      .pixel-frame::before, .pixel-frame::after { display: none; }
+      .control-surface { clip-path: none; border: 1px solid currentColor; }
+      .control-surface::before { display: none; }
+      :is(.key[aria-pressed="true"], .ui-button[aria-pressed="true"], details[open] > summary) .surface { clip-path: none; border: 2px solid Highlight; }
+      :is(button:enabled, summary, .seed-input:has(:enabled)):hover > .surface { outline: 1px dashed Highlight; outline-offset: -3px; }
+      :is(button:enabled, summary, .seed-input:has(:enabled)):active > .surface { outline: 2px solid Highlight; outline-offset: -4px; }
+      input[type="range"]:hover:not(:focus-visible) { outline: 1px dashed Highlight; }
+      input[type="range"]:active:not(:focus-visible) { outline: 2px solid Highlight; }
+    }
+    @keyframes alt-ui-loading {
+      0% { background: currentColor; }
+      33.333%, 100% { background: transparent; }
+    }
+}

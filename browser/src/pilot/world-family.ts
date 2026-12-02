@@ -1,4 +1,6 @@
 import './world-family.css';
+import './study-side-panel.css';
+import { viewBar, viewZoomButtons } from './view-hud';
 import { action, download, el, section, type PilotController, type PilotShell } from './ui';
 import { islandJournal } from '../world-family/journal';
 import type { Point, World } from '../world-family/core/contracts';
@@ -31,7 +33,7 @@ export async function mountWorldFamily(shell: PilotShell, params: URLSearchParam
     delete shell.root.dataset.source;
     delete shell.root.dataset.ready;
   }
-  shell.root.classList.add('p-world-family');
+  shell.root.classList.add('p-world-family', 'has-study-side-panel');
   try {
     const rawVersion = params.get('version') ?? 'v2';
     if (mode === 'island' && rawVersion !== 'v1' && rawVersion !== 'v2') throw new Error('Unknown island version. Choose version=v1 or version=v2.');
@@ -81,6 +83,7 @@ export async function mountWorldFamily(shell: PilotShell, params: URLSearchParam
     }
     if (provenance && !signal.aborted) shell.toolsContent.append(provenance);
     if (signal.aborted) mounted?.destroy();
+    else shell.root.querySelector('.p-route-nav')?.remove();
     return {
       destroy,
       snapshot: () => mounted?.snapshot?.(),
@@ -308,11 +311,12 @@ async function mountTerrain(shell: PilotShell, params: URLSearchParams, mode: Wo
   });
   routes.setAttribute('aria-pressed', String(navigationOverlay));
   overlayRow.append(levels, routes);
-  const zoomRow = el('div', 'p-choices');
-  zoomRow.setAttribute('aria-label', 'Scene zoom');
-  zoomRow.append(button('−', () => view?.zoomBy(1 / 1.5)), button('+', () => view?.zoomBy(1.5)), button('Fit', () => view?.fit()));
-  zoomRow.children[0].setAttribute('aria-label', 'Zoom out');
-  zoomRow.children[1].setAttribute('aria-label', 'Zoom in');
+  const zoomRow = el('div', 'view-hud-row');
+  const zoomBar = viewBar('Scene zoom');
+  zoomBar.append(...viewZoomButtons(() => view?.zoomBy(1 / 1.5), () => view?.zoomBy(1.5), () => view?.fit(), signal));
+  zoomRow.append(zoomBar);
+  shell.stage.classList.add('view-hud-host');
+  shell.stage.append(zoomRow);
   const pause = button(paused ? 'Resume' : 'Pause', () => {
     paused = !paused;
     pause.textContent = paused ? 'Resume' : 'Pause';
@@ -323,7 +327,7 @@ async function mountTerrain(shell: PilotShell, params: URLSearchParams, mode: Wo
   pause.setAttribute('aria-pressed', String(paused));
   const playback = el('div', 'p-choices');
   playback.append(pause, button('Reset', () => regenerate(seed)));
-  display.append(overlayRow, zoomRow, playback, status);
+  display.append(overlayRow, playback, status);
   if (mode === 'island') display.append(el('p', 'p-muted', 'Scroll to zoom at the pointer. Hold Space and drag to pan. + / - zoom at the view center. Fit or F frames the island.'));
   shell.sessionControls.append(display);
   const session = section('This session');

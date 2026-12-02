@@ -23,4 +23,18 @@ describe('explorer hierarchy', () => {
   it('rejects unknown destinations instead of presenting a successful Play session', () => {
     expect(() => resolveRoute('/missing', new URLSearchParams())).toThrow('does not exist');
   });
+  it('opens the distinct Benches, Lowlands and Upland shapes studies outside the main explorer directory', () => {
+    expect(resolveRoute('/benches', new URLSearchParams())).toBe('benches');
+    expect(resolveRoute('/lowlands', new URLSearchParams())).toBe('lowlands');
+    expect(resolveRoute('/uplands', new URLSearchParams())).toBe('uplands');
+    expect(routeTitle('benches')).toBe('Benches');
+    expect(routeTitle('lowlands')).toBe('Lowlands');
+    expect(routeTitle('uplands')).toBe('Upland shapes');
+  });
+  it('resolves old Base URLs to Lowlands without altering their settings', () => {
+    const query = 'seed=902486&view=1&coastView=oblique&coastSplit=1';
+    const parameters = new URLSearchParams(query);
+    expect(resolveRoute('/base', parameters)).toBe('lowlands');
+    expect(parameters.toString()).toBe(query);
+  });
 });

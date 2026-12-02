@@ -1,0 +1,23 @@
+.pilot[data-route="benches"] .p-subject h1 { margin-bottom: 0; }
+.benches-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 24px;
+}
+.pilot[data-route="benches"] .p-panel > [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+}
+.benches-lowlands { display: flex; flex-direction: column; }
+.benches-count { display: block; margin-bottom: 12px; }
+.alt-ui .benches-tabs [aria-selected="true"] { --control-face: var(--coast-selected-face); }
+.alt-ui .benches-tabs [aria-selected="true"] > .control-surface { background: var(--coast-selection); }
+
+@media (max-width: 1100px) {
+  .benches-tabs { padding-inline: 20px; }
+}
+@media (forced-colors: active) {
+  .benches-tabs [aria-selected="true"] { text-decoration: underline; }
+}

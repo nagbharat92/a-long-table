@@ -85,7 +85,7 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
-  options: { mainRoad?: boolean; clouds?: boolean } = {},
+  options: { mainRoad?: boolean; clouds?: boolean; cliffMaterial?: boolean } = {},
 ) {
   const mainRoadEnabled = options.mainRoad === true;
   let cloudsEnabled = options.clouds === true, cloudSeconds = 0, cloudReflectionsEnabled = false;
@@ -104,7 +104,8 @@ export function createIslandEnvironment(
   const cloudReflection: CloudReflectionField = {
     seed: world.seed, seconds: () => cloudSeconds, enabled: () => cloudsEnabled && cloudReflectionsEnabled,
   };
-  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile, island.triangles, true, mainRoadEnabled);
+  const surface = createIslandSurface(world, shore, island.ascents, island.edges, island.beach, () => sun, profile,
+    island.triangles, true, mainRoadEnabled, { cliffMaterial: options.cliffMaterial === true });
   const unlitOcean = createIslandOcean(world.seed);
   let waterDepth: IslandWaterDepth | undefined;
   let depthLand = island.triangles, depthBed = island.beach.underwaterTriangles;
@@ -201,9 +202,9 @@ export function createIslandEnvironment(
         && !inspect;
       const shadeTriangle = roadPlan ? (triangle: LandTriangle, point: LandVertex): SurfaceColor => {
         const base = colors.levels[triangle.level];
-        const weight = triangle.level === 0 && triangle.ascentId === undefined && Math.abs(point.z) < 1e-7
-          ? surface.mainRoad?.coverage(point.x, point.y) ?? 0 : 0;
-        const road = surface.roadColor(point.x, point.y);
+        const weight = triangle.plane === 'top' && !triangle.submerged
+          ? surface.mainRoad?.coverage(point.x, point.y, point.z) ?? 0 : 0;
+        const road = surface.roadColor(point.x, point.y, point.z);
         return [
           base[0] + (road[0] - base[0]) * weight,
           base[1] + (road[1] - base[1]) * weight,

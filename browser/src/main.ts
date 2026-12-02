@@ -1,5 +1,5 @@
 import './pilot/pilot.css';
-import { createShell, type PilotController } from './pilot/ui';
+import { createShell, el, type PilotController } from './pilot/ui';
 import { resolveRoute, routeTitle, type PilotRoute } from './pilot/directory';
 
 declare global {
@@ -17,25 +17,34 @@ if (!root) throw new Error('The pilot mount is missing.');
 let controller: PilotController | undefined;
 let lifetime = new AbortController();
 let revision = 0;
+const legacyRoutes = new Set<PilotRoute>([
+  'home', 'play', 'character', 'bush-patch', 'foliage', 'island', 'navigation', 'uplands', 'uplands-material',
+]);
+const findPreview = () => document.querySelector<HTMLElement>('aside[data-parallel-preview]');
 
 async function route(): Promise<void> {
   const current = ++revision;
-  const preview = document.querySelector<HTMLElement>('aside[data-parallel-preview]');
   lifetime.abort();
   controller?.destroy();
   controller = undefined;
   delete window.__pilot;
   lifetime = new AbortController();
-  const [path, query = ''] = location.hash.slice(1).split('?');
+  const signal = lifetime.signal;
+  const hash = location.hash.slice(1);
+  const queryStart = hash.indexOf('?');
+  const path = queryStart === -1 ? hash : hash.slice(0, queryStart);
+  const query = queryStart === -1 ? '' : hash.slice(queryStart);
   const parameters = new URLSearchParams(query);
   let id: PilotRoute;
   try {
     id = resolveRoute(path, parameters);
   } catch (cause) {
-    const shell = createShell('unknown', lifetime.signal);
+    const shell = await createShell('unknown', signal, 'legacy');
+    if (signal.aborted) return;
+    const preview = findPreview();
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -44,25 +53,35 @@ async function route(): Promise<void> {
     history.replaceState(null, '', `#/foliage?${parameters}`);
   }
   if (id === 'bush-patch' && path !== '/bush-patch') history.replaceState(null, '', `#/bush-patch?${parameters}`);
-  const shell = createShell(id, lifetime.signal);
+  if (id === 'lowlands' && path !== '/lowlands') history.replaceState(null, '', `#/lowlands${query}`);
+  let shell: Awaited<ReturnType<typeof createShell>>;
+  try {
+    shell = await createShell(id, signal, legacyRoutes.has(id) ? 'legacy' : undefined);
+  } catch (cause) {
+    if (signal.aborted) return;
+    const error = el('p', 'p-error', 'The study controls could not load. Reload to try again.');
+    error.setAttribute('role', 'alert');
+    root!.replaceChildren(error);
+    console.error('[UI pilot]', cause);
+    return;
+  }
+  if (signal.aborted) return;
+  const preview = findPreview();
   root!.replaceChildren(shell.root);
   if (preview) shell.previewControls.append(preview);
   else if (document.querySelector('meta[name="parallel-preview-version"]')) {
     const observer = new MutationObserver(() => {
-      const controls = document.querySelector<HTMLElement>('aside[data-parallel-preview]');
+      const controls = findPreview();
       if (controls) {
         shell.previewControls.append(controls);
         observer.disconnect();
       }
     });
     observer.observe(document.body, { childList: true });
-    lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
-  const loading = document.createElement('p');
-  loading.className = 'p-loading';
-  loading.setAttribute('role', 'status');
-  loading.textContent = `Opening ${id === 'home' ? 'the island' : routeTitle(id)}...`;
+  document.title = routeTitle(id);
+  const loading = shell.opening(id === 'home' ? 'the island' : routeTitle(id));
   shell.stage.append(loading);
   try {
     let mounted: PilotController;
@@ -74,6 +93,22 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'benches') {
+      const { mountBenches } = await import('./benches-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountBenches(shell, parameters);
+    } else if (id === 'paths') {
+      const { mountPathsStudy } = await import('./paths-study/explorer');
+      if (current !== revision) return;
+      mounted = mountPathsStudy(shell, parameters);
+    } else if (id === 'lowlands' || id === 'uplands') {
+      const { mountShapeStudy } = await import('./shape-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountShapeStudy(shell, parameters, id);
+    } else if (id === 'uplands-material') {
+      const { mountUplandsStudy } = await import('./uplands-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountUplandsStudy(shell, parameters);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;

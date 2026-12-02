@@ -158,6 +158,14 @@ describe('village commons road prototype', () => {
         const last = ascent.sections.at(-1)!;
         expect(route.slopeEntrance).toEqual(ascentSectionPosition(ascent, last, last.to));
         expect(Math.hypot(end.x - route.slopeEntrance.x, end.y - route.slopeEntrance.y)).toBeLessThanOrEqual(8);
+        const climb = road.ascentRoad!;
+        expect(climb.ascentId).toBe(route.ascentId);
+        expect(climb.status).toBe('ready');
+        expect(climb.points[0]).toEqual({ ...end, z: 0 });
+        const before = route.points[1], after = climb.points[1];
+        expect(((end.x - before.x) * (after.x - end.x) + (end.y - before.y) * (after.y - end.y))
+          / (Math.hypot(end.x - before.x, end.y - before.y) * Math.hypot(after.x - end.x, after.y - end.y)))
+          .toBeGreaterThanOrEqual(0.9);
       }
       for (const route of network) {
         expect(route.points.at(-1)).toEqual(route.commonsEntrance);

@@ -1,0 +1,50 @@
+.pilot[data-route="paths"] {
+  background: var(--game-stage);
+  --paths-cap: #a3ad76;
+  --paths-lowland: #949f69;
+  --paths-stone: #a59a80;
+  --paths-shade: #575e57;
+}
+.paths-island {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.paths-cliff,
+.paths-descent-face {
+  fill: color-mix(in srgb, var(--paths-stone) var(--paths-face-light), var(--paths-shade));
+  stroke: color-mix(in srgb, var(--paths-stone) var(--paths-face-light), var(--paths-shade));
+  stroke-width: 0.16;
+  stroke-linejoin: round;
+}
+.paths-descent-face {
+  --paths-stone: #b0a389;
+}
+.paths-rim,
+.paths-descent-piece[data-piece="entry"] {
+  --paths-top: var(--paths-cap);
+}
+.paths-shore { fill: var(--paths-lowland); }
+.paths-descent-piece[data-piece="foot"] {
+  --paths-top: var(--paths-lowland);
+}
+.paths-descent-piece[data-piece="traverse"] { --paths-top: #98a36b; }
+.paths-descent-piece[data-piece="shelf"] { --paths-top: #a5b378; }
+.paths-descent-piece[data-piece="wedge"] { --paths-top: #9aa66d; }
+.paths-rim,
+.paths-descent-piece {
+  fill: var(--paths-top);
+  stroke: var(--paths-top);
+  stroke-width: 0.10;
+  stroke-linejoin: round;
+}
+.paths-rim-edge {
+  fill: none;
+  stroke: var(--paths-shade);
+  stroke-width: 0.18;
+  stroke-linejoin: round;
+}
+.pilot[data-route="paths"] .p-tools { gap: 8px; }
+.pilot[data-route="paths"] .p-tools .p-muted { margin-top: 0; }
+.pilot[data-route="paths"] .p-tools > .field { padding-inline: 0; }
+.pilot[data-route="paths"] .field output { font-variant-numeric: tabular-nums; }

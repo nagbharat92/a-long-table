@@ -71,6 +71,18 @@ export function sunParameters(settings: SunSettings): URLSearchParams {
 }
 
 interface Normal { x: number; y: number; z: number }
+export const SUN_SKY_COLOR = [0.92, 0.98, 1.08] as const;
+
+export function sunLighting(settings: SunSettings) {
+  const azimuth = settings.azimuth * Math.PI / 180, elevation = settings.elevation * Math.PI / 180;
+  const ca = Math.cos(azimuth), sa = Math.sin(azimuth), ce = Math.cos(elevation), se = Math.sin(elevation);
+  return {
+    direction: { x: ca * ce, y: sa * ce, z: se },
+    axis: { ca, sa, ce, se },
+    directColor: [1 + settings.warmth * 0.12, 1 - settings.warmth * 0.04, 1 - settings.warmth * 0.22] as const,
+  };
+}
+
 export interface IslandSun {
   readonly settings: Readonly<SunSettings>;
   /** Unit vector towards the sun; azimuth runs from +X towards +Y, Z is up. */
@@ -89,9 +101,9 @@ export interface IslandSun {
  */
 export function createIslandSun(triangles: readonly LandTriangle[], settings: SunSettings = DEFAULT_SUN): IslandSun {
   const valid = Object.freeze(validateSunSettings(settings));
-  const azimuth = valid.azimuth * Math.PI / 180, elevation = valid.elevation * Math.PI / 180;
-  const ca = Math.cos(azimuth), sa = Math.sin(azimuth), ce = Math.cos(elevation), se = Math.sin(elevation);
-  const direction = Object.freeze({ x: ca * ce, y: sa * ce, z: se });
+  const light = sunLighting(valid);
+  const direction = Object.freeze(light.direction);
+  const { ca, sa, ce, se } = light.axis;
   const ux = -sa, uy = ca, vx = -ca * se, vy = -sa * se, vz = ce;
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity, front = -Infinity;
@@ -246,9 +258,9 @@ export function createIslandSun(triangles: readonly LandTriangle[], settings: Su
     const visible = Number.isFinite(rawVisibility) ? Math.max(0, Math.min(1, rawVisibility)) : 1;
     const direct = valid.intensity * cosine * (1 - valid.shadowStrength * (1 - visible)) * cloudTransmission;
     const sky = valid.skyFill * (0.8 + 0.2 * Math.max(0, normal.z)) * skyFillScale;
-    const red = direct * (1 + valid.warmth * 0.12) + sky * 0.92;
-    const green = direct * (1 - valid.warmth * 0.04) + sky * 0.98;
-    const blue = direct * (1 - valid.warmth * 0.22) + sky * 1.08;
+    const red = direct * light.directColor[0] + sky * SUN_SKY_COLOR[0];
+    const green = direct * light.directColor[1] + sky * SUN_SKY_COLOR[1];
+    const blue = direct * light.directColor[2] + sky * SUN_SKY_COLOR[2];
     return [channel(color[0], red), channel(color[1], green), channel(color[2], blue)];
   }
   return Object.freeze({ settings: valid, direction, visibility, shade });

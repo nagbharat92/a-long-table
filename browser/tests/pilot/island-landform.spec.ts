@@ -37,12 +37,12 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
     expect(triangles).toBeGreaterThan(0);
     // Curved beaches retain their non-coplanar faces; only coplanar faces merge.
     expect(triangles).toBeLessThan(Number(await canvas.getAttribute('data-source-triangles')));
-    const primary = page.locator('.p-primary-controls').getByRole('button', { name: 'Generate', exact: true });
+    const form = page.locator('.study-seed-form');
+    const primary = form.getByRole('button');
     await expect(primary).toBeInViewport();
+    await expect(form.getByRole('textbox')).toHaveValue('41');
+    await form.getByRole('textbox').fill('12');
     await primary.click();
-    await expect(canvas).toHaveAttribute('data-seed', '42');
-    await page.getByLabel('Island seed', { exact: true }).fill('12');
-    await page.getByRole('button', { name: 'Use seed', exact: true }).click();
     await expect(canvas).toHaveAttribute('data-seed', '12');
     await page.getByRole('button', { name: 'Elevation plan', exact: true }).click();
     await expect(canvas).toHaveAttribute('data-projection', 'plan');
