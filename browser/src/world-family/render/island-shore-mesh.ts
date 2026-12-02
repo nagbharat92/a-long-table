@@ -2,6 +2,7 @@ import type { World } from '../core/contracts';
 import type { LandTriangle, LandVertex } from '../core/landform-study';
 import { BEACH_WASH_REACH, BEACH_WAVE_OFFSHORE, DEFAULT_BEACH_WAVE_END_SOFTNESS, beachWaveAt, validateBeachWaveEndSoftness } from './island-beach-wash';
 import type { IslandShoreField } from './island-shore-field';
+import { DEFAULT_WATER_SETTINGS, type WaterSettings } from './island-water-settings';
 
 export const SHORE_MESH_STRIDE = 10;
 const SPACING = 1;
@@ -59,6 +60,7 @@ export function createIslandShoreMesh(world: World, shore: IslandShoreField): Is
 
 export function shoreMeshTriangles(
   mesh: IslandShoreMesh, seconds: number, endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS,
+  settings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
 ): ShoreMeshTriangle[] {
   if (!Number.isFinite(seconds)) throw new RangeError('Shore mesh time must be finite.');
   validateBeachWaveEndSoftness(endSoftness);
@@ -68,7 +70,7 @@ export function shoreMeshTriangles(
     const b = mesh.vertices.subarray(i + SHORE_MESH_STRIDE, i + SHORE_MESH_STRIDE * 2);
     const c = mesh.vertices.subarray(i + SHORE_MESH_STRIDE * 2, i + SHORE_MESH_STRIDE * 3);
     const vertex = (p: Float32Array): LandVertex => ({
-      x: p[0], y: p[1], z: beachWaveAt(p[2], p[4], p[3], seconds, endSoftness).height,
+      x: p[0], y: p[1], z: beachWaveAt(p[2], p[4], p[3], seconds, endSoftness, settings).height,
     });
     result.push({ vertices: [vertex(a), vertex(b), vertex(c)], shore: [a, b, c], plane: 'top', level: 0 });
   }

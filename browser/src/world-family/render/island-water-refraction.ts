@@ -56,14 +56,15 @@ export function createWaterRefraction(
       : (raster.depth[index] - screenY * 2) / 2.7225;
   };
   return (index: number, surfaceHeight: number, distance: number, normal: LandVertex,
-    options?: { refraction?: boolean; blur?: boolean; opticalDepth?: number }): SurfaceColor => {
+    options?: { refraction?: boolean; blur?: boolean; opticalDepth?: number; strength?: number }): SurfaceColor => {
     const pixel = index * 4;
     const source: SurfaceColor = [original[pixel], original[pixel + 1], original[pixel + 2]];
     const ground = groundHeight(index);
     if (!Number.isFinite(ground) || ground >= surfaceHeight - 0.01) return source;
     const depth = surfaceHeight - ground;
     const offset = options?.refraction === false ? { x: 0, y: 0 } : waterRefractionOffset(depth, distance, normal, direction);
-    const screen = projectLandVertex({ ...offset, z: 0 }, projection, view);
+    const strength = options?.strength ?? 1;
+    const screen = projectLandVertex({ x: offset.x * strength, y: offset.y * strength, z: 0 }, projection, view);
     const x = index % width + screen.x, y = Math.floor(index / width) + screen.y;
     const bilinear = (x: number, y: number): SurfaceColor => {
       const left = Math.floor(x), top = Math.floor(y), fx = x - left, fy = y - top;

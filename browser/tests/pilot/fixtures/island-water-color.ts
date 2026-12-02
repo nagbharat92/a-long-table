@@ -21,7 +21,7 @@ function fixtureIsland(seed: number) {
   return buildIslandLandform(world);
 }
 
-function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, depth: number) {
+function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, depth: number, middleBandWidth = 0) {
   const island = fixtureIsland(seed);
   island.triangles = [];
   const z = -2.5 - depth;
@@ -32,6 +32,7 @@ function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, dept
   });
   island.beach.underwaterTriangles = depth >= 0 ? [face(0, 1, 2), face(0, 2, 3)] : [];
   const base = createIslandEnvironment(island, { ...DEFAULT_SUN, intensity: 0, skyFill: 1, mapSize: 512 });
+  base.setWaterSettings({ ...base.waterSettings, middleBandWidth });
   const sample = (x: number): IslandShoreSample => ({
     distance: x, beachDistance: Math.abs(x), cliffDistance: Infinity, beachWeight: 1,
     kind: 'beach', variation: 0, breakup: 0.5, phase: 0.25, wetWidth: 2, shallowWidth: 12,

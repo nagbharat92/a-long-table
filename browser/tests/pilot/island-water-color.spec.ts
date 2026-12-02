@@ -18,6 +18,21 @@ test.beforeAll(async () => {
 });
 
 for (const projection of ['current', 'oblique'] as const) {
+  test(`middle-blue band width matches the software palette in ${projection} GPU views`, async ({ page }) => {
+    await page.route('**/__island-water-color.js', route => route.fulfill({ contentType: 'text/javascript', body: fixtureCode }));
+    await page.goto('/#/');
+    await page.addScriptTag({ type: 'module', url: '/__island-water-color.js' });
+    for (const middleBandWidth of [0.5, 0.95]) for (const depth of [2, 6, 12]) {
+      const results = await page.evaluate(({ projection, depth, middleBandWidth }) =>
+        window.islandWaterColorFixture.compare(77, projection, depth, middleBandWidth), { projection, depth, middleBandWidth });
+      for (const result of results) {
+        expect(result.samples).toBeGreaterThan(300);
+        expect(result.mean).toBeLessThan(0.6);
+        expect(result.maximum).toBeLessThanOrEqual(result.paletteErrorLimit);
+      }
+    }
+  });
+
   test(`palette fringes evolve sparsely without moving deep anchors in ${projection} GPU views`, async ({ page }) => {
     await page.route('**/__island-water-color.js', route => route.fulfill({ contentType: 'text/javascript', body: fixtureCode }));
     await page.goto('/#/');

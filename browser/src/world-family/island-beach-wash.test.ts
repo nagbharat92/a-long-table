@@ -4,6 +4,7 @@ import { ISLAND_WATER_HEIGHT } from './core/island-water-level';
 import type { IslandShoreSample } from './render/island-shore-field';
 import { compositeWaterFoam } from './render/island-water-foam';
 import type { SurfaceColor } from './render/island-surface';
+import { DEFAULT_WATER_SETTINGS } from './render/island-water-settings';
 
 const shore = (distance: number): IslandShoreSample => ({
   distance, beachDistance: Math.abs(distance), cliffDistance: 40,
@@ -49,14 +50,15 @@ function originalFoam(sample: IslandShoreSample, cycle: number, ground: number) 
 }
 
 // Evaluate the actual scalar GLSL equations, rather than maintaining a second CPU foam implementation.
-const glslBeach = new Function('smoothstep', 'fract', 'sin', 'abs', 'max', 'clamp', 'sign', 'mod', 'vec2', 'vec3', 'vec4', 'u_waveEndSoftness',
+const glslBeach = new Function('smoothstep', 'fract', 'sin', 'abs', 'max', 'clamp', 'sign', 'mod', 'vec2', 'vec3', 'vec4', 'u_waveEndSoftness', 'u_waveMotion', 'min',
   BEACH_WASH_GLSL
     .replace(/uniform float u_waveEndSoftness;/, '')
+    .replace(/uniform vec3 u_waveMotion;/, '')
     .replace(/\b(?:float|vec[234]) (\w+)\(([^)]*)\)\s*\{/g,
       (_, name: string, args: string) => `function ${name}(${args.replace(/\b(?:float|vec[234]) /g, '')}) {`)
     .replace(/\b(?:float|vec[234]) (\w+)=/g, 'const $1=')
   + '; return { wash: beachWash, gradient: beachWaveGradient };');
-const evaluateBeachGLSL = (endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS) => glslBeach(
+const evaluateBeachGLSL = (endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS, waveSpeed = 1, waveStrength = 1) => glslBeach(
   smooth, (value: number) => value - Math.floor(value), Math.sin, Math.abs, Math.max,
   (value: number, a: number, b: number) => Math.max(a, Math.min(b, value)), Math.sign,
   (value: number, period: number) => value - period * Math.floor(value / period),
@@ -64,6 +66,7 @@ const evaluateBeachGLSL = (endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS) => gls
   (x: number, y: number, z: number) => ({ x, y, z }),
   (x: number, y = x, z = x, w = x) => Object.assign([x, y, z, w], { x, y, z, w }),
   endSoftness,
+  { x: waveSpeed, y: 1, z: waveStrength }, Math.min,
 ) as {
   wash(distance: number, beach: number, phase: number, breakup: number, seconds: number, ground: number): number[];
   gradient(distance: number, cycle: number, beach: number,
@@ -72,6 +75,36 @@ const evaluateBeachGLSL = (endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS) => gls
 const { wash: glslWash } = evaluateBeachGLSL();
 
 describe('terrain-led beach run-up', () => {
+  it('disables foam independently from the wave surface, run-up and wetness', () => {
+    let active = 0;
+    for (let distance = -6; distance < 12; distance++) {
+      const sample = shore(distance), baseline = sampleBeachWash(sample, 2.4);
+      const off = sampleBeachWash(sample, 2.4, ISLAND_WATER_HEIGHT, 0.3,
+        { ...DEFAULT_WATER_SETTINGS, foamStrength: 0 });
+      expect(off).toEqual({ ...baseline, foam: 0 });
+      if (baseline.foam > 0) active++;
+    }
+    expect(active).toBeGreaterThan(0);
+  });
+  it('matches GPU wash and gradients with live speed/strength changes and a zero-off endpoint', () => {
+    for (const waveSpeed of [0, 0.5, 2]) for (const waveStrength of [0, 0.5, 2]) {
+      const settings = { ...DEFAULT_WATER_SETTINGS, waveSpeed, waveStrength };
+      const shader = evaluateBeachGLSL(0.3, waveSpeed, waveStrength);
+      for (const distance of [-3, 0, 3, 10]) {
+        const coast = shore(distance), seconds = 1.7, ground = ISLAND_WATER_HEIGHT;
+        const cpu = sampleBeachWash(coast, seconds, ground, 0.3, settings);
+        const gpu = shader.wash(distance, 1, 0, coast.breakup, seconds, ground);
+        for (const [index, field] of ['coverage', 'foam', 'wetness', 'height'].entries())
+          expect(gpu[index]).toBeCloseTo(cpu[field as keyof typeof cpu], 10);
+        const gradient = beachWaveGradient(distance, 0, 1, seconds, { x: 1, y: 0 }, { x: 0, y: 0.1 }, 0.3, settings);
+        const cycle = seconds * waveSpeed % 8 / 8;
+        const gpuGradient = shader.gradient(distance, cycle, 1, { x: 1, y: 0 }, { x: 0, y: 0.1 });
+        expect(gpuGradient.x).toBeCloseTo(gradient.x, 10);
+        expect(gpuGradient.y).toBeCloseTo(gradient.y, 10);
+        if (waveStrength === 0) expect(cpu).toEqual({ coverage: 0, foam: 0, wetness: 0, height: ISLAND_WATER_HEIGHT });
+      }
+    }
+  });
   it('approaches from the sea, reaches low sand, and fully retreats each cycle', () => {
     const front = (cycle: number) => {
       for (let distance = -BEACH_WASH_REACH; distance < 9; distance += 0.025) {

@@ -8,6 +8,7 @@ import { islandOrbitCenter, islandOrbitViewport } from './core/island-view';
 import { createIslandEnvironment } from './render/island-environment';
 import { createDefaultLayersInspection } from './render/landform-diagnostics';
 import { DEFAULT_SUN } from './render/island-sun';
+import { DEFAULT_WATER_SETTINGS } from './render/island-water-settings';
 
 describe('submerged shelves behind displaced water', () => {
   it('transmits real submerged tops but never the directly visible vertical risers', () => {
@@ -31,6 +32,12 @@ describe('submerged shelves behind displaced water', () => {
     }
     expect(walls).toBeGreaterThan(100);
     expect(topChanges).toBeGreaterThan(100);
+    environment.setWaterSettings({ ...DEFAULT_WATER_SETTINGS, seabedVisibility: 0 });
+    shown.animate(2); obscured.animate(2);
+    expect(shown.raster.pixels).toEqual(obscured.raster.pixels);
+    environment.setWaterSettings(DEFAULT_WATER_SETTINGS);
+    shown.animate(2);
+    expect(shown.raster.pixels).not.toEqual(obscured.raster.pixels);
   });
 
   it.each(['current', 'oblique'] as const)('preserves flat-water clarity in %s', projection => {

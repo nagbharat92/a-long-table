@@ -23,6 +23,16 @@ function fixture() {
 }
 
 describe('guarded bottom refraction', () => {
+  it('scales refraction independently of bottom blur and offers an exact zero-offset endpoint', () => {
+    const { width, sample } = fixture(), index = 2 * width + 2;
+    const refract = sample();
+    const baseline = refract(index, -2.5, 12, normal, { blur: false });
+    expect(refract(index, -2.5, 12, normal, { blur: false, strength: 1 })).toEqual(baseline);
+    expect(refract(index, -2.5, 12, normal, { blur: false, strength: 0 })).toEqual([60, 40, 70]);
+    const half = refract(index, -2.5, 12, normal, { blur: false, strength: 0.5 });
+    expect(half[0]).toBeCloseTo((60 + baseline[0]) / 2, 10);
+    expect(half[1]).toBeCloseTo((40 + baseline[1]) / 2, 10);
+  });
   it('fades at shallow/contact edges and independently caps flat and ripple bends', () => {
     expect(waterRefractionOffset(0, 12, normal)).toEqual({ x: 0, y: 0 });
     expect(waterRefractionOffset(3, 0.5, normal)).toEqual({ x: 0, y: 0 });

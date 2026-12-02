@@ -8,6 +8,8 @@ export interface WaterSettings {
   /** Submerged foundation depth of the middle and deep palette anchors. */
   transitionDepth: number;
   deepDepth: number;
+  /** Fraction of each adjacent depth ramp reserved for the middle-color band. */
+  middleBandWidth: number;
   /** 0: quintic palette coverage; 1: broader cubic coverage, resolved with spatial dithering. */
   blendSoftness: number;
   /** Maximum signed color variation in encoded byte levels, not depth displacement. */
@@ -17,6 +19,17 @@ export interface WaterSettings {
   noiseScale: number;
   noiseSpeed: number;
   waveEndSoftness: number;
+  /** Multipliers of the original animation and optical effects; zero disables strength/speed. */
+  waveSpeed: number;
+  waveScale: number;
+  waveStrength: number;
+  foamStrength: number;
+  rippleStrength: number;
+  reflectionStrength: number;
+  seabedVisibility: number;
+  causticStrength: number;
+  refractionStrength: number;
+  surfaceHighlightStrength: number;
 }
 
 export const WATER_MAX_DEPTH = 16;
@@ -25,9 +38,12 @@ export const DEFAULT_WATER_SETTINGS: Readonly<WaterSettings> = Object.freeze({
   shallow: Object.freeze([54, 191, 193] as const),
   middle: Object.freeze([31, 153, 176] as const),
   deep: Object.freeze([27, 113, 146] as const),
-  transitionDepth: 3.5, deepDepth: 12, blendSoftness: 0.65,
+  transitionDepth: 3.5, deepDepth: 12, middleBandWidth: 0, blendSoftness: 0.65,
   noiseShallow: 2, noiseDeep: 0.5, noiseScale: 4, noiseSpeed: 0.2,
   waveEndSoftness: 0.3,
+  waveSpeed: 1, waveScale: 1, waveStrength: 1, foamStrength: 1, rippleStrength: 1,
+  reflectionStrength: 1, seabedVisibility: 1, causticStrength: 1,
+  refractionStrength: 1, surfaceHighlightStrength: 1,
 });
 
 export const WATER_COLOR_FIELDS = [
@@ -37,12 +53,23 @@ export const WATER_COLOR_FIELDS = [
 export const WATER_NUMERIC_FIELDS = [
   ['transitionDepth', 'waterTransitionDepth', 0.1, WATER_MAX_DEPTH],
   ['deepDepth', 'waterDeepDepth', 0.2, WATER_MAX_DEPTH],
+  ['middleBandWidth', 'waterMiddleBandWidth', 0, 0.95],
   ['blendSoftness', 'waterBlendSoftness', 0, 1],
   ['noiseShallow', 'waterNoiseShallow', 0, 24],
-  ['noiseDeep', 'waterNoiseDeep', 0, 6],
+  ['noiseDeep', 'waterNoiseDeep', 0, 24],
   ['noiseScale', 'waterNoiseScale', 1, 32],
   ['noiseSpeed', 'waterNoiseSpeed', 0, 1],
   ['waveEndSoftness', 'waveEndSoftness', 0.05, 0.4],
+  ['waveSpeed', 'waterWaveSpeed', 0, 4],
+  ['waveScale', 'waterWaveScale', 0.25, 4],
+  ['waveStrength', 'waterWaveStrength', 0, 2],
+  ['foamStrength', 'waterFoamStrength', 0, 2],
+  ['rippleStrength', 'waterRippleStrength', 0, 2],
+  ['reflectionStrength', 'waterReflectionStrength', 0, 2],
+  ['seabedVisibility', 'waterSeabedVisibility', 0, 1],
+  ['causticStrength', 'waterCausticStrength', 0, 2],
+  ['refractionStrength', 'waterRefractionStrength', 0, 2],
+  ['surfaceHighlightStrength', 'waterSurfaceHighlightStrength', 0, 2],
 ] as const;
 
 const isByte = (channel: unknown) => typeof channel === 'number' && Number.isInteger(channel) && channel >= 0 && channel <= 255;
@@ -75,9 +102,15 @@ export function validateWaterSettings(input: Readonly<WaterSettings>): WaterSett
   assertWaterSettings(input);
   return {
     shallow: [...input.shallow], middle: [...input.middle], deep: [...input.deep],
-    transitionDepth: input.transitionDepth, deepDepth: input.deepDepth, blendSoftness: input.blendSoftness,
+    transitionDepth: input.transitionDepth, deepDepth: input.deepDepth,
+    middleBandWidth: input.middleBandWidth, blendSoftness: input.blendSoftness,
     noiseShallow: input.noiseShallow, noiseDeep: input.noiseDeep, noiseScale: input.noiseScale,
     noiseSpeed: input.noiseSpeed, waveEndSoftness: input.waveEndSoftness,
+    waveSpeed: input.waveSpeed, waveScale: input.waveScale, waveStrength: input.waveStrength,
+    foamStrength: input.foamStrength, rippleStrength: input.rippleStrength,
+    reflectionStrength: input.reflectionStrength, seabedVisibility: input.seabedVisibility,
+    causticStrength: input.causticStrength, refractionStrength: input.refractionStrength,
+    surfaceHighlightStrength: input.surfaceHighlightStrength,
   };
 }
 

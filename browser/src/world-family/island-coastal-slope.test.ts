@@ -9,6 +9,7 @@ import { createIslandWaterDepth } from './render/island-water-depth';
 import { createIslandEnvironment } from './render/island-environment';
 import { waterPaletteColor, WATER_MAX_DEPTH } from './render/island-water-color';
 import { DEFAULT_WATER_SETTINGS } from './render/island-water-settings';
+import { DEFAULT_WATER_TRANSITION_SETTINGS } from './render/island-water-transition-settings';
 
 function square(seed: number): World {
   return {
@@ -29,6 +30,77 @@ function sheet(depth: number): LandTriangle[] {
 }
 
 describe('continuous whole-island submerged foundation', () => {
+  it('edits colour depth live without replacing optical depths, geometry, lighting or palette', () => {
+    const island = generateIslandLandform(902486, { uplands: false });
+    const before = structuredClone(island);
+    const environment = createIslandEnvironment(island, undefined, undefined, { coastalBreakup: true });
+    const depth = environment.waterDepth, sun = environment.sun, palette = environment.waterSettings;
+    const points = Array.from({ length: 64 }, (_, i) => ({ x: i * 8, y: -40 }));
+    const samples = points.map(p => depth.sample(p.x, p.y));
+    const body = points.map(p => depth.bodyDepth(p.x, p.y));
+    environment.setWaterTransitionSettings({ ...DEFAULT_WATER_TRANSITION_SETTINGS, reach: 95, warpStrength: 40 });
+    expect(environment.waterShapeRevision).toBe(1);
+    expect(environment.waterDepth).toBe(depth);
+    expect(points.map(p => depth.sample(p.x, p.y))).toEqual(samples);
+    expect(points.map(p => depth.bodyDepth(p.x, p.y))).not.toEqual(body);
+    expect(environment.sun).toBe(sun);
+    expect(environment.waterSettings).toBe(palette);
+    expect(island).toEqual(before);
+    expect(() => environment.setWaterTransitionSettings({ ...DEFAULT_WATER_TRANSITION_SETTINGS, reach: NaN })).toThrow();
+    expect(environment.waterShapeRevision).toBe(1);
+    environment.setWaterTransitionSettings(DEFAULT_WATER_TRANSITION_SETTINGS);
+    expect(points.map(p => depth.bodyDepth(p.x, p.y))).toEqual(body);
+    const regular = createIslandEnvironment(island);
+    expect(() => regular.setWaterTransitionSettings(DEFAULT_WATER_TRANSITION_SETTINGS)).toThrow('water study');
+  });
+  it('breaks the outer colour band into coherent blue patches and green gaps only when enabled', () => {
+    const world = square(902486), shore = createIslandShoreField(world);
+    const baseline = createIslandCoastalSlope(world, shore);
+    const disabled = createIslandCoastalSlope(world, shore, undefined, { breakup: false });
+    const broken = createIslandCoastalSlope(world, shore, undefined, { breakup: true });
+    const repeated = createIslandCoastalSlope(world, shore, undefined, { breakup: true });
+    let blueIntrusions = 0, greenGaps = 0, adjoiningBlue = 0, differences = 0;
+    for (const point of [
+      (u: number, d: number) => [u, -d],
+      (u: number, d: number) => [u, 128 + d],
+      (u: number, d: number) => [-d, u],
+      (u: number, d: number) => [128 + d, u],
+    ]) for (let d = 0; d <= 128; d += 2) for (let u = 0; u <= 128; u += 2) {
+      const [x, y] = point(u, d), [nx, ny] = point(u + 1, d);
+      const depth = broken.sample(x, y), original = baseline.sample(x, y);
+      expect(disabled.sample(x, y)).toBe(original);
+      expect(repeated.sample(x, y)).toBe(depth);
+      expect(depth).toBeGreaterThanOrEqual(0);
+      expect(depth).toBeLessThanOrEqual(WATER_MAX_DEPTH);
+      if (d <= 16 || d >= 120) expect(depth).toBe(original);
+      if (depth !== original) differences++;
+      if (depth - original >= 4 && depth >= 10) {
+        blueIntrusions++;
+        if (broken.sample(nx, ny) >= 9) adjoiningBlue++;
+      }
+      if (original >= 6 && depth < 4) greenGaps++;
+    }
+    expect(differences).toBeGreaterThan(1000);
+    expect(blueIntrusions).toBeGreaterThan(10);
+    expect(adjoiningBlue / blueIntrusions).toBeGreaterThan(0.8);
+    expect(greenGaps).toBeGreaterThan(10);
+  });
+
+  it('uses the seed for stationary breakup without modifying optical samples or seabed edges', () => {
+    const world = square(902486), shore = createIslandShoreField(world);
+    const baseline = createIslandWaterDepth(sheet(2), createIslandCoastalSlope(world, shore));
+    const broken = createIslandWaterDepth(sheet(2), createIslandCoastalSlope(world, shore, undefined, { breakup: true }));
+    const otherWorld = square(902487);
+    const other = createIslandCoastalSlope(otherWorld, createIslandShoreField(otherWorld), undefined, { breakup: true });
+    let differences = 0;
+    for (let y = -100; y <= 228; y += 8) for (let x = -100; x <= 228; x += 8) {
+      expect(broken.sample(x, y)).toBe(baseline.sample(x, y));
+      expect(broken.bedVisibility(x, y)).toBe(baseline.bedVisibility(x, y));
+      if (broken.bodyDepth(x, y) !== other.sample(x, y)) differences++;
+    }
+    expect(differences).toBeGreaterThan(100);
+  });
+
   it.each([77, 153025, 153028, 902479])('surrounds every rocky side with broad shallows and a gradual offshore slope for seed %i', seed => {
     const world = square(seed), shore = createIslandShoreField(world);
     const slope = createIslandCoastalSlope(world, shore);

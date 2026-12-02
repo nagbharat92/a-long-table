@@ -25,6 +25,7 @@ import { WATER_FOAM_COLOR } from './island-water-foam';
 import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
 import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 import { CLOUD_REFLECTION_GLSL } from './island-cloud-reflections';
+import { bindShelfSettings, shelfGradientAtlas, SHELF_MASK_GLSL, SHELF_UNIFORMS } from './island-water-transition-gpu';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
@@ -232,9 +233,9 @@ ${WATER_PALETTE_GLSL}
 ${WATER_NOISE_GLSL}
 ${WATER_PROJECTION_GLSL}
 ${WATER_OPTICS_GLSL}
+${BEACH_WASH_GLSL}
 ${WATER_SURFACE_GLSL}
 ${WATER_REFRACTION_GLSL}
-${BEACH_WASH_GLSL}
 ${ROCK_CONTACT_GLSL}
 ${CLOUD_SHADOW_GLSL}
 ${CLOUD_LIGHTING_GLSL}
@@ -262,7 +263,7 @@ vec3 filteredBedPixel(vec2 pixel, vec4 land, float ground, float surfaceHeight) 
 }
 vec3 refractedBed(vec2 uv, vec4 land, float ground, float surfaceHeight, float distance, vec3 normal) {
   if (ground >= surfaceHeight-0.01) return land.rgb;
-  vec2 offset=u_surfaceResponse > 0.5 ? waterRefractionOffset(surfaceHeight-ground,distance,normal,u_waterView) : vec2(0.0);
+  vec2 offset=u_surfaceResponse > 0.5 ? waterRefractionOffset(surfaceHeight-ground,distance,normal,u_waterView)*u_waterOptics.y : vec2(0.0);
   offset=vec2(offset.x*u_rotation.x-offset.y*u_rotation.y,offset.x*u_rotation.y+offset.y*u_rotation.x);
   if (u_projection > 0.5) offset=vec2((offset.x-offset.y)*0.85,(offset.x+offset.y)*0.425);
   vec2 pixel=uv*u_size-0.5+vec2(offset.x,-offset.y);
@@ -374,13 +375,13 @@ void main() {
 #endif
   // CPU-matched snapped crest drift.
   vec2 snapped=floor(p+0.00001);
-  vec2 drift=mod(u_seconds,2560.0)*vec2(0.2,0.4);
+  vec2 drift=mod(u_seconds*u_waveMotion.x,2560.0)*vec2(0.2,0.4);
   vec2 base=snapped-floor(drift), f=fract(drift);
   float crest=mix(mix(wave(base),wave(base-vec2(1.0,0.0)),f.x),
     mix(wave(base-vec2(0.0,1.0)),wave(base-vec2(1.0,1.0)),f.x),f.y);
   float signedNoise=u_waterLayerB.x > 0.5 ? sampleWaterNoise(p,u_seconds) : 0.0;
   vec3 baseColor=waterPaletteColor(${WATER_MAX_DEPTH.toFixed(1)},signedNoise);
-  vec3 surfaceColor=u_waterLayerC.x > 0.5 ? floor(baseColor+crest*vec3(1.0,1.12,1.0)+0.5)-baseColor : vec3(0.0);
+  vec3 surfaceColor=u_waterLayerC.x > 0.5 ? (floor(baseColor+crest*vec3(1.0,1.12,1.0)+0.5)-baseColor)*u_waterOptics.z : vec3(0.0);
   vec2 colorUv=(floor(p)+0.5-u_waterMin)/u_waterSpan;
   float bedDepth=all(greaterThanEqual(colorUv,vec2(0.0))) && all(lessThanEqual(colorUv,vec2(1.0)))
     ? texture2D(u_coast,colorUv).a*${WATER_MAX_DEPTH.toFixed(1)} : ${WATER_MAX_DEPTH.toFixed(1)};
@@ -389,14 +390,15 @@ void main() {
   vec3 color=bodyColor+surfaceColor;
   vec4 wash=u_waterLayerD.x > 0.5 ? beachWash(distance,beach,phase,breakup,u_seconds,
     dryWash ? z : u_waterHeight) : vec4(0.0,0.0,0.0,u_waterHeight);
+  wash.y=clamp(wash.y*u_waterEffects.x,0.0,1.0);
   float foam=wash.y;
 #ifndef SHORE_MESH
-  foam=u_waterLayerD.x > 0.5 ? rockContactFoam(distance,beach,breakup,u_seconds) : 0.0;
+  foam=u_waterLayerD.x > 0.5 ? clamp(rockContactFoam(distance,beach,breakup,u_seconds*u_waveMotion.x)*u_waterEffects.x,0.0,1.0) : 0.0;
 #endif
   if (distance > 0.0 && distance < shallow) {
     float d=clamp(distance/shallow+breakup*0.035,0.0,1.0);
     float contact=(1.0-smoothstep(0.15,1.4,distance))*(1.0-beach)*0.3;
-    float ripple=u_waterLayerC.y > 0.5 ? sin(distance*0.85+u_seconds*0.65+phase*4.0)*(1.0-d)*beach*1.3 : 0.0;
+    float ripple=u_waterLayerC.y > 0.5 ? sin(distance*0.85+u_seconds*u_waveMotion.x*0.65+phase*4.0)*(1.0-d)*beach*1.3*u_waterEffects.y : 0.0;
     color+=ripple;
     color=mix(color,vec3(30.0,82.0,96.0),contact);
   }
@@ -415,6 +417,7 @@ void main() {
       transmission=waterBedTransmission(bed
         ? waterBedOpticalDepth(surfaceHeight,z,u_waterView.z) : max(0.0,surfaceHeight-z),bed);
       if (bed) {
+        transmission*=u_waterEffects.w;
         vec2 bottomPoint=p-u_waterView.xy/u_waterView.z*max(0.0,surfaceHeight-z);
         transmission*=texture2D(u_ocean,(bottomPoint-u_shadowMin)/u_shadowSpan).r;
       }
@@ -434,7 +437,7 @@ void main() {
     bool bed=land.a < 0.65;
     float opticalDepth=bed ? waterBedOpticalDepth(surfaceHeight,z,u_waterView.z) : max(0.0,surfaceHeight-z);
     float sunVis=mix(1.0,visibility/255.0,u_waterLayerD.y);
-    float caustic=mix(1.0,waterCausticLight(p,u_seconds,opticalDepth,sunVis),u_surfaceResponse);
+    float caustic=mix(1.0,waterCausticLight(p,u_seconds*u_waveMotion.x,opticalDepth,sunVis),u_surfaceResponse*u_waterOptics.x);
     vec3 tinted=waterTintedBed(bottom*255.0*caustic,lit*255.0,opticalDepth)/255.0;
     bottom=bed ? tinted : mix(bottom,tinted,waterRampTintMix(opticalDepth));
   }
@@ -444,7 +447,7 @@ void main() {
     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
       surfaceLight,transmission,visibility/255.0,normal)/255.0;
   if (u_cloudReflections > 0.5 && u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
-    composite=reflectClouds(composite,vec3(p,surfaceHeight),normal,u_waterView,u_cloudSeconds,u_cloudSeed,u_surfaceLight.y);
+    composite=reflectCloudsStrength(composite,vec3(p,surfaceHeight),normal,u_waterView,u_cloudSeconds,u_cloudSeed,u_surfaceLight.y,u_waterEffects.z);
   if (foam > 0.0)
     composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
   // A displaced water surface replaces flat water; wash coverage is only for dry sand.
@@ -456,7 +459,7 @@ void main() {
     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
       surfaceLight,transmission,visibility/255.0,normal)/255.0;
   if (u_cloudReflections > 0.5 && u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
-    composite=reflectClouds(composite,vec3(p,surfaceHeight),normal,u_waterView,u_cloudSeconds,u_cloudSeed,u_surfaceLight.y);
+    composite=reflectCloudsStrength(composite,vec3(p,surfaceHeight),normal,u_waterView,u_cloudSeconds,u_cloudSeed,u_surfaceLight.y,u_waterEffects.z);
   if (dryWash) composite=land.rgb*(1.0-wash.z*0.18);
   else if (foam > 0.0)
     composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
@@ -543,6 +546,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   const textures = new Set<WebGLTexture>(), buffers = new Set<WebGLBuffer>();
   const programs: Program[] = [];
   let framebuffer: WebGLFramebuffer | null = null;
+  let shelfFramebuffer: WebGLFramebuffer | null = null;
   let destroyed = false, lost = false;
   const texture = (linear = false): WebGLTexture => {
     const result = context.createTexture();
@@ -585,6 +589,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     buffers.forEach(item => context.deleteBuffer(item));
     programs.forEach(item => context.deleteProgram(item.value));
     if (framebuffer) context.deleteFramebuffer(framebuffer);
+    if (shelfFramebuffer) context.deleteFramebuffer(shelfFramebuffer);
     textures.clear(); buffers.clear();
     canvas.dataset.orbitRenderer = 'destroyed';
   };
@@ -601,8 +606,9 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
         'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
         'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
+        'u_waveMotion','u_waterEffects','u_waterOptics',
         'u_clouds','u_cloudSeconds','u_cloudSeed','u_cloudReflections',
-        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
+        'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise','u_waterMiddleBandWidth']);
     programs.push(water);
     const shoreWater = program(context, shoreVertexShader,
       (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define SHORE_INTERPOLATION\n' : '')+'#define SHORE_MESH\n'+waterShader,
@@ -627,8 +633,27 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     let projection: LandProjection = 'oblique', viewport: IslandViewport | undefined;
     let diagnostics: LandDiagnostics = {};
     let bakedSun: Environment['sun'] | undefined, bakedSignature = '';
+    let bakedWaterShapeRevision: number | undefined;
     const waterMin = { x: -COAST_PADDING, y: -COAST_PADDING };
     const waterSpan = Math.max(island.world.width,island.world.height)*island.world.tileSize+COAST_PADDING*2;
+    // Bound every legal scale/warp/stretch, including the offset activity field.
+    const gradientMin = -128;
+    const gradientSize = Math.ceil((waterSpan * 2 * 1.733 / 6 + 256) / 64) * 64;
+    const gpuShelf = Boolean(environment.waterTransitionSettings
+      && gradientSize <= 1024
+      && gradientSize * 3 <= context.getParameter(context.MAX_TEXTURE_SIZE));
+    const shelfMask = gpuShelf ? program(context, screenVertexShader, SHELF_MASK_GLSL, ['a_position'],
+      ['u_staticCoast','u_foundation','u_gradients','u_gradientMin','u_gradientSize','u_waterMin','u_waterSpan',...SHELF_UNIFORMS]) : undefined;
+    if (shelfMask) programs.push(shelfMask);
+    const staticCoast = gpuShelf ? texture(true) : undefined;
+    const foundation = gpuShelf ? texture(true) : undefined;
+    const gradients = gpuShelf ? texture() : undefined;
+    let gradientSeed: number | undefined, shelfRevision: number | undefined, shelfPasses = 0, waterBakes = 0;
+    if (gpuShelf) {
+      shelfFramebuffer = context.createFramebuffer();
+      if (!shelfFramebuffer) throw new Error('Could not allocate the shelf framebuffer.');
+    }
+    canvas.dataset.shelfRenderer = gpuShelf ? 'gpu' : environment.waterTransitionSettings ? 'cpu' : 'off';
     let waterPrepared = false, shadowMin = { ...waterMin }, shadowSpan = waterSpan, range = 1;
     const originalTriangles = island.triangles;
     const originalUnderwater = island.beach.underwaterTriangles;
@@ -758,6 +783,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
     }
 
     function bakeWater(): void {
+      canvas.dataset.waterBakes = String(++waterBakes);
       let left = waterMin.x, top = waterMin.y, right = left+waterSpan, bottom = top+waterSpan;
       const direction = environment.sun.direction;
       // Shadow reach can exceed the coastal band at low sun angles.
@@ -775,24 +801,30 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       shadowSpan = Math.ceil(Math.max(right-shadowMin.x,bottom-shadowMin.y));
       const size = WATER_SIZE;
       const shorePixels = new Uint8Array(size*size*4), detailPixels = new Uint8Array(size*size*4);
+      const foundationPixels = gpuShelf ? new Uint8Array(size*size*4) : undefined;
       const clampByte = (value: number) => Math.round(Math.max(0,Math.min(1,value))*255);
       const waterDepth = environment.waterDepth;
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
           const i = y*size+x, px = waterMin.x+(x+0.5)*waterSpan/size, py = waterMin.y+(y+0.5)*waterSpan/size;
           const distance = environment.shore.distance(px,py);
+          if (foundationPixels) {
+            const code = Math.round(Math.max(0,Math.min(1,(distance+128)/512))*65535);
+            const slope = distance > 0 && distance < 120 ? environment.waterSlopeParameters(px,py) : { reach: 100, shelf: 0 };
+            foundationPixels.set([code>>>8,code&255,clampByte(slope.reach/128),clampByte(slope.shelf)],i*4);
+          }
           if (distance > -8 && distance < WATER_COLOR_REACH) {
             const sample = environment.shore.sample(px,py);
             // Recombine paired linear bytes before using steep water-height intersections.
             const distanceCode = Math.round(Math.max(0,Math.min(1,(sample.distance+8)/WATER_DISTANCE_SPAN))*65535);
             shorePixels.set([distanceCode>>>8,clampByte(sample.beachWeight),
-              clampByte(sample.shallowWidth/32),clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH)],i*4);
+              clampByte(sample.shallowWidth/32),gpuShelf ? 0 : clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH)],i*4);
             const phase = Math.round(sample.phase*65535);
             detailPixels.set([phase>>>8,clampByte((sample.breakup+1)/2),
               distanceCode&255,phase&255],i*4);
           } else {
             shorePixels[i*4] = distance <= -8 ? 0 : 255;
-            shorePixels[i*4+3] = clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH);
+            shorePixels[i*4+3] = gpuShelf ? 0 : clampByte(waterDepth.bodyDepth(px,py)/WATER_MAX_DEPTH);
           }
         }
       }
@@ -806,6 +838,10 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       }
       upload(ocean,size,size,pixels);
       upload(coast,size,size,shorePixels);
+      if (staticCoast && foundation && foundationPixels) {
+        upload(staticCoast,size,size,shorePixels);
+        upload(foundation,size,size,foundationPixels);
+      }
       upload(detail,size,size,detailPixels);
       const lighting = new Uint8Array(256*256*4);
       for (let visibility = 0; visibility < 256; visibility++) {
@@ -815,6 +851,38 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         }
       }
       upload(light,256,256,lighting);
+    }
+
+    function updateShelf(): void {
+      const settings = environment.waterTransitionSettings!;
+      if (!shelfMask || !staticCoast || !foundation || !gradients) return;
+      if (gradientSeed !== settings.seed) {
+        upload(gradients,gradientSize*3,gradientSize*2,
+          shelfGradientAtlas(island.world.seed ^ settings.seed,gradientMin,gradientSize));
+        gradientSeed = settings.seed;
+      }
+      const gl = context, u = shelfMask.uniforms;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,shelfFramebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,coast,0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Shelf GPU framebuffer is unsupported.');
+      gl.viewport(0,0,WATER_SIZE,WATER_SIZE);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      gl.useProgram(shelfMask.value);
+      gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+      for (const p of programs) for (const location of Object.values(p.attributes)) gl.disableVertexAttribArray(location);
+      gl.enableVertexAttribArray(shelfMask.attributes.a_position);
+      gl.vertexAttribPointer(shelfMask.attributes.a_position,2,gl.FLOAT,false,0,0);
+      for (const [index,name,image] of [[0,'u_staticCoast',staticCoast],[1,'u_foundation',foundation],[2,'u_gradients',gradients]] as const) {
+        gl.activeTexture(gl.TEXTURE0+index); gl.bindTexture(gl.TEXTURE_2D,image); gl.uniform1i(u[name],index);
+      }
+      gl.uniform1f(u.u_gradientMin,gradientMin); gl.uniform1f(u.u_gradientSize,gradientSize);
+      gl.uniform2f(u.u_waterMin,waterMin.x,waterMin.y); gl.uniform1f(u.u_waterSpan,waterSpan);
+      bindShelfSettings(gl,u,settings);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      canvas.dataset.shelfMaskPasses = String(++shelfPasses);
+      canvas.dataset.shelfRevision = String(environment.waterShapeRevision);
+      shelfRevision = environment.waterShapeRevision;
     }
 
     canvas.addEventListener('webglcontextlost',onLost);
@@ -851,12 +919,15 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
         if (signature !== bakedSignature || changed) bakeSurface();
-        if (changed) waterPrepared = false;
+        const shelfChanged = bakedWaterShapeRevision !== environment.waterShapeRevision;
+        if (changed || (!gpuShelf && shelfChanged)) waterPrepared = false;
         if (projection !== 'plan' && !waterPrepared) {
           bakeWater();
+          if (gpuShelf) updateShelf();
           waterPrepared = true;
-        }
+        } else if (projection !== 'plan' && gpuShelf && shelfRevision !== environment.waterShapeRevision) updateShelf();
         bakedSignature = signature; bakedSun = environment.sun;
+        bakedWaterShapeRevision = environment.waterShapeRevision;
         bakedTriangles = island.triangles; bakedUnderwater = island.beach.underwaterTriangles;
       },
       draw(camera,seconds) {
@@ -963,8 +1034,12 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           gl.uniform3f(w.u_waterMiddle,...settings.middle);
           gl.uniform3f(w.u_waterDeep,...settings.deep);
           gl.uniform3f(w.u_waterDepth,settings.transitionDepth,settings.deepDepth,settings.blendSoftness);
+          gl.uniform1f(w.u_waterMiddleBandWidth,settings.middleBandWidth);
           gl.uniform4f(w.u_waterNoise,settings.noiseShallow,settings.noiseDeep,settings.noiseScale,settings.noiseSpeed);
           gl.uniform1f(w.u_waveEndSoftness,settings.waveEndSoftness);
+          gl.uniform3f(w.u_waveMotion,settings.waveSpeed,settings.waveScale,settings.waveStrength);
+          gl.uniform4f(w.u_waterEffects,settings.foamStrength,settings.rippleStrength,settings.reflectionStrength,settings.seabedVisibility);
+          gl.uniform4f(w.u_waterOptics,settings.causticStrength,settings.refractionStrength,settings.surfaceHighlightStrength,0);
         };
         bindWater(water.uniforms);
         gl.drawArrays(gl.TRIANGLES,0,6);

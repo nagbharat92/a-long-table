@@ -20,7 +20,7 @@ function compositions(tiers: number, prefix: number[] = [0]): number[][] {
  * Select the composition before searching topology. Retries move and reshape the
  * same nested masses; they never reduce the chosen number or height of terraces.
  */
-export function generateTerracedIslandWorld(seed: number): World {
+export function generateTerracedIslandWorld(seed: number, options: { uplands?: boolean } = {}): World {
   const world = generateWorld(seed);
   const grass = Uint8Array.from(world.cells, (land, i) => Number(land && world.heights[i] > BEACH_LEVEL));
   const shore = islandCoastDistance(grass);
@@ -28,7 +28,7 @@ export function generateTerracedIslandWorld(seed: number): World {
   const rng = seededRandom(seed ^ 0x4267ab19);
   const capacity = depth >= 27 ? 4 : depth >= 19 ? 3 : depth >= 12 ? 2 : 1;
   const choice = rng();
-  const tiers = capacity === 1 || choice < 0.06 ? 1
+  const tiers = options.uplands === false || capacity === 1 || choice < 0.06 ? 1
     : 2 + Math.floor(((choice - 0.06) / 0.94) * (capacity - 1));
   const choices = compositions(tiers);
   world.elevationHeights = Object.freeze(choices[Math.floor(rng() * choices.length)]);

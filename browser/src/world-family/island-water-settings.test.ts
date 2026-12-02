@@ -9,8 +9,11 @@ describe('editable water settings', () => {
   it('provides frozen turquoise anchors, ordered foundation depths and the coordinated wave default', () => {
     expect(DEFAULT_WATER_SETTINGS).toEqual({
       shallow: [54, 191, 193], middle: [31, 153, 176], deep: [27, 113, 146],
-      transitionDepth: 3.5, deepDepth: 12, blendSoftness: 0.65,
+      transitionDepth: 3.5, deepDepth: 12, middleBandWidth: 0, blendSoftness: 0.65,
       noiseShallow: 2, noiseDeep: 0.5, noiseScale: 4, noiseSpeed: 0.2, waveEndSoftness: 0.3,
+      waveSpeed: 1, waveScale: 1, waveStrength: 1, foamStrength: 1, rippleStrength: 1,
+      reflectionStrength: 1, seabedVisibility: 1, causticStrength: 1,
+      refractionStrength: 1, surfaceHighlightStrength: 1,
     });
     expect(Object.isFrozen(DEFAULT_WATER_SETTINGS)).toBe(true);
     for (const [field] of WATER_COLOR_FIELDS) expect(Object.isFrozen(DEFAULT_WATER_SETTINGS[field])).toBe(true);
@@ -22,7 +25,10 @@ describe('editable water settings', () => {
     const input: WaterSettings = {
       ...resetWaterSettings(), shallow: [0, 255, 185], middle: [54, 128, 150], deep: [20, 75, 98],
       transitionDepth: 2.1, deepDepth: 16, blendSoftness: 1, noiseShallow: 24, noiseDeep: 0,
-      noiseScale: 7.125, noiseSpeed: 0.137, waveEndSoftness: 0.4,
+      noiseScale: 7.125, noiseSpeed: 0.137, waveEndSoftness: 0.4, middleBandWidth: 0.65,
+      waveSpeed: 0, waveScale: 4, waveStrength: 0.25, foamStrength: 0, rippleStrength: 2,
+      reflectionStrength: 0, seabedVisibility: 0.5, causticStrength: 2,
+      refractionStrength: 0, surfaceHighlightStrength: 0.5,
     };
     const before = structuredClone(input), serialized = waterParameters(input);
     expect([...serialized.keys()]).toHaveLength(WATER_COLOR_FIELDS.length + WATER_NUMERIC_FIELDS.length);

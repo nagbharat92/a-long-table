@@ -1,5 +1,6 @@
 import { ISLAND_WATER_HEIGHT } from '../core/island-water-level';
 import type { IslandShoreSample } from './island-shore-field';
+import { DEFAULT_WATER_SETTINGS, type WaterSettings } from './island-water-settings';
 
 export const BEACH_WASH_PERIOD = 8;
 export const BEACH_WASH_REACH = 8;
@@ -65,17 +66,19 @@ function waveProfile(distance: number, cycle: number) {
   return { coverage, rise: Math.max(runup, crest), front, slope: runup >= crest ? runupSlope : crestSlope };
 }
 
-function wave(distance: number, cycle: number, beach: number, endSoftness: number) {
+function wave(distance: number, cycle: number, beach: number, endSoftness: number, strength = 1) {
   const profile = waveProfile(distance, cycle), support = beachSupport(beach, endSoftness);
-  return { coverage: profile.coverage * support, height: ISLAND_WATER_HEIGHT + profile.rise * support, front: profile.front };
+  return { coverage: profile.coverage * support * Math.min(1, strength),
+    height: ISLAND_WATER_HEIGHT + profile.rise * support * strength, front: profile.front };
 }
 
 export function beachWaveAt(
   distance: number, phase: number, beach: number, seconds: number, endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS,
+  settings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
 ) {
   if (![distance, phase, beach, seconds].every(Number.isFinite)) throw new RangeError('Beach wave inputs must be finite.');
   validateBeachWaveEndSoftness(endSoftness);
-  return wave(distance, waveCycle(phase, seconds), beach, endSoftness);
+  return wave(distance, waveCycle(phase, seconds * settings.waveSpeed), beach, endSoftness, settings.waveStrength);
 }
 
 /** The full local height derivative, including support changes along a phase-coherent beach. */
@@ -83,19 +86,20 @@ export function beachWaveGradient(
   distance: number, phase: number, beach: number, seconds: number,
   distanceGradient: { x: number; y: number }, beachGradient: { x: number; y: number },
   endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS,
+  settings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
 ) {
   if (![distance, phase, beach, seconds, distanceGradient.x, distanceGradient.y,
     beachGradient.x, beachGradient.y].every(Number.isFinite)) {
     throw new RangeError('Beach wave inputs and gradients must be finite.');
   }
   validateBeachWaveEndSoftness(endSoftness);
-  const profile = waveProfile(distance, waveCycle(phase, seconds));
+  const profile = waveProfile(distance, waveCycle(phase, seconds * settings.waveSpeed));
   const support = beachSupport(beach, endSoftness);
   const supportSlope = smooth(0.6, 0.6 + endSoftness, beach)
     + beach * smoothSlope(0.6, 0.6 + endSoftness, beach);
   return {
-    x: profile.slope * support * distanceGradient.x + profile.rise * supportSlope * beachGradient.x,
-    y: profile.slope * support * distanceGradient.y + profile.rise * supportSlope * beachGradient.y,
+    x: (profile.slope * support * distanceGradient.x + profile.rise * supportSlope * beachGradient.x) * settings.waveStrength,
+    y: (profile.slope * support * distanceGradient.y + profile.rise * supportSlope * beachGradient.y) * settings.waveStrength,
   };
 }
 
@@ -110,6 +114,7 @@ export function shoreWaveWeight(
 export function sampleBeachWash(
   shore: IslandShoreSample, seconds: number, groundHeight = ISLAND_WATER_HEIGHT,
   endSoftness = DEFAULT_BEACH_WAVE_END_SOFTNESS,
+  settings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
 ): BeachWash {
   if (!Number.isFinite(seconds)) throw new RangeError('Beach wash time must be finite.');
   if (!Number.isFinite(groundHeight)) throw new RangeError('Beach wash ground height must be finite.');
@@ -118,14 +123,14 @@ export function sampleBeachWash(
     || shore.distance <= -BEACH_WASH_REACH || shore.distance >= BEACH_WAVE_OFFSHORE || groundHeight > BEACH_WASH_MAX_HEIGHT) {
     return { coverage: 0, foam: 0, wetness: 0, height: ISLAND_WATER_HEIGHT };
   }
-  const cycle = waveCycle(shore.phase, seconds);
-  const current = wave(shore.distance, cycle, shore.beachWeight, endSoftness);
+  const cycle = waveCycle(shore.phase, seconds * settings.waveSpeed);
+  const current = wave(shore.distance, cycle, shore.beachWeight, endSoftness, settings.waveStrength);
   const cover = (sample: ReturnType<typeof wave>) => sample.coverage
     * smooth(-0.02, 0.18, sample.height - groundHeight);
   const coverage = cover(current);
-  const recent = wave(shore.distance, (cycle + 0.92) % 1, shore.beachWeight, endSoftness);
-  const older = wave(shore.distance, (cycle + 0.84) % 1, shore.beachWeight, endSoftness);
-  const oldest = wave(shore.distance, (cycle + 0.76) % 1, shore.beachWeight, endSoftness);
+  const recent = wave(shore.distance, (cycle + 0.92) % 1, shore.beachWeight, endSoftness, settings.waveStrength);
+  const older = wave(shore.distance, (cycle + 0.84) % 1, shore.beachWeight, endSoftness, settings.waveStrength);
+  const oldest = wave(shore.distance, (cycle + 0.76) % 1, shore.beachWeight, endSoftness, settings.waveStrength);
   const wetness = Math.max(coverage, cover(recent) * 0.9,
     cover(older) * 0.65, cover(oldest) * 0.5) * (1 - coverage);
   const behind = shore.distance - current.front;
@@ -139,7 +144,7 @@ export function sampleBeachWash(
   const heightEdge = 1 - smooth(0.08, 0.42, Math.abs(current.height - groundHeight));
   // Gate foam with the water mask before endpoint attenuation; foam owns its support factor once.
   const foamCoverage = waveProfile(shore.distance, cycle).coverage
-    * smooth(-0.02, 0.18, current.height - groundHeight);
+    * smooth(-0.02, 0.18, current.height - groundHeight) * Math.min(1, settings.waveStrength);
   const contactFoam = groundHeight > ISLAND_WATER_HEIGHT + 0.05 ? heightEdge * foamCoverage : 0;
   const frontFoam = Math.max(core, perimeter * lace * 0.85, contactFoam) * breaking;
   // Hold the trail at maximum run-up during retreat so it fades instead of forming another moving band.
@@ -150,12 +155,13 @@ export function sampleBeachWash(
     * smooth(0.14, 0.3, cycle) * (1 - smooth(0.32, 0.96, cycle));
   const foam = Math.max(frontFoam, residue * trail * (0.96 + cells * 0.04) * 0.62)
     * beachSupport(shore.beachWeight, endSoftness) * smooth(0, 0.35, foamCoverage);
-  return { coverage, foam, wetness, height: current.height };
+  return { coverage, foam: clamp(foam * settings.foamStrength), wetness, height: current.height };
 }
 
 export const BEACH_WASH_GLSL = `
 uniform float u_waveEndSoftness;
-float beachCycle(float p,float t){return fract(mod(t,${BEACH_WASH_PERIOD.toFixed(2)})/${BEACH_WASH_PERIOD.toFixed(2)}+p);}
+uniform vec3 u_waveMotion;
+float beachCycle(float p,float t){return fract(mod(t*u_waveMotion.x,${BEACH_WASH_PERIOD.toFixed(2)})/${BEACH_WASH_PERIOD.toFixed(2)}+p);}
 float beachSmoothSlope(float a, float b, float value) {
   float t=clamp((value-a)/(b-a),0.0,1.0);
   return 6.0*t*(1.0-t)/(b-a);
@@ -190,15 +196,15 @@ vec4 beachProfile(float distance, float cycle) {
 vec3 beachWave(float distance, float cycle, float beach) {
   vec4 profile=beachProfile(distance,cycle);
   float support=beach*beachEndEnvelope(beach);
-  return vec3(profile.x*support,${ISLAND_WATER_HEIGHT.toFixed(2)}+profile.y*support,profile.z);
+  return vec3(profile.x*support*min(1.0,u_waveMotion.z),${ISLAND_WATER_HEIGHT.toFixed(2)}+profile.y*support*u_waveMotion.z,profile.z);
 }
 vec2 beachWaveGradient(float distance, float cycle, float beach, vec2 distanceGradient, vec2 beachGradient) {
   vec4 profile=beachProfile(distance,cycle);
   float edge=beachEndEnvelope(beach);
   float support=beach*edge;
   float supportSlope=edge+beach*beachSmoothSlope(0.6,0.6+u_waveEndSoftness,beach);
-  return vec2(profile.w*support*distanceGradient.x+profile.y*supportSlope*beachGradient.x,
-    profile.w*support*distanceGradient.y+profile.y*supportSlope*beachGradient.y);
+  return vec2((profile.w*support*distanceGradient.x+profile.y*supportSlope*beachGradient.x)*u_waveMotion.z,
+    (profile.w*support*distanceGradient.y+profile.y*supportSlope*beachGradient.y)*u_waveMotion.z);
 }
 vec4 beachWash(float distance, float beach, float phase, float breakup, float seconds, float ground) {
   if (beach <= 0.6 || distance <= -${BEACH_WASH_REACH.toFixed(1)}
@@ -222,7 +228,7 @@ vec4 beachWash(float distance, float beach, float phase, float breakup, float se
   float perimeter=smoothstep(-0.5,0.4,foamDistance)*(1.0-smoothstep(2.4,3.8,foamDistance));
   float lace=smoothstep(0.18,0.72,cells*0.6+pores*0.4);
   float heightEdge=1.0-smoothstep(0.08,0.42,abs(current.y-ground));
-  float foamCoverage=beachProfile(distance,cycle).x*smoothstep(-0.02,0.18,current.y-ground);
+  float foamCoverage=beachProfile(distance,cycle).x*smoothstep(-0.02,0.18,current.y-ground)*min(1.0,u_waveMotion.z);
   float contactFoam=ground > ${ISLAND_WATER_HEIGHT.toFixed(2)}+0.05 ? heightEdge*foamCoverage : 0.0;
   float frontFoam=max(max(core,perimeter*lace*0.85),contactFoam)*breaking;
   float trailDistance=distance-(cycle <= 0.44 ? current.z : -7.0);

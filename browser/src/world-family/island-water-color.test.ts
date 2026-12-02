@@ -93,6 +93,28 @@ describe('terrain-led base water', () => {
     expect(previous).toEqual(ocean);
   });
 
+  it('widens only the middle-color depth band while retaining endpoints and a continuous ramp', () => {
+    let previousWidth = 0;
+    for (const middleBandWidth of [0, 0.25, 0.5, 0.95]) {
+      const input = { ...resetWaterSettings(), middleBandWidth };
+      const start = input.transitionDepth * (1 - middleBandWidth);
+      const end = input.transitionDepth + (input.deepDepth - input.transitionDepth) * middleBandWidth;
+      expect(end - start).toBeCloseTo(input.deepDepth * middleBandWidth);
+      expect(end - start).toBeGreaterThanOrEqual(previousWidth);
+      previousWidth = end - start;
+      for (const depth of [start, (start + end) / 2, end]) {
+        waterPaletteColor(depth, 0, input).forEach((value, channel) =>
+          expect(value).toBeCloseTo(input.middle[channel], 10));
+        const left = waterPaletteColor(Math.max(0, depth - 1e-6), 0, input);
+        const right = waterPaletteColor(depth + 1e-6, 0, input);
+        expect(Math.max(...left.map((value, channel) => Math.abs(value - right[channel])))).toBeLessThan(0.001);
+      }
+      expect(waterPaletteColor(0, 0, input)).toEqual(input.shallow);
+      expect(waterPaletteColor(input.deepDepth, 0, input)).toEqual(input.deep);
+      expect(waterPaletteColor(1000, 0, input)).toEqual(input.deep);
+    }
+  });
+
   it('keeps default depth darkening monotonic even at both signed-noise extremes', () => {
     for (const scalar of [-1, 1]) {
       let previous = waterPaletteColor(0, scalar);
@@ -169,7 +191,7 @@ describe('terrain-led base water', () => {
   });
 
   it('shares the encoded GPU palette, tinted bottom and distinct seabed/dry-wash transmission', () => {
-    for (const name of ['u_waterShallow', 'u_waterMiddle', 'u_waterDeep', 'u_waterDepth', 'u_waterNoise']) {
+    for (const name of ['u_waterShallow', 'u_waterMiddle', 'u_waterDeep', 'u_waterDepth', 'u_waterNoise', 'u_waterMiddleBandWidth']) {
       expect(WATER_PALETTE_GLSL).toContain(name);
     }
     expect(WATER_PALETTE_GLSL).toContain('u_waterDepth,u_waterNoise.xy');

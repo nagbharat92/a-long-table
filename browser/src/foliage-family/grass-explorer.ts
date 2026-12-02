@@ -5,7 +5,7 @@ import { GRASS_WIND_PRESETS, GrassWindRenderer, type GrassWind } from './render/
 import { exportPng, presentExplorer, registerSnapshot, reportError } from './pilot-host';
 
 export function mountGrassExplorer(root: HTMLElement, parameters: URLSearchParams, signal: AbortSignal): void {
-  document.title = 'Grass · Foraging Explorer';
+  document.title = 'Grass';
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] => {
     const result = document.createElement(tag);
     result.textContent = text;

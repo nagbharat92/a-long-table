@@ -2,6 +2,28 @@
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
+## Reusable study UI
+
+Studies opt into `pilot/study.ts` on top of the existing `PilotShell` preview/sidebar
+slots; they do not introduce a second router or UI framework. `studyLayout` supplies
+the heading, `createStudyGrid` owns stable one/four cells, loading/error states,
+lazy renderer mounting and abort/disposal, and `viewportStrip` supplies bottom
+identity/camera slots. Existing `ui.ts` choices and sliders remain the control
+patterns. The One/Four choice fills the sidebar with equal-width buttons.
+
+Water supplies the renderer adapter and retains its water-settings broadcast,
+seed/session policy and separate layout cameras. Camera math/input remains in
+`pilot/viewport-camera.ts`; the shared layout does not generate terrain or know
+water parameters. Uplands adopts the same study module and frame strip in its
+isolated checkout with one preview and unchanged cliff rendering.
+These are identical, checkout-local component snapshots, not cross-checkout
+runtime imports: publishing one study never forces another held preview to update.
+
+`pilot/title.ts` supplies short demo titles through the route directory, including
+Water, Uplands, Textures and Style; directory names such as Island Explorer are
+preserved. Future demo IDs get a readable title without a project suffix.
+Existing tabs keep their held scene until the user applies/reloads an update.
+
 ## Integrated island review
 
 The November 15, 2026 integration brings the parallel island work into the main project:
@@ -71,6 +93,149 @@ The reduced reflection-normal slope is an artistic filter, not a claim of
 physically exact rough-surface transport.
 
 ## Run
+
+### Isolated water study
+
+The `prototype/water-study` checkout at `a-long-table-water-study/browser` has a
+dedicated `#/water` page. Run `npm run dev -- --port 5192` and open
+<http://127.0.0.1:5192/#/water>. This does not change the path preview on port 5185.
+The initial fixture uses V2 seed 902486 with uplands disabled at generation, small coastal pockets, larger beaches,
+submerged shelves, the existing sunlight, drifting cloud shadows and cloud
+reflections. The land has only the zero-height lowland tier, with no uplands or
+gullies; beach grading and submerged shelves remain. Roads are off. Terrain, sun and cloud settings are not exposed.
+The shallow-to-deep colour boundary comes from one continuous, domain-warped
+shelf field. Broad seeded variation changes shelf width, while smaller flowing
+contours form connected deep-water incursions, narrow openings and detached
+pieces from the same level set. A separate low-frequency activity field varies
+the local detail strength, leaving quieter stretches. There are no circle
+clusters, fragment placement rules or enforced gaps. Piece sizes and counts
+follow the field rather than a repeated cluster recipe.
+Colour-only coast filtering softens grid creases; a small binomial coverage
+filter rounds pinches and softens fine tips without changing shore optics.
+The near-shore and open-ocean limits blend continuously, and all shapes stay
+fixed in world space. This supersedes the shore-offset collar decorated with
+circle-based branches and separated dots, as well as the earlier independent
+noise spots. The design takes its cue from the continuous intersection mask
+shaped by noise in
+[Nimue's foamline breakdown](https://80.lv/articles/how-to-build-stylized-water-shader-design-implementation-for-nimue),
+not from its foam colour or motion. This is a colour-depth treatment, not coral
+geometry; optical depth, transparency, refraction and the seabed remain unchanged.
+It is enabled only on `#/water`; the regular Island route retains its baseline.
+
+Only water shape, water art, water treatments and water motion are editable.
+The sidebar uses **Shelf**, **Colors**, **Deep water**, **Waves** and **Surface**
+tabs instead of one long list. Shelf retains the three ordered shape, distortion
+and smoothing stages, separated by dividers. Nested groups keep each operation's
+controls together. Tabs support arrow keys, Home and End, and the selected tab
+persists in `waterTab`. This is
+a dependency-oriented editing guide, not a literal render-pass stack: coast
+smoothing filters the shoreline input, and surface effects combine in parallel.
+All sliders use a consistent 0-100 art scale; size and aspect-ratio controls map
+logarithmically to safe positive sizes. URL settings retain their world-space
+values, so previous links and reset defaults keep their appearance. Shelf width
+now reaches zero, removing the outer colour shelf while preserving clear coastal
+water. Width variation, distortion, contour strength, fine detail and smoothing
+have wider ranges; variation size reaches much smaller patterns. Size changes
+need their corresponding strength above zero. Deep colour grain now reaches the
+same strength as shallow grain. The depth anchors move each other when necessary
+to remain ordered, rather than clipping slider travel. Water playback lives under
+Waves, cloud playback under Surface, and the three resets share a footer.
+The visually weak **Depth blend softness** control is omitted from this study;
+existing `waterBlendSoftness` links still load unchanged. **Edge blend softness**
+remains exposed and now spans a sharp edge through a much broader transition.
+
+**Deep water** groups deep color, its depth anchor, deep color grain and seabed
+clarity. **Waves** groups wave speed, size, strength, foam strength and tip
+softness, alongside wave/foam switches and playback. **Surface** groups ripple,
+reflection, caustic, refraction and highlight strengths with their existing
+effect switches. Strengths preserve the original look at their default values;
+zero removes a strength-controlled effect. These settings are shared live across
+the views and stored in the URL, without regenerating island geometry.
+Offshore wave size changes wavelengths, not the shore footprint. Wave speed at
+zero freezes wave-driven effects while color grain and clouds retain independent
+motion. Strength controls are disabled when their required effect is switched
+off; their tooltips identify what to enable.
+
+**Four islands** switches to a 2-by-2 comparison of flat seeds 902486, 902479,
+902484 and 902487 (`waterView=grid`). One sidebar edits all four live, including
+resets, visibility and playback; each island has its own rotation, zoom and Fit
+controls inside the view. **Generate random island** replaces the single visible
+shape; **Generate four random islands** replaces all four with distinct seeds,
+without changing water settings or cameras. Each view shows its own loading
+state until its scene is rendered. Failed regeneration is reported in that view
+and in the error panel; Generate can be retried. Generated seeds persist in
+`waterSeeds` as four comma-separated integers from 0 to 999999. **One island**
+shows the first current shape without losing the other seeds or shared settings.
+Layout switching reuses the same generated data and renderers: only the first
+grid visit generates the missing three islands. The in-memory session holds at
+most four islands; hidden views stop drawing, and the single and grid layouts
+retain their own independent camera positions and rotations.
+Layout and seeds survive reloads; zoom and animation clocks reset on reload.
+Narrow screens stack the previews vertically; compact cells stack their camera
+controls without clipping.
+Each viewport's bottom strip shows its seed, rotation, zoom and Fit controls.
+Left-drag pans the map with grab/grabbing feedback. Mouse-wheel zoom follows
+the pointer in both directions; two-axis/fine pixel trackpad scrolling pans in
+the OS-provided direction, and browser pinch events zoom. Device detection is
+necessarily heuristic because wheel events do not identify their hardware.
+Buttons zoom about the center. Fit recenters the island and shelf with padding;
+zoom spans Fit through 6× Fit, with bounded pan gradually recentering near Fit.
+Focus a viewport to use W/A/S/D to pan, +/− to zoom, 0 or Home to Fit, and the
+left/right arrows to rotate. Controls and sidebar scrolling do not drag the map.
+**Shelf shape** exposes the boundary's
+noise seed, shelf width, width variation and variation size; contour size,
+strength, local strength variation and aspect ratio; distortion size and amount;
+fine-detail size, strength and local variation; edge blend softness, coast
+smoothing and contour rounding. Larger size values produce broader shapes.
+The noise seed changes only the water pattern, not the fixed island.
+Controls update the colour-depth field and GPU water textures without changing
+optical depths, the seabed, refraction or lighting. **Reset shelf shape** restores
+the current starting values independently of **Reset water** and
+**Reset water treatments**. Shelf shape settings use `shelf...` URL parameters
+(for example `shelfChannelScale=36&shelfWarpStrength=20`) and survive reloads.
+The 16-unit near-shore and 120-unit open-ocean limits remain fixed and blend
+continuously even at the control extremes. Shape noise is stationary; the
+separate Water art noise controls still adjust drifting colour grain.
+**Water colors > Color bands > Middle-blue band width** independently expands the middle-blue
+colour band. It reserves 0-95% of the adjacent shallow/middle and middle/deep
+depth ramps for middle blue, retaining the existing grain and dithering.
+Zero preserves the starting look; larger values hold middle blue over a wider
+depth range. This is a relative colour-depth width, not a constant screen-pixel
+or world-space thickness. **Shelf width** still positions the shelf boundary;
+**Edge blend softness** still spreads or sharpens that boundary's transition.
+The new control changes a GPU palette uniform only, without rebaking even the
+shelf mask. It persists as `waterMiddleBandWidth`, is restored by **Reset water**,
+and is unaffected by **Reset shelf shape**. URLs without it keep the original
+appearance. The CPU palette uses the same mapping; geometry, optical depths,
+refraction, lighting and the shallow/deep colour endpoints do not change.
+Shelf editing uses a cached **1024 × 1024 GPU coverage pass**, run only when the
+shape changes. The pass evaluates the existing OpenSimplex2S basis, flow warp,
+activity field and all 25 weighted coverage taps, rather than substituting generic
+shader noise. FastNoiseLite's integer hashes and gradient directions are cached
+in a bounded atlas; only committing a different noise seed rebuilds that lookup.
+The other 15 controls update uniforms without CPU shore/depth samples, texture
+uploads, terrain rebuilding, or shadow/lighting bakes. Static coast and foundation
+inputs are cached alongside the existing optical data, and the final water shader
+continues to use its original eight samplers. Initial scene preparation still does
+CPU work. Gradient directions are encoded at 16-bit precision; the final colour
+depth retains the existing 8-bit texture precision. Browser regressions compare
+the actual GPU noise and coverage against the CPU implementation, including all
+control extrema and straight/curved coasts, and time sustained edits with GPU
+completion, not just idle animation. CPU/software and plan rendering retain the
+original mathematical implementation; devices without the existing WebGL
+requirements or sufficient bounded atlas capacity retain the CPU fallback.
+The regular Island route does not allocate or execute this shelf pass.
+The lazy-loaded shelf controls and validation have a bounded 6 KB raw / 2 KB
+gzip JavaScript allowance, and the GPU implementation has a separate bounded
+8 KB raw / 3 KB gzip allowance; Home's initial-load limits are unchanged.
+Rotation and zoom remain available to inspect each shore. Water settings and the selected quarter
+turn persist in the URL; the seed and land appearance stay fixed. Cloud
+reflections can be compared on/off without changing cloud shadows.
+The isolated checkout owns future water changes; do not merge them into the path
+demo until approved. Its preview holds updates per tab by default. Applying an
+update or reloading resets animation clocks and zoom, retaining URL settings.
+Water-study-only files notify `/water`; shared world/rendering files also notify
+Island and Navigation within this checkout. Other checkout servers are isolated.
 
 Requires Node.js 22.12 or newer.
 

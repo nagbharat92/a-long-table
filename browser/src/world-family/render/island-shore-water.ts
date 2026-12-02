@@ -47,7 +47,7 @@ export function shadeShoreWater(
     ? waterPaletteColor(depth, options.signedNoise ?? 0, options.waterSettings)
     : options?.depthColor === false ? ocean : waterBodyColor(ocean, depth));
   const body = baseBody.map((value, channel) => value + surface[channel]);
-  const wash = options?.shoreFoam === true ? sampleBeachWash(shore, seconds, options.groundHeight, options.waterSettings?.waveEndSoftness)
+  const wash = options?.shoreFoam === true ? sampleBeachWash(shore, seconds, options.groundHeight, options.waterSettings?.waveEndSoftness, options.waterSettings)
     : { coverage: 0, foam: 0, wetness: 0, height: ISLAND_WATER_HEIGHT };
   if ((shore.distance <= 0 || shore.distance >= shore.shallowWidth) && !wash.coverage && !wash.foam) {
     return { color: [body[0], body[1], body[2]], foam: 0, wash: wash.coverage, wetness: wash.wetness, height: wash.height };
@@ -57,9 +57,11 @@ export function shadeShoreWater(
   const contact = shore.distance > 0
     ? (1 - smooth(0.15, 1.4, shore.distance)) * (1 - shore.beachWeight) * 0.3 : 0;
   const foam = Math.max(wash.foam, options?.rockContact === true
-    ? rockContactFoam(shore.distance, shore.beachWeight, shore.breakup, seconds) : 0);
-  const ripple = useWaves && shore.distance > 0 ? Math.sin(shore.distance * 0.85 + seconds * 0.65 + shore.phase * 4)
-    * (1 - shallowness) * shore.beachWeight * 1.3 : 0;
+    ? clamp(rockContactFoam(shore.distance, shore.beachWeight, shore.breakup,
+      seconds * (options.waterSettings?.waveSpeed ?? 1)) * (options.waterSettings?.foamStrength ?? 1)) : 0);
+  const ripple = useWaves && shore.distance > 0 ? Math.sin(shore.distance * 0.85
+    + seconds * (options?.waterSettings?.waveSpeed ?? 1) * 0.65 + shore.phase * 4)
+    * (1 - shallowness) * shore.beachWeight * 1.3 * (options?.waterSettings?.rippleStrength ?? 1) : 0;
   const component = (channel: number) => {
     const base = body[channel] + ripple;
     const contactColor = base * (1 - contact) + CONTACT[channel] * contact;

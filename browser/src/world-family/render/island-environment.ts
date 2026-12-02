@@ -17,6 +17,7 @@ import { projectedWaterColor } from './island-water-projection';
 import { waterBedOpticalDepth } from './island-water-optics';
 import { createIslandWaterDepth, type IslandWaterDepth } from './island-water-depth';
 import { createIslandCoastalSlope } from './island-coastal-slope';
+import { DEFAULT_WATER_TRANSITION_SETTINGS, validateWaterTransitionSettings, type WaterTransitionSettings } from './island-water-transition-settings';
 import { coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterCausticLight, waterRefractionNormal, waterViewDirection } from './island-water-surface';
 import { createWaterRefraction } from './island-water-refraction';
 import { compositeWaterFoam, WATER_FOAM_COLOR } from './island-water-foam';
@@ -85,7 +86,7 @@ function freezeWaterSettings(settings: Readonly<WaterSettings>): Readonly<WaterS
 export function createIslandEnvironment(
   island: IslandLandform, settings: SunSettings = DEFAULT_SUN,
   initialWaterSettings: Readonly<WaterSettings> = DEFAULT_WATER_SETTINGS,
-  options: { mainRoad?: boolean; clouds?: boolean } = {},
+  options: { mainRoad?: boolean; clouds?: boolean; coastalBreakup?: boolean; transitionSettings?: Readonly<WaterTransitionSettings> } = {},
 ) {
   const mainRoadEnabled = options.mainRoad === true;
   let cloudsEnabled = options.clouds === true, cloudSeconds = 0, cloudReflectionsEnabled = false;
@@ -94,7 +95,16 @@ export function createIslandEnvironment(
   const { world } = island;
   const profile = island.coast ?? island.cove;
   const shore = createIslandShoreField(world);
-  const coastalSlope = createIslandCoastalSlope(world, shore, profile);
+  const foundation = createIslandCoastalSlope(world, shore, profile);
+  let transitionSettings = options.coastalBreakup
+    ? Object.freeze(validateWaterTransitionSettings(options.transitionSettings ?? DEFAULT_WATER_TRANSITION_SETTINGS))
+    : DEFAULT_WATER_TRANSITION_SETTINGS;
+  let coastalSlope = options.coastalBreakup ? undefined : foundation;
+  let waterShapeRevision = 0;
+  const bodySlope = { sample: (x: number, y: number) => {
+    coastalSlope ??= createIslandCoastalSlope(world, shore, profile, { breakup: true, transitionSettings });
+    return coastalSlope.sample(x, y);
+  } };
   let triangles = [...island.triangles, ...island.beach.underwaterTriangles];
   let shadowVisibility = '1111';
   let shadowLand = island.triangles, shadowSeabed = island.beach.underwaterTriangles;
@@ -121,7 +131,7 @@ export function createIslandEnvironment(
   function bathymetry(): IslandWaterDepth {
     if (!waterDepth || depthLand !== island.triangles || depthBed !== island.beach.underwaterTriangles) {
       waterDepth = createIslandWaterDepth([...island.triangles, ...island.beach.underwaterTriangles],
-        island.triangles.length ? coastalSlope : undefined);
+        island.triangles.length ? bodySlope : undefined);
       depthLand = island.triangles;
       depthBed = island.beach.underwaterTriangles;
     }
@@ -157,6 +167,15 @@ export function createIslandEnvironment(
     get oceanBake() { return unlitOcean.bake; },
     get waterDepth() { return bathymetry(); },
     get waterSettings() { return waterSettings; },
+    get waterShapeRevision() { return waterShapeRevision; },
+    get waterTransitionSettings() { return options.coastalBreakup ? transitionSettings : undefined; },
+    get waterSlopeParameters() { return foundation.parameters!; },
+    setWaterTransitionSettings(settings: Readonly<WaterTransitionSettings>): void {
+      if (!options.coastalBreakup) throw new Error('Shelf shape editing requires the water study.');
+      transitionSettings = Object.freeze(validateWaterTransitionSettings(settings));
+      coastalSlope = undefined;
+      waterShapeRevision++;
+    },
     setWaterSettings(settings: Readonly<WaterSettings>): void {
       waterSettings = freezeWaterSettings(settings);
     },
@@ -304,7 +323,7 @@ export function createIslandEnvironment(
       }
       const renderOcean = cloudsEnabled && !cloudActive ? createSunlitOcean(unlitOcean, sun) : ocean;
       const oceanFrame = renderOcean.prepare(points.subarray(0, count * 2));
-      const surfaceResponse = createWaterSurfaceResponse(sun, projection, camera, cloudActive ? cloudReflection : undefined);
+      const surfaceResponse = createWaterSurfaceResponse(sun, projection, camera, cloudActive ? cloudReflection : undefined, () => waterSettings);
       const waterView = waterViewDirection(projection, camera?.yaw);
       const original = raster.pixels.slice();
       const sunny = ambientRaster ? original.slice() : undefined;
@@ -325,7 +344,7 @@ export function createIslandEnvironment(
         depth: number, visibility: number, bed: boolean, wState: IslandLayersInspection['water'],
       ): SurfaceColor => {
         const caustic = wState.surfaceResponse
-          ? waterCausticLight(x, y, seconds, depth, wState.lighting ? visibility / 255 : 1) : 1;
+          ? 1 + (waterCausticLight(x, y, seconds * waterSettings.waveSpeed, depth, wState.lighting ? visibility / 255 : 1) - 1) * waterSettings.causticStrength : 1;
         const tinted = waterTintedBed([bottom[0] * caustic, bottom[1] * caustic, bottom[2] * caustic], water, depth);
         if (bed) return tinted;
         const m = waterRampTintMix(depth);
@@ -342,7 +361,7 @@ export function createIslandEnvironment(
           }
           raster.pixels.set(original);
         }
-        oceanFrame.animate(seconds);
+        oceanFrame.animate(seconds * waterSettings.waveSpeed);
         foamPixels = 0;
         shoreWaveMask.fill(0);
         shoreWaveHeights.fill(ISLAND_WATER_HEIGHT);
@@ -354,7 +373,9 @@ export function createIslandEnvironment(
           const bodyColor = projectedWaterColor(wState.depthColor ? depths[i] : WATER_MAX_DEPTH,
             unlitOcean.bake.patches, points[i * 2], points[i * 2 + 1], seconds, waterSettings, wState.colorPatches);
           const surfaceColor: SurfaceColor = wState.surfaceHighlights
-            ? [raw[oceanOffset] - base[oceanOffset], raw[oceanOffset + 1] - base[oceanOffset + 1], raw[oceanOffset + 2] - base[oceanOffset + 2]]
+            ? [(raw[oceanOffset] - base[oceanOffset]) * waterSettings.surfaceHighlightStrength,
+              (raw[oceanOffset + 1] - base[oceanOffset + 1]) * waterSettings.surfaceHighlightStrength,
+              (raw[oceanOffset + 2] - base[oceanOffset + 2]) * waterSettings.surfaceHighlightStrength]
             : [0, 0, 0];
           let color: SurfaceColor, foam = 0, wash = 0, wetness = 0, washHeight = ISLAND_WATER_HEIGHT;
           const coast = shores.get(i);
@@ -372,7 +393,7 @@ export function createIslandEnvironment(
             color = sample.color;
             foam = sample.foam;
             wash = washVisible ? 0 : sample.wash;
-            wetness = washVisible ? sampleBeachWash(coast, seconds, groundHeights[i], waterSettings.waveEndSoftness).wetness : 0;
+            wetness = washVisible ? sampleBeachWash(coast, seconds, groundHeights[i], waterSettings.waveEndSoftness, waterSettings).wetness : 0;
             washHeight = sample.height;
           } else {
             color = [bodyColor[0] + surfaceColor[0], bodyColor[1] + surfaceColor[1], bodyColor[2] + surfaceColor[2]];
@@ -381,13 +402,15 @@ export function createIslandEnvironment(
             ? oceanFrame.shade(i, color)
             : [Math.round(Math.max(0, Math.min(255, color[0]))), Math.round(Math.max(0, Math.min(255, color[1]))), Math.round(Math.max(0, Math.min(255, color[2])))];
           const dry = beachWashMask[index] === 1;
-          const t = dry ? waterBedTransmission(Math.max(0, washHeight - groundHeights[i]), false) : transmission[i];
+          const t = dry ? waterBedTransmission(Math.max(0, washHeight - groundHeights[i]), false)
+            : transmission[i] * (raster.submerged?.[index] === 1 ? waterSettings.seabedVisibility : 1);
           const normal = coastalWaterNormalFromGradient(points[i * 2], points[i * 2 + 1], seconds,
-            distances[i], coast?.beachWeight ?? 0, washVisible, { x: 0, y: 0 }, waterSettings.waveEndSoftness);
+            distances[i], coast?.beachWeight ?? 0, washVisible, { x: 0, y: 0 }, waterSettings.waveEndSoftness, waterSettings);
           let bottom: SurfaceColor = t > 0 && !dry
             ? refract(index, ISLAND_WATER_HEIGHT, distances[i], waterRefractionNormal(normal,
               points[i * 2], points[i * 2 + 1], seconds, distances[i], coast?.beachWeight ?? 0,
-              washVisible, waterSettings.waveEndSoftness), { refraction: wState.surfaceResponse })
+              washVisible, waterSettings.waveEndSoftness, waterSettings),
+            { refraction: wState.surfaceResponse, strength: waterSettings.refractionStrength })
             : [original[offset], original[offset + 1], original[offset + 2]];
           if (t > 0 && !dry) {
             bottom = tintBottom(bottom, [r, g, b], points[i * 2], points[i * 2 + 1], seconds,
@@ -414,7 +437,7 @@ export function createIslandEnvironment(
           foamPixels += foamMask[index];
         }
         if (localMesh?.vertices.length) {
-          const waveTriangles = shoreMeshTriangles(localMesh, seconds, waterSettings.waveEndSoftness);
+          const waveTriangles = shoreMeshTriangles(localMesh, seconds, waterSettings.waveEndSoftness, waterSettings);
           const attributes = new Map<LandTriangle, ShoreMeshTriangle>(waveTriangles.map(triangle => [triangle, triangle]));
           const fragments = new Map<number, {
             point: LandVertex; shore: IslandShoreSample; gradient: readonly [number, number];
@@ -438,7 +461,7 @@ export function createIslandEnvironment(
               };
               const ground = beachWashMask[index]
                 ? worldHeightFromDepth(y + 0.5 - viewport.origin.y, raster.depth[index], projection) : ISLAND_WATER_HEIGHT;
-              const wash = sampleBeachWash(coast, seconds, ground, waterSettings.waveEndSoftness);
+              const wash = sampleBeachWash(coast, seconds, ground, waterSettings.waveEndSoftness, waterSettings);
               const t = Math.max(0, Math.min(1, (point.z - ISLAND_WATER_HEIGHT - 0.01) / 0.11));
               const opacity = (beachWashMask[index] ? Math.max(wash.coverage, wash.foam) : 1) * t * t * (3 - 2 * t);
               if (opacity <= 0) return undefined;
@@ -453,7 +476,7 @@ export function createIslandEnvironment(
             wavePoints[cursor++] = point.x; wavePoints[cursor++] = point.y;
           }
           const waveOcean = renderOcean.prepare(wavePoints);
-          waveOcean.animate(seconds);
+          waveOcean.animate(seconds * waterSettings.waveSpeed);
           cursor = 0;
           for (const [index, fragment] of fragments) {
             const { point, shore: coast, opacity, foam } = fragment;
@@ -462,7 +485,9 @@ export function createIslandEnvironment(
             const offset = cursor * 4;
             const base = waveOcean.basePixels, raw = waveOcean.unlitPixels;
             const surfaceColor: SurfaceColor = wState.surfaceHighlights
-              ? [raw[offset] - base[offset], raw[offset + 1] - base[offset + 1], raw[offset + 2] - base[offset + 2]] : [0, 0, 0];
+              ? [(raw[offset] - base[offset]) * waterSettings.surfaceHighlightStrength,
+                (raw[offset + 1] - base[offset + 1]) * waterSettings.surfaceHighlightStrength,
+                (raw[offset + 2] - base[offset + 2]) * waterSettings.surfaceHighlightStrength] : [0, 0, 0];
             const sample = shadeShoreWater(coast, seconds, 0, ISLAND_SEA, surfaceColor, {
               depthColor: wState.depthColor, depth: bedDepth!.bodyDepth(point.x, point.y), waves: wState.waves,
               compositeFoam: false,
@@ -479,18 +504,18 @@ export function createIslandEnvironment(
             const bed = raster.submerged?.[index] === 1;
             const opticalDepth = bed ? waterBedOpticalDepth(point.z, ground, waterView.z) : Math.max(0, point.z - ground);
             const transmission = solid && (!bed || (wState.seabedVisibility && layers.seabed.visible))
-              ? waterBedTransmission(opticalDepth, bed) * bedVisibility[index] : 0;
+              ? waterBedTransmission(opticalDepth, bed) * bedVisibility[index] * (bed ? waterSettings.seabedVisibility : 1) : 0;
             const [dx, dy] = fragment.gradient;
             const [bx, by] = fragment.beachGradient;
             const heightGradient = beachWaveGradient(coast.distance, coast.phase, coast.beachWeight, seconds,
-              { x: dx, y: dy }, { x: bx, y: by }, waterSettings.waveEndSoftness);
+              { x: dx, y: dy }, { x: bx, y: by }, waterSettings.waveEndSoftness, waterSettings);
             const normal = coastalWaterNormalFromGradient(point.x, point.y, seconds, coast.distance, coast.beachWeight,
-              true, heightGradient, waterSettings.waveEndSoftness);
+              true, heightGradient, waterSettings.waveEndSoftness, waterSettings);
             const pixel = index * 4;
             let bottom: SurfaceColor = transmission > 0 && !beachWashMask[index]
               ? refract(index, point.z, coast.distance, waterRefractionNormal(normal,
-                point.x, point.y, seconds, coast.distance, coast.beachWeight, true, waterSettings.waveEndSoftness),
-              { refraction: wState.surfaceResponse, opticalDepth })
+                point.x, point.y, seconds, coast.distance, coast.beachWeight, true, waterSettings.waveEndSoftness, waterSettings),
+              { refraction: wState.surfaceResponse, opticalDepth, strength: waterSettings.refractionStrength })
               : [original[pixel], original[pixel + 1], original[pixel + 2]];
             if (transmission > 0 && !beachWashMask[index]) {
               bottom = tintBottom(bottom, lit, point.x, point.y, seconds, opticalDepth,

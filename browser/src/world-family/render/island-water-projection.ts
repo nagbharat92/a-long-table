@@ -1,6 +1,7 @@
 import type { SurfaceColor } from './island-surface';
 import { sampleWaterNoise, WATER_NOISE_PATCH_SIZE } from './island-water-noise';
 import { assertWaterSettings, DEFAULT_WATER_SETTINGS, type WaterSettings } from './island-water-settings';
+import { waterPaletteDepth } from './island-water-color';
 
 export const WATER_PROJECTED_PALETTE_STEPS = 8;
 export const WATER_PROJECTED_TEXEL_SIZE = 1;
@@ -64,8 +65,9 @@ export function projectedWaterColor(
   if (!Number.isFinite(seconds)) throw new RangeError('Projected water seconds must be finite.');
   if (typeof noiseEnabled !== 'boolean') throw new TypeError('Projected water noiseEnabled must be boolean.');
   const [shape, dither, toneDither] = sampleProjectedWaterMasks(patches, x, y, settings);
-  const shallowBlend = blend(depth / settings.transitionDepth, settings.blendSoftness);
-  const deepBlend = blend((depth - settings.transitionDepth) / (settings.deepDepth - settings.transitionDepth), settings.blendSoftness);
+  const paletteDepth = waterPaletteDepth(depth, settings);
+  const shallowBlend = blend(paletteDepth / settings.transitionDepth, settings.blendSoftness);
+  const deepBlend = blend((paletteDepth - settings.transitionDepth) / (settings.deepDepth - settings.transitionDepth), settings.blendSoftness);
   const amplitude = settings.noiseShallow + (settings.noiseDeep - settings.noiseShallow) * clamp(depth / settings.deepDepth);
   const span = depth < settings.transitionDepth ? contrast(settings.shallow, settings.middle) : contrast(settings.middle, settings.deep);
   const noise = noiseEnabled ? shape : 0;
@@ -94,7 +96,7 @@ export function projectedWaterColor(
 
 /**
  * Append after WATER_PALETTE_GLSL and WATER_NOISE_GLSL with the existing u_patches
- * sampler declared. Uniform layout is unchanged. Use highp float and NEAREST
+ * sampler declared. Use highp float and NEAREST
  * patch sampling. projectedWaterColor(depth, world.xy, seconds, noiseEnabled)
  * returns encoded bytes; the caller samples color depth at floor(world.xy)+0.5.
  */
@@ -115,8 +117,9 @@ return floor(pos)+(fract(pos)>cut?1.:0.);
 }
 vec3 projectedWaterColor(float depth,vec2 point,float seconds,float enabled){
 vec3 masks=waterMasks(point);
-float shelf=waterPaletteBlend(depth/u_waterDepth.x,u_waterDepth.z);
-float offshore=waterPaletteBlend((depth-u_waterDepth.x)/(u_waterDepth.y-u_waterDepth.x),u_waterDepth.z);
+float paletteDepth=waterPaletteDepth(depth,u_waterDepth,u_waterMiddleBandWidth);
+float shelf=waterPaletteBlend(paletteDepth/u_waterDepth.x,u_waterDepth.z);
+float offshore=waterPaletteBlend((paletteDepth-u_waterDepth.x)/(u_waterDepth.y-u_waterDepth.x),u_waterDepth.z);
 float amp=mix(u_waterNoise.x,u_waterNoise.y,clamp(depth/u_waterDepth.y,0.,1.));
 vec3 delta=abs(depth<u_waterDepth.x?u_waterShallow-u_waterMiddle:u_waterMiddle-u_waterDeep);
 float span=max(1.,max(delta.x,max(delta.y,delta.z)));

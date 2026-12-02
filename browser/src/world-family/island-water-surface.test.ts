@@ -3,11 +3,38 @@ import { createIslandSun, DEFAULT_SUN } from './render/island-sun';
 import { coastalWaterNormal, coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterCausticLight, waterRefractionNormal, waterSurfaceNormal, waterViewDirection } from './render/island-water-surface';
 import { beachWaveGradient, shoreWaveWeight } from './render/island-beach-wash';
 import type { SurfaceColor } from './render/island-surface';
+import { DEFAULT_WATER_SETTINGS } from './render/island-water-settings';
 
 const sun = createIslandSun([], { ...DEFAULT_SUN, mapSize: 512 });
 const base: SurfaceColor = [45, 100, 113];
 
 describe('gentle water surface response', () => {
+  it('preserves defaults while live wave speed, size and strength control the analytic normals', () => {
+    const baseline = waterSurfaceNormal(13, 27, 1.2);
+    expect(waterSurfaceNormal(13, 27, 1.2, DEFAULT_WATER_SETTINGS)).toEqual(baseline);
+    expect(waterSurfaceNormal(13, 27, 1.2, { ...DEFAULT_WATER_SETTINGS, waveSpeed: 2 }))
+      .toEqual(waterSurfaceNormal(13, 27, 2.4));
+    expect(waterSurfaceNormal(26, 54, 1.2, { ...DEFAULT_WATER_SETTINGS, waveScale: 2 })).toEqual(baseline);
+    const paused = { ...DEFAULT_WATER_SETTINGS, waveSpeed: 0 };
+    expect(waterSurfaceNormal(13, 27, 1, paused)).toEqual(waterSurfaceNormal(13, 27, 50, paused));
+    const flat = waterSurfaceNormal(13, 27, 1.2, { ...DEFAULT_WATER_SETTINGS, waveStrength: 0 });
+    expect(Math.hypot(flat.x, flat.y)).toBe(0);
+    expect(flat.z).toBe(1);
+    const noRipples = { ...DEFAULT_WATER_SETTINGS, waveStrength: 0, rippleStrength: 0 };
+    const optical = waterRefractionNormal(flat, 13, 27, 1.2, 3, 1, true, 0.3, noRipples);
+    expect(Math.hypot(optical.x, optical.y)).toBe(0);
+    expect(optical.z).toBe(1);
+  });
+
+  it('can disable reflected sky, glints and clouds without disabling diffuse surface lighting', () => {
+    const normal = { x: 0, y: 0, z: 1 };
+    let waterSettings = { ...DEFAULT_WATER_SETTINGS, reflectionStrength: 0 };
+    const response = createWaterSurfaceResponse(sun, 'current', undefined,
+      { enabled: () => true, seconds: () => 1, seed: 1 }, () => waterSettings);
+    expect(response(base, 13, 27, 1.2, 0, 1, 1, normal)).toEqual(base);
+    waterSettings = { ...waterSettings, reflectionStrength: 1 };
+    expect(response(base, 13, 27, 1.2, 0, 1, 1, normal)).not.toEqual(base);
+  });
   it('retains optical ripples at calm beaches without changing sheen normals or mesh slopes', () => {
     const flat = coastalWaterNormal(13, 27, 1.2, 3, 1, true);
     expect(flat).toEqual({ x: 0, y: 0, z: 1 });

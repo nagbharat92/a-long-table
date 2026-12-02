@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
-const dist = new URL('../dist/', import.meta.url);
+const dist = new URL(process.env.STUDY_BUILD_DIR ?? '../dist/', import.meta.url);
 const files = await readdir(dist, { recursive: true });
 const retired = files.filter(path => /^(?:world-family\/v1|versions\/island-v1|previews)(?:\/|$)/.test(path));
 if (retired.length) {
@@ -40,8 +40,12 @@ const budgets = [
   // Cloud-field CPU/GLSL, lighting and independent controls add 12 KB raw / 3 KB gzip.
   // Opt-in cloud reflection CPU/GLSL and comparison controls add 6 KB raw / 2 KB gzip.
   // Water absorption, caustics and fine refraction have a 4 KB raw / 2 KB gzip allowance.
-  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000 + 12_000 + 6_000 + 4_000],
-  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768 + 3_000 + 2_000 + 2_000],
+  // Water-study shelf settings, validation and live controls add 6 KB raw / 2 KB gzip.
+  // Cached shelf gradients and the GPU coverage pass add 8 KB raw / 3 KB gzip.
+  // Normalized art controls and the optional four-island view add 4 KB raw / 1.5 KB gzip.
+  // Water tabs, per-view loading/cameras, random seeds and live wave/optics settings add 12 KB / 4 KB gzip.
+  ['All JavaScript', sum(chunks, 'raw'), 2_848_000 + 1_000 + 2_000 + 3_000 + 11_000 + 4_000 + 2_000 + 2_000 + 12_000 + 6_000 + 4_000 + 6_000 + 8_000 + 4_000 + 12_000],
+  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 974_768 + 512 + 1_024 + 3_072 + 1_536 + 1_024 + 768 + 3_000 + 2_000 + 2_000 + 2_000 + 3_000 + 1_536 + 4_000],
 ];
 for (const [label, actual, limit] of budgets) {
   console.log(`${label}: ${actual} / ${limit} bytes`);

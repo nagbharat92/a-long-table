@@ -1,5 +1,5 @@
 import './pilot/pilot.css';
-import { createShell, type PilotController } from './pilot/ui';
+import { createShell, el, type PilotController } from './pilot/ui';
 import { resolveRoute, routeTitle, type PilotRoute } from './pilot/directory';
 
 declare global {
@@ -35,7 +35,7 @@ async function route(): Promise<void> {
     const shell = createShell('unknown', lifetime.signal);
     root!.replaceChildren(shell.root);
     if (preview) shell.previewControls.append(preview);
-    document.title = 'Explorer not found / a long table';
+    document.title = 'Explorer not found';
     shell.subject.textContent = 'Explorer not found';
     shell.showError(cause);
     return;
@@ -58,11 +58,9 @@ async function route(): Promise<void> {
     observer.observe(document.body, { childList: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  document.title = id === 'home' ? 'a long table' : `${routeTitle(id)} / a long table`;
-  const loading = document.createElement('p');
-  loading.className = 'p-loading';
+  document.title = routeTitle(id);
+  const loading = el('p', 'p-loading', `Opening ${id === 'home' ? 'the island' : routeTitle(id)}...`);
   loading.setAttribute('role', 'status');
-  loading.textContent = `Opening ${id === 'home' ? 'the island' : routeTitle(id)}...`;
   shell.stage.append(loading);
   try {
     let mounted: PilotController;
@@ -74,6 +72,10 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'water') {
+      const { mountWaterStudy } = await import('./water-study/explorer');
+      if (current !== revision) return;
+      mounted = await mountWaterStudy(shell, parameters);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;

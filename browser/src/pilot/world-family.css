@@ -36,6 +36,26 @@
 .p-world-family .landform-notes p + p { margin-top: 12px; }
 .p-world-family .landform-status { display: block; margin-top: 12px; }
 .p-world-family .landform-generation-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+.p-world-family .water-recipe { display: grid; gap: 24px; min-width: 0; }
+.p-world-family .water-recipe-stage + .water-recipe-stage { margin-top: 0; border-top: 1px solid var(--game-edge); padding-top: 24px; }
+.p-world-family .water-recipe-stage > .landform-help { margin: 8px 0 16px; }
+.p-world-family .water-recipe-group { min-width: 0; margin: 0; padding: 0 0 0 12px; border: 0; border-left: 1px solid var(--game-edge); }
+.p-world-family .water-recipe-group + .water-recipe-group { margin-top: 20px; }
+.p-world-family .water-recipe-group legend { padding: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--game-paper); }
+.p-world-family .water-recipe .p-world-stack > label + label { margin-top: 0; }
+.p-world-family .water-recipe .p-slider-heading { gap: 8px; }
+.p-world-family .water-recipe output { flex-shrink: 0; }
+.p-world-family .water-recipe input:disabled { opacity: .45; cursor: not-allowed; }
+.p-world-family .water-study-tabs { position: sticky; z-index: 4; top: -24px; display: flex; flex-wrap: wrap; gap: 4px; background: var(--game-ink); padding: 12px 0; border-bottom: 1px solid var(--game-edge); }
+.p-world-family .water-study-tabs .p-button { flex: 1 0 calc((100% - 8px) / 3); padding: 8px; min-height: 40px; font-size: 12px; }
+.p-world-family .water-study-tabs [aria-selected="true"] { color: var(--game-ink); background: var(--game-active); border-color: var(--game-active); }
+.p-world-family .water-study-tab-panel { display: grid; gap: 24px; min-width: 0; }
+.p-world-family .study-cell .island-view-readout { min-width: 62px; }
+.p-world-family .study-cell .island-view-controls .toolbar { display: flex; gap: 4px; margin: 0; padding-left: 8px; border-left: 1px solid var(--game-edge); pointer-events: auto; }
+@media (max-width: 700px) {
+  .p-world-family[data-route="water"] .p-subject p { display: none; }
+  .p-world-family .water-study-tabs { top: -20px; }
+}
 .p-world-journal { font-size: 13px; }
 .p-world-journal summary { color: var(--game-active); }
 .p-world-journal section { margin-top: 16px; }
