@@ -178,7 +178,7 @@ test('Base Shapes contours are opt-in vector guides over the existing flat coast
   await mode.selectOption('contours');
   await expect(guides).toBeChecked();
   await expect(relief).toBeDisabled();
-  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
   expect(Number(await scene.getAttribute('data-shape-shore-loops'))).toBeGreaterThan(1);
   await expect(scene).toHaveAttribute('data-shape-beach-loops', '5');
   const withGuides = await screenshot();
@@ -207,20 +207,20 @@ test('Base Shapes contours are opt-in vector guides over the existing flat coast
   await guides.check();
   await page.getByRole('button', { name: 'Top-down', exact: true }).click();
   await expect(scene).toHaveAttribute('data-projection', 'plan');
-  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
   const beachHighlight = panel.getByRole('checkbox', { name: 'Highlight beaches' });
   await beachHighlight.uncheck();
   await expect(scene).toHaveAttribute('data-shape-beach-loops', '5');
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
   await expect(page.getByRole('alert')).toBeHidden();
 });
 
-test('Base Shapes contours keep the inland guide behind wide beaches', async ({ page }) => {
+test('Base Shapes contours separate the northern guide without crossing beaches or water', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./studies/terrain/index.html#/base?seed=15507&reliefMode=contours&coastView=plan&waveMotion=still&cloudMotion=still');
   const scene = page.locator('canvas[data-coast="proposed"]');
-  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
   const capture = async () => (await page.screenshot({
     scale: 'css', clip: { x: 24, y: 120, width: 810, height: 615 },
   })).toString('base64');
@@ -229,7 +229,7 @@ test('Base Shapes contours keep the inland guide behind wide beaches', async ({ 
   await page.getByRole('checkbox', { name: 'Show contours' }).uncheck();
   await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
   const result = await page.evaluate(async images => {
-    const [guides, land] = await Promise.all(images.map(async source => {
+    const [{ pixels: guides, width }, { pixels: land }] = await Promise.all(images.map(async source => {
       const image = new Image();
       image.src = `data:image/png;base64,${source}`;
       await image.decode();
@@ -238,19 +238,203 @@ test('Base Shapes contours keep the inland guide behind wide beaches', async ({ 
       canvas.height = image.height;
       const context = canvas.getContext('2d')!;
       context.drawImage(image, 0, 0);
-      return context.getImageData(0, 0, image.width, image.height).data;
+      return { pixels: context.getImageData(0, 0, image.width, image.height).data, width: image.width };
     }));
-    let gold = 0, overSand = 0;
+    const gold = new Set<number>();
+    let overSand = 0, overWater = 0;
     for (let i = 0; i < guides.length; i += 4) {
       if (guides[i] < 245 || guides[i + 1] < 180 || guides[i + 1] > 214 || guides[i + 2] >= 100) continue;
-      gold++;
+      gold.add(i / 4);
       // Sand is warm-toned, unlike the green land and blue water on this seed.
       if (land[i] > land[i + 1] + 5 && land[i + 1] > land[i + 2] + 5) overSand++;
+      if (land[i + 2] > land[i]) overWater++;
     }
-    return { gold, overSand };
+    const strokes: { size: number; top: number; bottom: number }[] = [];
+    for (const start of gold) {
+      const stroke = [start];
+      gold.delete(start);
+      let top = Math.floor(start / width), bottom = top;
+      for (let head = 0; head < stroke.length; head++) {
+        const x = stroke[head] % width, y = Math.floor(stroke[head] / width);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+        // Allow subpixel raster gaps without bridging the visible neck.
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          if (x + dx < 0 || x + dx >= width) continue;
+          const next = (y + dy) * width + x + dx;
+          if (gold.delete(next)) stroke.push(next);
+        }
+      }
+      if (stroke.length > 30) strokes.push({ size: stroke.length, top, bottom });
+    }
+    return { strokes: strokes.sort((a, b) => a.top - b.top), overSand, overWater };
   }, [withGuides, await capture()]);
-  expect(result.gold).toBeGreaterThan(100);
+  expect(result.strokes).toHaveLength(2);
+  expect(result.strokes[0].bottom).toBeLessThan(result.strokes[1].top);
+  expect(result.strokes[0].size).toBeLessThan(result.strokes[1].size);
   expect(result.overSand).toBe(0);
+  expect(result.overWater).toBe(0);
+});
+
+test('Base Shapes contours follow the generated seed and keep both winding-channel banks', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const route = './studies/terrain/index.html#/base?reliefMode=contours&waveMotion=still&cloudMotion=still';
+  const scene = page.locator('canvas[data-coast="proposed"]:visible');
+  await page.goto(`${route}&seed=77`);
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '1');
+  const panel = page.getByRole('complementary', { name: 'Study controls' });
+  await panel.getByRole('textbox', { name: 'Seed', exact: true }).fill('114949');
+  await panel.getByRole('button', { name: 'Generate from seed', exact: true }).click();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '3');
+  const windingChannel = panel.getByRole('checkbox', { name: 'Winding channel' });
+  await windingChannel.uncheck();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
+  await windingChannel.check();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '3');
+
+  await page.goto(`${route}&seed=114949&studyView=grid&studySeeds=114949%2C902480%2C902481%2C902482`);
+  await expect(scene).toHaveCount(4);
+  for (const [i, loops] of ['3', '2', '1', '2'].entries()) {
+    await expect(scene.nth(i)).toHaveAttribute('data-shape-inland-loops', loops);
+  }
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
+test('Base Shapes ranks fit the mainland and render as a separate flat overlay', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const route = './studies/terrain/index.html#/base?reliefMode=contours&waveMotion=still&cloudMotion=still';
+  await page.goto(`${route}&seed=760784&coastView=plan`);
+  const scene = page.locator('canvas[data-coast="proposed"]:visible');
+  const snapshot = () => scene.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const points = () => scene.evaluate((canvas: HTMLCanvasElement) => JSON.parse(canvas.dataset.highPoints ?? '[]'));
+  await expect(scene).toHaveAttribute('data-high-points', '[]');
+  await page.getByText('Base relief', { exact: true }).click();
+  const high = page.getByRole('checkbox', { name: 'Show high points' });
+  const contours = page.getByRole('checkbox', { name: 'Show contours' });
+  await contours.uncheck();
+  const flat = await snapshot();
+  await high.focus();
+  await high.press('Space');
+  await expect(high).toBeChecked();
+  await expect(high).toBeFocused();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '0');
+  expect(await points()).toEqual([expect.objectContaining({ label: 'H1' })]);
+  await expect(page.getByText('H1', { exact: true })).toBeVisible();
+  await expect(page.getByText('H2', { exact: true })).toHaveCount(0);
+  expect(await snapshot()).not.toBe(flat);
+  await high.uncheck();
+  await expect(scene).toHaveAttribute('data-high-points', '[]');
+  await expect(page.getByText('H1', { exact: true })).not.toBeVisible();
+  expect(await snapshot()).toBe(flat);
+
+  await page.goto(`${route}&seed=314159&showHighPoints=1`);
+  await expect(page.getByText('H2', { exact: true })).toBeVisible();
+  expect(await points()).toEqual(['H1', 'H2'].map(label => expect.objectContaining({ label })));
+
+  await page.goto(`${route}&seed=129547&showHighPoints=1`);
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
+  await expect(scene).toHaveAttribute('data-shape-cliff-banks', '2');
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', /^(?:[2-9]|[1-9]\d+)$/);
+  const marks = await points();
+  expect(marks).toEqual(['H1', 'H2', 'H3'].map(label => expect.objectContaining({ label })));
+  const shoulder = page.getByText('H3', { exact: true });
+  await expect(shoulder).toBeVisible();
+  const oblique = await shoulder.boundingBox();
+  await page.getByRole('button', { name: 'Top-down', exact: true }).click();
+  await expect(scene).toHaveAttribute('data-projection', 'plan');
+  await expect(shoulder).toBeVisible();
+  expect(await shoulder.boundingBox()).not.toEqual(oblique);
+  expect(await points()).toEqual(marks);
+  await page.reload();
+  await expect(scene).toHaveAttribute('data-shape-inland-loops', '2');
+  expect(await points()).toEqual(marks);
+  await page.getByText('Base relief', { exact: true }).click();
+  const cliffCount = await scene.getAttribute('data-shape-cliff-runs');
+  await high.uncheck();
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', cliffCount!);
+  await high.check();
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', cliffCount!);
+  await page.getByRole('combobox', { name: 'Relief mode' }).selectOption('original');
+  await expect(high).toBeDisabled();
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', '0');
+  await expect(scene).toHaveAttribute('data-high-points', '[]');
+  await expect(shoulder).not.toBeVisible();
+});
+
+test('Base Shapes draws adjustable equal-elevation contours without changing terrain', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./studies/terrain/index.html#/base?seed=129547&reliefMode=contours&coastView=plan&topography=1&waveMotion=still&cloudMotion=still');
+  const scene = page.locator('canvas[data-coast="proposed"]:visible');
+  await expect(scene).toHaveAttribute('data-elevation-levels', /^\[5,10,15,/);
+  await expect(scene).toHaveAttribute('data-relief-triangles', '0');
+  const cliffCount = await scene.getAttribute('data-shape-cliff-runs');
+  await page.getByText('Base relief', { exact: true }).click();
+  const interval = page.getByRole('slider', { name: 'Contour interval' });
+  await interval.fill('8');
+  await expect(page).toHaveURL(/[?&]topoInterval=8(?:&|$)/);
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40]');
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', cliffCount!);
+  await page.getByRole('slider', { name: 'Map relief height', exact: true }).fill('60');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40,48,56]');
+  const image = await scene.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await page.getByRole('slider', { name: 'Slope run' }).fill('34');
+  await expect(page).toHaveURL(/[?&]topoSlope=34(?:&|$)/);
+  expect(await scene.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(image);
+  await page.getByRole('checkbox', { name: 'Show contours', exact: true }).uncheck();
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', '0');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40,48,56]');
+  await page.reload();
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40,48,56]');
+  await page.getByText('Base relief', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Relief mode' }).selectOption('original');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[]');
+  await expect(interval).toBeHidden();
+});
+
+test('Base Shapes elevation raises the contour surface without changing the guide layout', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./studies/terrain/index.html#/base?seed=129547&reliefMode=elevation&topography=1&waveMotion=still&cloudMotion=still');
+  const scene = page.locator('canvas[data-coast="proposed"]:visible');
+  await expect(scene).toHaveAttribute('data-elevation-surface', 'raised');
+  await expect(scene).toHaveAttribute('data-projection', 'oblique');
+  await page.getByText('Base relief', { exact: true }).click();
+  const mode = page.getByRole('combobox', { name: 'Relief mode' });
+  const noise = page.getByRole('checkbox', { name: 'Vary slopes' });
+  const contours = page.getByRole('checkbox', { name: 'Show elevation contours' });
+  await expect(noise).not.toBeChecked();
+  await expect(contours).toBeDisabled();
+  const readImage = () => scene.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const baseImage = await readImage();
+  await noise.check();
+  await expect(page).toHaveURL(/[?&]varySlopes=1(?:&|$)/);
+  expect(await readImage()).not.toBe(baseImage);
+  await page.getByRole('button', { name: 'Top-down', exact: true }).click();
+  await expect(contours).toBeEnabled();
+  await expect(scene).toHaveAttribute('data-elevation-levels', /^\[5,10,15,/);
+  const bake = await scene.getAttribute('data-elevation-bakes');
+  await page.getByRole('slider', { name: 'Contour interval' }).fill('8');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40]');
+  await expect(scene).toHaveAttribute('data-elevation-bakes', bake!);
+  await page.getByRole('slider', { name: 'Map relief height' }).fill('60');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40,48,56]');
+  await expect(scene).not.toHaveAttribute('data-elevation-bakes', bake!);
+  const cliffRuns = await scene.getAttribute('data-shape-cliff-runs');
+  const shores = await scene.getAttribute('data-shape-shore-loops');
+  await mode.selectOption('contours');
+  await expect(scene).toHaveAttribute('data-elevation-surface', 'off');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[8,16,24,32,40,48,56]');
+  await expect(scene).toHaveAttribute('data-shape-cliff-runs', cliffRuns!);
+  await expect(scene).toHaveAttribute('data-shape-shore-loops', shores!);
+  await mode.selectOption('elevation');
+  const height = page.getByRole('slider', { name: 'Map relief height' });
+  await expect(height).toHaveAttribute('min', '0');
+  await height.press('Home');
+  await expect(height).toHaveValue('0');
+  await expect(page).toHaveURL(/[?&]topoHeight=0(?:&|$)/);
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[]');
+  await expect(scene).toHaveAttribute('data-shape-shore-loops', shores!);
+  await mode.selectOption('original');
+  await expect(scene).toHaveAttribute('data-elevation-levels', '[]');
+  await expect(noise).toBeHidden();
 });
 
 test('Lighting keeps the coastal scene fixed while the sun controls change the render', async ({ page }) => {

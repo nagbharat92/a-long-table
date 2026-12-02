@@ -202,16 +202,80 @@ After editing the V2 overlay, rebuild just the terrain study with
 Under **Base relief**, **Original** remains the default. **Contours** renders
 flat land without changing the coastline footprint, water, or seabed settings.
 **Show contours** draws the finished coast in muted teal, individual beach
-footprints in coral, and the largest interior loop in gold. Beach outlines
-sample the same sand frontage as the wave guides and remain visible when sand
-highlighting is off. Offshore islets get shoreline outlines and outlines for
-any beaches, but no gold loop. The gold loop is inset from the shoreline on
-rocky stretches and from the inland edge of a beach on sandy ones. Use seed
-`15507` in Top-down to see it bend behind the wide beaches. The lines do not
-encode elevation, and switching back restores the original relief and beach
-grading.
-Placing high points and letting islets follow nearby mainland elevations are
-outside this pass.
+footprints in coral, and inland loops in gold. Beach outlines sample the
+same sand frontage as the wave guides and remain visible when sand
+highlighting is off. The rule runs for every generated seed. It treats
+land on both sides of the winding channel as mainland if it was connected
+before the cut, then fits a separate guide to each bank that has room.
+Offshore islets still get shore and beach outlines, but no gold loop.
+Gold loops are inset from the rocky shoreline or the inland edge of a beach.
+A dry mainland pocket beyond a pinch gets its own loop at the first local
+setback that separates it, starting at two world units and stepping by half
+a world unit up to its bank's setback. It needs room for a four-world-unit-wide
+interior after that setback; skinny spits get no loop. In Top-down, use seed
+`15507` for the separate northern peninsula loop and `114949` for the
+separate loops on either side of the channel. The lines do not encode
+elevation or separate the land, and switching back restores the original
+relief and beach grading.
+
+Pale lines mark **candidate cliff tops**, just inside the rocky shore. The
+study traces separate stretches only where a dry shelf fits behind the rim,
+leaving gaps at beaches and skinny tips. A bank can have several cliff runs,
+including on the smaller bank with no ridge marker (seed `129547`).
+The ridge search sets crests back from the rim and favors nearby axes that follow it.
+In turn, a selected saddle outlet breaks any cliff run that would block it.
+**Show high points** changes marker visibility, not the cliff layout. The
+cliff lines do not set a height or generate a plateau, cliff face, or stream.
+
+**Show elevation contours** (`topography=1`) draws equal-height lines over the
+flat map. The surface builds a high crest with different slopes on either
+side, a lower second ridge where it fits, and a shoulder that widens an
+existing slope. A ridge guide orients the whole landform; one broad
+cross-section connects the upper contours to the foot, even at the shortest
+slope run. Where the proposed outlet reaches the shore, its floor grades
+down from the saddle to the coast. Closely spaced lines show steepness, not
+absolute height. Candidate cliff tops do not lift the surface or paint rock.
+**Contour interval** (`topoInterval`, default 5 world units) changes which
+levels are drawn without changing the surface. Every fifth line is brighter.
+**Map relief height** (`topoHeight`, 0–80 world units, default 45) scales the
+highest point across the map. At 0, the land is flat and there are no elevation
+contours. **Slope run** (`topoSlope`, default 20 world units) changes
+how gradually the inland rise develops. Topography is independent of the
+existing guide and marker visibility. Try
+[`129547` in Top-down](http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=129547&reliefMode=contours&coastView=plan&topography=1).
+**Contours** keeps the scene flat; **Elevation** (`reliefMode=elevation`) renders
+that same triangulated height field in 3D without replacing the shoreline,
+beach footprints, or seabed. The contours and guides are available in Top-down
+in Elevation mode. Water effects can sample the elevated land, but this study
+does not change gameplay terrain or navigation. **Original** remains the default.
+
+Open [Elevation on seed `129547`](http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=129547&reliefMode=elevation)
+in Oblique to compare the lower left bank with the taller ridge on the right.
+**Vary slopes** (`varySlopes=1`, off by default) uses broad, seeded changes in
+flank width, fading away near crests, low ground, and the outlet floor.
+**Map relief height** and **Slope run** affect the surface; **Contour interval**
+only changes the lines. This pass replaces the coast-driven rise, rim lift, and
+slope-painted rock of the initial Elevation draft. The existing coastal cliff
+renderer, erosion, and Original relief are not modified.
+
+**Show high points** (`showHighPoints=1`) is an independent, opt-in overlay
+under **Base relief** in Contours mode. **H1** marks the main crest and its
+ridge axis. **H2** marks a possible second ridge where the land has enough
+usable area and width to leave a gap that opens toward the coast. If the
+main bank cannot support a second ridge, a comparably broad opposite bank can
+still get H2. **H3** marks a smaller shoulder beside the opening only if
+there is room without crowding the gap. A diamond marks each candidate; only
+H1 and H2 draw ridge axes. Some seeds have fewer or no markers.
+
+The rule samples the same dry-land clearance that produces the gold guides;
+it does not look for loop centers or award one marker per loop. Separate
+peninsula pockets and offshore islets do not earn independent crests. Inspect
+[`129547` (three markers)](http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=129547&reliefMode=contours&showHighPoints=1),
+[`314159` (two)](http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=314159&reliefMode=contours&showHighPoints=1),
+and [`760784` (one)](http://127.0.0.1:5202/studies/terrain/index.html#/base?seed=760784&reliefMode=contours&showHighPoints=1).
+These are flat placement guides; the clearance test does not measure a real
+valley slope or predict a river. The terrain, beaches, water, and Original
+relief are unchanged.
 
 Base Shapes V2 opens with **Custom** sea fog: **Haze strength** 40%,
 **Clear-water reach** 90%, and **Low mist strength** 30%.

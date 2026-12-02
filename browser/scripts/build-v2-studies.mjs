@@ -69,7 +69,17 @@ async function build(output, names) {
         for (const overlay of studies[name]) apply([overlay]);
       } else {
         apply(['viewport', ...studies[name]]);
-        if (name === 'terrain') apply(['terrain-session', 'terrain-contours']);
+        if (name === 'terrain') {
+          apply(['terrain-session', 'terrain-contours']);
+          apply(['terrain-highlands']);
+          apply(['terrain-highland-labels']);
+          apply(['terrain-cliff-guides']);
+          apply(['terrain-topography']);
+          apply(['terrain-elevation']);
+          apply(['terrain-ridge-plan']);
+          for (const file of ['highlands.ts', 'cliff-guides.ts', 'topography.ts', 'ridge-plan.ts'])
+            copyFileSync(join(source, 'terrain', file), join(root, 'src/texture-study/lowlands', file));
+        }
       }
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));
