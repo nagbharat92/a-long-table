@@ -5,11 +5,14 @@ export type Vertex = Point & { z: number };
 export type Cell = { address: Address; level: number; material: 'clay' | 'light' | 'dark'; characters?: number };
 export type Face = {
   id: string;
-  kind: 'top' | 'side' | 'water' | 'character';
+  kind: 'top' | 'bottom' | 'side' | 'bevel' | 'water' | 'character';
   vertices: readonly Vertex[];
   cellId?: string;
   edgeId?: string;
   material?: Cell['material'];
+  clayNormals?: readonly Vertex[];
+  blockId?: string;
+  cutInsets?: readonly [number, number];
 };
 export type Scene = { topology: Topology; cells: readonly Cell[]; faces: readonly Face[]; water: boolean };
 type Edge = { id: string; start: Point; end: Point; neighbor: Address };
@@ -139,7 +142,7 @@ export function signedArea(points: readonly Point[]): number {
   return points.slice(1, -1).reduce((sum, p, k) => sum + cross(points[0], p, points[k + 2]) / 2, 0);
 }
 
-export const MAX_EXTRUSION = 1.5;
+export const MAX_EXTRUSION = 2.5;
 
 function checkExtrusion(extrusion: number) {
   if (!Number.isFinite(extrusion) || extrusion < 0 || extrusion > MAX_EXTRUSION) {

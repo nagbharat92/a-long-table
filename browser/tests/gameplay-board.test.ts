@@ -77,7 +77,7 @@ describe('fixed gameplay board', () => {
   it('only lands aboard crew on adjacent beaches with room and preserves their next-move allowance', () => {
     const boat = getHex(COVE_WATER)!;
     const crew = startingCrew();
-    expect(crew.map(person => person.id)).toEqual(['pawns']);
+    expect(crew).toEqual([{ id: 'warriors', name: 'Warriors', occupant: 'blue-warriors', sprite: 'warrior', color: 'blue', movement: 1 }]);
     const warrior = crew[0];
     crew.push({ ...warrior, id: 'guest-1' }, { ...warrior, id: 'guest-2' });
     const [beach] = landingTargets(boat, crew);

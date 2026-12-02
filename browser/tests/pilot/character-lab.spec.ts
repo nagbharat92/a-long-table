@@ -69,8 +69,8 @@ test('Character Lab uses one lineup per category, plays clips inline and switche
 test('Character Lab loads the real lineup, mixes Archer parts and leaves Gameplay unchanged', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#/');
-  await page.getByRole('link', { name: 'Character Lab', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Character Lab', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Character Lab - Pixel Frog', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Character Lab - Pixel Frog', exact: true })).toBeVisible();
   const source = page.getByRole('group', { name: 'Asset types' });
   await expect(source.getByRole('button')).toHaveCount(9);
   await expect(page.locator('.lab-sample')).toHaveCount(8);
@@ -191,7 +191,8 @@ test('Gameplay tiles compare joined corners and the original staggered strips', 
   await page.goto('/#/character-lab');
   await page.getByRole('combobox', { name: 'Category' }).selectOption('Gameplay tiles');
   await expect(page.getByRole('group', { name: 'Gameplay tiles' }).getByRole('button'))
-    .toHaveText(['Water', 'Sand beach', 'Grassy land', 'Mountain', 'Trees', 'Small island']);
+    .toHaveText(['Water', 'Sand beach', 'Grassy land', 'Mountain', 'Trees', 'Small island',
+      'Pasture', 'Homestead', 'Woodlot', 'Watchtower', 'Warrior post']);
   await page.getByRole('button', { name: 'Mountain', exact: true }).click();
   await expect(page.getByRole('figure', { name: 'Mountain preview' })).toContainText('Height 1 above sea level');
   await page.getByRole('button', { name: 'Small island', exact: true }).click();
@@ -218,6 +219,24 @@ test('Gameplay tiles compare joined corners and the original staggered strips', 
   const strips = await pixels();
   await stagger.uncheck();
   expect(await pixels()).not.toBe(strips);
+});
+
+test('swaps just the rooftop occupant and inspects its catalog fields', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/character-lab');
+  await page.getByRole('combobox', { name: 'Category' }).selectOption('Gameplay tiles');
+  await page.getByRole('button', { name: 'Watchtower', exact: true }).click();
+  const rooftop = page.getByRole('combobox', { name: 'Rooftop' });
+  await expect(rooftop).toHaveValue('red-archer');
+  await rooftop.selectOption('villager');
+  await page.getByRole('button', { name: 'Inspect tile' }).click();
+  const inspector = page.getByRole('article', { name: 'Inspect' });
+  await inspector.getByRole('button', { name: 'Villager', exact: true }).click();
+  await expect(inspector.getByRole('heading', { name: 'Villager' })).toBeVisible();
+  await expect(inspector.locator('dd')).toHaveText(['group', 'villagers', '1', 'friendly', 'civilian', 'None']);
+  await inspector.getByRole('button', { name: 'Close inspect card' }).click();
+  await page.getByRole('button', { name: 'Reset occupants' }).click();
+  await expect(rooftop).toHaveValue('red-archer');
 });
 
 test('Rowboat can mix characters and leave seats empty without changing the hull', async ({ page }) => {

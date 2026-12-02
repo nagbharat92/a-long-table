@@ -1,18 +1,15 @@
-import type { TreeTileVariantId } from '../components/terrain-tile';
-import type { HexId } from './board';
+import { treeTileVariants, type TreeTileVariantId } from '../components/terrain-tile';
+import { tileOccupant, type TileFields } from '../components/tile-recipes';
+import { isHexId } from './board';
+import island from './island-tiles.json';
 
-export const forestTileArt: ReadonlyMap<HexId, TreeTileVariantId> = new Map([
-  ['6,2', 'pine-pair'],
-  ['5,3', 'pine-pair'],
-  ['6,3', 'pine-grove'],
-  ['6,4', 'pine-grove'],
-  ['7,4', 'lone-pine'],
+export const forestTileArt = new Map(Object.entries(island.forest).map(([id, name]) => {
+  const variant = treeTileVariants.find(entry => entry.id === name);
+  if (!isHexId(id) || !variant) throw new Error(`Invalid forest tile: ${id} (${name}).`);
+  return [id, variant.id satisfies TreeTileVariantId] as const;
+}));
 
-  ['3,12', 'pine-grove'],
-  ['4,12', 'pine-pair'],
-  ['3,13', 'pine-pair'],
-  ['4,13', 'lone-pine'],
-
-  ['9,7', 'lone-pine'],
-  ['10,9', 'lone-pine'],
-]);
+export function forestOccupant(id: Parameters<typeof forestTileArt.get>[0]): TileFields | undefined {
+  const trees = treeTileVariants.find(variant => variant.id === forestTileArt.get(id));
+  if (trees) return { ...tileOccupant('pines'), count: trees.props.length };
+}

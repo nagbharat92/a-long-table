@@ -1,7 +1,10 @@
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { makeReferenceGeometry } from '../../src/geometry-lab/artwork-registration';
 import type { arrangementWater, buildElevatedArrangement, buildFlatArrangement, buildPrimitive, Point } from '../../src/geometry-lab/geometry';
-import { artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections } from './geometry-test-helpers';
+import { exportProjectionReference, isolatedProjectionReference } from '../../src/geometry-lab/projection';
+import { advancedCorrections, artworkOption, artworkReference, canonicalExportName, downloadGeometryReference, geometryDisclosure, geometryImport,
+  geometryPanel, geometrySnapshot, openAdvancedCorrections, openArtworkActions, openGeometryDisclosure, tintGeometryReference } from './geometry-test-helpers';
 
 type LabState = {
   topology: 'square' | 'hex';
@@ -18,7 +21,7 @@ type LabState = {
   screen: { top: Point[]; anchor: Point; walls: Point[][]; anchors: Point[]; edges: Point[][]; outline: Point[];
     tops: { points: Point[] }[]; scale: number };
 };
-const snapshot = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as LabState);
+const snapshot = (page: Page) => geometrySnapshot<LabState>(page);
 const settled = (page: Page) => expect.poll(async () => (await snapshot(page)).reframing).toBe(false);
 async function openCamera(page: Page) {
   const elevation = page.getByRole('slider', { name: 'Camera elevation' });
@@ -38,7 +41,7 @@ async function expectCentered(page: Page) {
   }
 }
 
-test('opens the same route with only the primitive controls and measurements', async ({ page }) => {
+test('opens the same route with the terrain, bevel, elevation and water controls', async ({ page }) => {
   await page.goto('./#/');
   await page.getByRole('link', { name: 'Geometry Lab', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Geometry Lab', exact: true })).toBeVisible();
@@ -47,38 +50,46 @@ test('opens the same route with only the primitive controls and measurements', a
   await expectCentered(page);
   const panel = page.getByRole('complementary', { name: 'Inspector', exact: true });
   await expect(panel.getByRole('tab', { name: 'Geometry' })).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('heading', { level: 2 })).toHaveText(['Terrain', 'Elevation', 'Water']);
-  await expect(panel.getByRole('button')).toHaveText(['Square', 'Regular hex', 'Reset elevations']);
-  await expect(panel.getByRole('slider')).toHaveCount(2);
-  await expect(panel.getByRole('slider', { name: 'Selected tile elevation' })).toBeDisabled();
-  await expect(page.getByRole('checkbox', { name: 'Show geometry guides' })).toBeChecked();
+  await expect(panel.getByRole('heading')).toHaveText(['Terrain']);
+  for (const name of ['Bevel', 'Elevation', 'Water', 'Geometry information']) {
+    await expect(geometryDisclosure(page, 'Geometry', name)).toHaveJSProperty('open', false);
+  }
+  await expect(panel.getByRole('button', { name: 'Square', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Regular hex', exact: true })).toBeVisible();
+  await expect(panel.getByRole('slider')).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: 'Show geometry guides' })).not.toBeChecked();
+  await openGeometryDisclosure(page, 'Bevel');
+  await expect(panel.getByRole('checkbox', { name: 'Smooth normals' })).not.toBeChecked();
+  await openGeometryDisclosure(page, 'Elevation');
+  const elevation = panel.getByRole('slider', { name: 'Selected tile elevation' });
+  await expect(elevation).toBeDisabled();
+  await expect(elevation).toHaveAttribute('step', '0.5');
+  await openGeometryDisclosure(page, 'Water');
   await expect(panel.getByRole('checkbox', { name: 'Show water' })).toBeChecked();
-  await expect(panel.getByRole('checkbox')).toHaveCount(1);
   await expect(panel.getByRole('combobox')).toHaveCount(1);
   await expect(panel.getByRole('combobox', { name: 'Arrangement' })).toHaveValue('single');
   await expect(page.getByText('Preview settings', { exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Camera', exact: true })).toBeVisible();
-  await page.getByText('Geometry information', { exact: true }).click();
-  const depth = panel.getByRole('slider', { name: 'Extrusion' });
-  await expect(depth).toHaveAttribute('min', '0');
-  await expect(depth).toHaveAttribute('max', '1.5');
+  await openGeometryDisclosure(page, 'Geometry information');
+  const depth = panel.getByRole('slider', { name: 'Block Height', exact: true });
+  await expect(depth).toHaveAttribute('min', '0.5');
+  await expect(depth).toHaveAttribute('max', '2.5');
   await expect(depth).toHaveAttribute('step', '0.25');
-  await expect(depth).toHaveValue('0.5');
+  await expect(depth).toHaveValue('1');
   const square = await snapshot(page);
-  await expect(panel.locator('dd')).toHaveText(['6.25 units²', '2.500 units', '4', '0.50 units', '3.125 units³', '1', '6.25 units²']);
+  await expect(panel.locator('dd')).toHaveText(['6.25 units²', '2.500 units', '4', '1.00 units', '6.250 units³', '1', '6.25 units²']);
   await panel.getByRole('button', { name: 'Regular hex' }).click();
-  await expect(panel.locator('dd')).toHaveText(['6.25 units²', '2.686 units', '6', '0.50 units', '3.125 units³', '1', '6.25 units²']);
+  await expect(panel.locator('dd')).toHaveText(['6.25 units²', '2.686 units', '6', '1.00 units', '6.250 units³', '1', '6.25 units²']);
   const hex = await snapshot(page);
   expect(hex.tile.area).toBeCloseTo(square.tile.area, 12);
   await depth.press('Home');
-  const flat = await snapshot(page);
-  expect(flat.tile.walls).toHaveLength(0);
-  expect(flat.screen.walls).toHaveLength(0);
-  expect(flat.tile.volume).toBe(0);
+  const foundation = await snapshot(page);
+  expect(foundation.tile.walls).toHaveLength(6);
+  expect(foundation.tile.volume).toBeCloseTo(3.125);
   await depth.press('End');
   const thick = await snapshot(page);
-  expect(thick.tile.extrusion).toBe(1.5);
-  expect(thick.tile.top).toEqual(flat.tile.top);
+  expect(thick.tile.base.every(point => point.z === -2.5)).toBe(true);
+  expect(thick.tile.top).toEqual(foundation.tile.top);
   expect(thick.tile.anchor).toEqual({ x: 0, y: 0, z: 0 });
 });
 
@@ -108,10 +119,205 @@ test('preview angles leave world geometry, anchors and scale alone and reset to 
 });
 
 for (const shape of ['square', 'hex'] as const) {
+  test(`${shape} Clay bevels shade the equal-height join and leave the camera and tile targets alone`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`./#/geometry-lab?shape=${shape}`);
+    await openGeometryDisclosure(page, 'Bevel');
+    const width = page.getByRole('slider', { name: 'Bevel width', exact: true });
+    const segments = page.getByRole('slider', { name: 'Bevel segments', exact: true });
+    const canvas = page.getByRole('img', { name: 'Reference geometry' });
+    const image = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+    await expect(width).toHaveAttribute('aria-valuetext', '0.10 units');
+    await expect(width).toHaveAttribute('step', '0.005');
+    await expect(width).toHaveAccessibleDescription(/only change Clay shading/);
+    await expect(segments).toHaveAttribute('aria-valuetext', '2');
+    await width.press('ArrowRight');
+    await expect(width).toHaveAttribute('aria-valuetext', '0.105 units');
+    await page.getByRole('combobox', { name: 'Arrangement' }).selectOption('pair');
+    await page.getByRole('checkbox', { name: 'Show geometry guides' }).uncheck();
+    await openCamera(page);
+    await page.getByRole('slider', { name: 'Camera elevation' }).press('End');
+    await settled(page);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    const baseline = await snapshot(page);
+    const box = (await width.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2, { steps: 4 });
+    await expect(width).toHaveValue('0.2');
+    expect(await snapshot(page)).toEqual(baseline);
+    await page.mouse.up();
+    await width.press('Home');
+    const sharp = await image();
+    await width.press('End');
+    await expect(width).toHaveAttribute('aria-valuetext', '0.20 units');
+    const rounded = await image();
+    expect(rounded).not.toEqual(sharp);
+    await segments.press('Home');
+    await expect(segments).toHaveValue('1');
+    expect(await image()).not.toEqual(rounded);
+    await segments.press('End');
+    await expect(segments).toHaveValue('6');
+    expect(await image()).not.toEqual(rounded);
+    expect(await snapshot(page)).toEqual(baseline);
+    const shared = baseline.layout.gridEdges.findIndex(edge => !baseline.layout.exterior.some(exterior => exterior.id === edge.id));
+    const [a, b] = baseline.screen.edges[shared];
+    const seam = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const center = baseline.screen.anchors[0];
+    const nearSeam = { x: seam.x * .98 + center.x * .02, y: seam.y * .98 + center.y * .02 };
+    const [edgeInk, topInk] = await canvas.evaluate((el: HTMLCanvasElement, points) => points.map(({ x, y }) =>
+      [...el.getContext('2d')!.getImageData(Math.floor(x * el.width / el.clientWidth),
+        Math.floor(y * el.height / el.clientHeight), 1, 1).data]), [nearSeam, center]);
+    expect(edgeInk[3]).toBe(255);
+    expect(edgeInk[0]).toBeLessThan(topInk[0]);
+    await canvas.hover({ position: nearSeam });
+    await expect(page.getByRole('group', { name: 'Geometry viewport' })).toHaveCSS('cursor', 'pointer');
+    await canvas.click({ position: nearSeam });
+    expect((await snapshot(page)).selectedTile).toBe('0,0');
+    const depth = page.getByRole('slider', { name: 'Block Height', exact: true });
+    await depth.press('Home');
+    await expect(width).toHaveValue('0.2');
+    await expect(depth).toHaveValue('0.5');
+    await depth.press('End');
+    await expect(depth).toHaveValue('2.5');
+  });
+}
+
+test('a full camera turn does not draw edge-on walls over beveled Clay', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./#/geometry-lab?shape=hex');
+  await page.getByRole('combobox', { name: 'Arrangement' }).selectOption('cluster');
+  await openGeometryDisclosure(page, 'Bevel');
+  await page.getByRole('checkbox', { name: 'Show geometry guides' }).uncheck();
+  await page.getByRole('slider', { name: 'Bevel segments' }).press('End');
+  await page.getByRole('slider', { name: 'Bevel width', exact: true }).press('End');
+  const canvas = page.getByRole('img', { name: 'Reference geometry' });
+  await canvas.click({ position: (await snapshot(page)).screen.anchor });
+  await openGeometryDisclosure(page, 'Elevation');
+  const height = page.getByRole('slider', { name: 'Selected tile elevation' });
+  await height.press('ArrowLeft');
+  await height.press('ArrowLeft');
+  await openCamera(page);
+  await page.getByRole('slider', { name: 'Camera elevation' }).press('ArrowRight');
+  const yaw = page.getByRole('slider', { name: 'Camera yaw' });
+  await yaw.press('End');
+  await settled(page);
+  const image = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  const fullTurn = await image();
+  await yaw.press('Home');
+  await settled(page);
+  expect(await image()).toEqual(fullTurn);
+});
+
+test('bevel geometry adapts artwork but smooth normals only change Clay, without altering references or assignments', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./#/geometry-lab');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const canvas = page.getByRole('img', { name: 'Reference geometry' });
+  const image = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  const width = page.getByRole('slider', { name: 'Bevel width', exact: true });
+  const segments = page.getByRole('slider', { name: 'Bevel segments', exact: true });
+  const smooth = page.getByRole('checkbox', { name: 'Smooth normals' });
+  const secondaryWidths = ['Bottom bevel width', 'Vertical bevel width'].map(name =>
+    page.getByRole('slider', { name, exact: true }));
+  const samplePaint = async () => canvas.evaluate((el: HTMLCanvasElement, { x, y }) => {
+    const density = el.width / el.clientWidth;
+    return [...el.getContext('2d')!.getImageData(Math.round(x * density - 10), Math.round(y * density - 10), 20, 20).data];
+  }, (await snapshot(page)).screen.anchor);
+  await page.getByRole('checkbox', { name: 'Show geometry guides' }).uncheck();
+  await canvas.click({ position: (await snapshot(page)).screen.anchor });
+  await tab('Texturing').click();
+  const png = await downloadGeometryReference(page);
+  const tinted = await tintGeometryReference(page, png);
+  await geometryImport(page, 'Texturing').setInputFiles({ name: 'bevel-regression.png', mimeType: 'image/png', buffer: tinted });
+  await expect(artworkOption(page, 'Texturing', 'bevel-regression.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
+  await tab('Composition').click();
+  await canvas.click({ position: (await snapshot(page)).screen.anchor });
+  await tab('Texturing').click();
+  const artState = () => page.evaluate(() => {
+    const { terrain, texturing, composition } = window.__pilot?.snapshot() as { terrain: object; texturing: object; composition: object };
+    return { terrain, texturing, composition };
+  });
+  for (const display of ['Clay', 'Registered', 'Corrected']) {
+    await tab('Geometry').click();
+    await openGeometryDisclosure(page, 'Bevel');
+    await width.press('End');
+    for (const control of secondaryWidths) await control.press('End');
+    await segments.press('Home');
+    await smooth.check();
+    await tab('Texturing').click();
+    await button(display).click();
+    await expect(button(display)).toHaveAttribute('aria-pressed', 'true');
+    const before = await artState();
+    const original = await image();
+    const opaquePaint = await samplePaint();
+    await tab('Geometry').click();
+    await smooth.uncheck();
+    await tab('Texturing').click();
+    expect(await artState()).toEqual(before);
+    if (display === 'Clay') expect(await image()).not.toEqual(original);
+    else {
+      expect(opaquePaint[2]).toBeGreaterThan(opaquePaint[0]);
+      expect(await samplePaint()).toEqual(opaquePaint);
+    }
+    await tab('Geometry').click();
+    await smooth.check();
+    await segments.press('End');
+    await tab('Texturing').click();
+    expect(await image()).not.toEqual(original);
+    await tab('Geometry').click();
+    await width.press('Home');
+    for (const control of secondaryWidths) await control.press('Home');
+    await tab('Texturing').click();
+    const sharp = await image();
+    expect(sharp).not.toEqual(original);
+    await tab('Geometry').click();
+    await segments.press('Home');
+    await tab('Texturing').click();
+    expect(await image()).toEqual(sharp);
+    expect(await artState()).toEqual(before);
+  }
+  expect(await downloadGeometryReference(page)).toEqual(png);
+});
+
+test('automatically places an aligned regular hex PNG across every beveled arrangement', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./#/geometry-lab?shape=hex');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const canvas = page.getByRole('img', { name: 'Reference geometry' });
+  const clickTile = async (index: number) => canvas.click({ position: (await snapshot(page)).screen.anchors[index] });
+  await page.getByRole('checkbox', { name: 'Show geometry guides' }).uncheck();
+  await clickTile(0);
+  await tab('Texturing').click();
+  const png = await tintGeometryReference(page, await downloadGeometryReference(page));
+  await geometryImport(page, 'Texturing').setInputFiles({ name: 'aligned-hex.png', mimeType: 'image/png', buffer: png });
+  await expect(artworkOption(page, 'Texturing', 'aligned-hex.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
+  await tab('Geometry').click();
+  await openGeometryDisclosure(page, 'Bevel');
+  await page.getByRole('slider', { name: 'Bevel width', exact: true }).press('End');
+  await page.getByRole('slider', { name: 'Bevel segments', exact: true }).press('End');
+  await tab('Composition').click();
+  const arrangement = page.getByRole('combobox', { name: 'Arrangement', exact: true });
+  for (const preset of ['single', 'pair', 'junction', 'cluster']) {
+    await arrangement.selectOption(preset);
+    const { screen } = await snapshot(page);
+    await clickTile(0);
+    expect(await canvas.evaluate((el: HTMLCanvasElement, points) => points.every(({ x, y }) => {
+      const [r, g, b, alpha] = el.getContext('2d')!.getImageData(Math.floor(x * el.width / el.clientWidth),
+        Math.floor(y * el.height / el.clientHeight), 1, 1).data;
+      return alpha === 255 && b > r && g > r;
+    }), screen.anchors)).toBe(true);
+  }
+});
+
+for (const shape of ['square', 'hex'] as const) {
   test(`${shape} tiles are picked from the viewport and refit only after elevation input settles`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`./#/geometry-lab?shape=${shape}`);
-    await page.getByText('Geometry information', { exact: true }).click();
+    await openGeometryDisclosure(page, 'Elevation');
+    await openGeometryDisclosure(page, 'Geometry information');
     const arrangement = page.getByRole('combobox', { name: 'Arrangement' });
     const height = page.getByRole('slider', { name: 'Selected tile elevation' });
     const canvas = page.getByRole('img', { name: 'Reference geometry' });
@@ -136,7 +342,7 @@ for (const shape of ['square', 'hex'] as const) {
     expect(raised.screen.anchors[1]).toEqual(before.screen.anchors[1]);
     expect(raised.screen.anchors[0].y).toBeLessThan(before.screen.anchors[0].y);
     expect(raised.reframing).toBe(true);
-    await expect(page.locator('.geometry-measurements').first().locator('dd').last()).toHaveText('15.625 units³');
+    await expect(page.locator('.geometry-measurements').first().locator('dd').last()).toHaveText('18.750 units³');
 
     await openCamera(page);
     await page.getByRole('slider', { name: 'Camera yaw' }).press('End');
@@ -152,13 +358,14 @@ for (const shape of ['square', 'hex'] as const) {
     await page.getByRole('button', { name: 'Reset elevations' }).click();
     const reset = await snapshot(page);
     expect(reset.terrain.cells.map(tile => tile.level)).toEqual([0, 0]);
-    expect([reset.yaw, reset.elevation, reset.screen.scale, reset.guides, reset.tile.extrusion])
-      .toEqual([before.yaw, before.elevation, before.screen.scale, true, before.tile.extrusion]);
+    expect([reset.yaw, reset.elevation, reset.screen.scale, reset.guides, reset.tile.base])
+      .toEqual([before.yaw, before.elevation, before.screen.scale, true, before.tile.base]);
   });
 
   test(`${shape} shows elevation help and distinguishes selectable roofs from walls and empty space`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`./#/geometry-lab?shape=${shape}`);
+    await openGeometryDisclosure(page, 'Elevation');
     const viewport = page.getByRole('group', { name: 'Geometry viewport' });
     const height = page.getByRole('slider', { name: 'Selected tile elevation' });
     await expect(height).toHaveAccessibleDescription(/Select a tile top to edit its elevation.*Sea level/);
@@ -203,6 +410,7 @@ for (const shape of ['square', 'hex'] as const) {
 
   test(`${shape} keeps the view steady through a held tile elevation drag and fits on release`, async ({ page }) => {
     await page.goto(`./#/geometry-lab?shape=${shape}`);
+    await openGeometryDisclosure(page, 'Elevation');
     const before = await snapshot(page);
     await page.getByRole('img', { name: 'Reference geometry' }).click({ position: before.screen.anchor });
     const height = page.getByRole('slider', { name: 'Selected tile elevation' });
@@ -221,11 +429,15 @@ for (const shape of ['square', 'hex'] as const) {
     await expectCentered(page);
   });
 
-  test(`${shape} arrangements preserve controls and paint the shared top without seams`, async ({ page }) => {
+  test(`${shape} arrangements preserve controls and paint a sharp shared top without seams at zero bevel`, async ({ page }) => {
     await page.goto(`./#/geometry-lab?shape=${shape}`);
-    await page.getByText('Geometry information', { exact: true }).click();
+    await openGeometryDisclosure(page, 'Bevel');
+    for (const name of ['Bevel width', 'Bottom bevel width', 'Vertical bevel width']) {
+      await page.getByRole('slider', { name, exact: true }).press('Home');
+    }
+    await openGeometryDisclosure(page, 'Geometry information');
     const arrangement = page.getByRole('combobox', { name: 'Arrangement' });
-    const depth = page.getByRole('slider', { name: 'Extrusion' });
+    const depth = page.getByRole('slider', { name: 'Block Height' });
     const guides = page.getByRole('checkbox', { name: 'Show geometry guides' });
     const canvas = page.getByRole('img', { name: 'Reference geometry' });
     await depth.press('ArrowRight');
@@ -238,8 +450,8 @@ for (const shape of ['square', 'hex'] as const) {
       await arrangement.selectOption(value);
       await settled(page);
       const state = await snapshot(page);
-      expect([state.yaw, state.elevation, state.tile.extrusion, state.guides])
-        .toEqual([opening.yaw, opening.elevation, .75, true]);
+      expect([state.yaw, state.elevation, state.terrain.foundationBottom, state.guides])
+        .toEqual([opening.yaw, opening.elevation, -1.25, true]);
       expect(state.layout.tiles).toHaveLength(count);
       await expect(page.locator('.geometry-measurements').last().locator('dd')).toHaveText([String(count), `${(count * 6.25).toFixed(2)} units²`]);
     }
@@ -267,14 +479,14 @@ for (const shape of ['square', 'hex'] as const) {
     expect(marked.every(pixel => pixel.some((value, i) => value !== clay[i]))).toBe(true);
     expect(await sample(joins)).toEqual(joins.map(() => clay));
     await depth.press('Home');
-    const flat = await snapshot(page);
-    expect(flat.layout.tiles).toEqual(fitted.layout.tiles);
-    expect(flat.screen.walls).toHaveLength(0);
+    const shallow = await snapshot(page);
+    expect(shallow.layout.tiles).toEqual(fitted.layout.tiles);
+    expect(shallow.terrain.foundationBottom).toBe(-.5);
     await settled(page);
     await expectCentered(page);
-    const flatJoins = (await snapshot(page)).screen.edges.flatMap(([a, b], i) => exterior.has(flat.layout.gridEdges[i].id) ? []
+    const shallowJoins = (await snapshot(page)).screen.edges.flatMap(([a, b], i) => exterior.has(shallow.layout.gridEdges[i].id) ? []
       : [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }]);
-    expect(await sample(flatJoins)).toEqual(flatJoins.map(() => clay));
+    expect(await sample(shallowJoins)).toEqual(shallowJoins.map(() => clay));
   });
 }
 
@@ -283,6 +495,7 @@ for (const shape of ['square', 'hex'] as const) {
         await page.goto('./#/geometry-lab');
         const canvas = page.getByRole('img', { name: 'Reference geometry' });
         await canvas.click({ position: (await snapshot(page)).screen.anchor });
+        await openGeometryDisclosure(page, 'Elevation');
         const tileElevation = page.getByRole('slider', { name: 'Selected tile elevation' });
         await tileElevation.press('ArrowRight');
         await settled(page);
@@ -293,7 +506,7 @@ for (const shape of ['square', 'hex'] as const) {
         await expect(page.getByRole('slider', { name: 'Selected tile elevation' })).toBeHidden();
         expect(await canvas.evaluate((current, original) => current === original, handle)).toBe(true);
         await page.getByRole('tab', { name: 'Geometry', exact: true }).click();
-        await expect(tileElevation).toHaveValue('0.25');
+        await expect(tileElevation).toHaveValue('0.5');
         expect((await snapshot(page)).terrain).toEqual(initial.terrain);
         const inspector = page.getByRole('complementary', { name: 'Inspector', exact: true });
         const toggle = page.getByRole('button', { name: 'Inspector', exact: true });
@@ -302,7 +515,7 @@ for (const shape of ['square', 'hex'] as const) {
         const checkDock = async () => {
           const [view, dock] = await Promise.all([canvas.boundingBox(), toolbar.boundingBox()]);
           expect(view!.y).toBe(0);
-          expect(view!.height).toBe(960);
+          expect(view!.height).toBe(page.viewportSize()!.height);
           expect(dock!.x + dock!.width / 2).toBeCloseTo(view!.x + view!.width / 2, 0);
           const screen = (await snapshot(page)).screen;
           const bottom = Math.max(...[...screen.tops.flatMap(top => top.points), ...screen.walls.flat()].map(p => p.y));
@@ -323,8 +536,15 @@ for (const shape of ['square', 'hex'] as const) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.goto('./#/geometry-lab');
         const canvas = page.getByRole('img', { name: 'Reference geometry' });
-        await canvas.click({ position: (await snapshot(page)).screen.anchor });
         await page.getByRole('tab', { name: 'Texturing' }).click();
+        const advanced = advancedCorrections(page);
+        const exportButton = advanced.getByRole('button', { name: canonicalExportName, exact: true });
+        await expect(advanced).toHaveJSProperty('open', false);
+        await expect(exportButton).toBeHidden();
+        await openAdvancedCorrections(page);
+        await expect(exportButton).toBeDisabled();
+        await canvas.click({ position: (await snapshot(page)).screen.anchor });
+        await expect(exportButton).toBeEnabled();
         const save = () => downloadGeometryReference(page);
         const state = await snapshot(page);
         const png = await save();
@@ -363,13 +583,14 @@ for (const shape of ['square', 'hex'] as const) {
           }, point);
         };
         const clay = await sample();
-        await geometryImport(page, 'Texturing').setInputFiles(fileURLToPath(
-          new URL('../../src/world-art-lab/grass/grass-01.png', import.meta.url),
-        ));
-        await expect(artworkOption(page, 'Texturing', 'grass-01.png', 'Needs review')).toHaveAttribute('aria-selected', 'true');
+        await geometryImport(page, 'Texturing').setInputFiles({
+          name: 'tinted-reference.png', mimeType: 'image/png', buffer: await tintGeometryReference(page, png),
+        });
+        await expect(artworkOption(page, 'Texturing', 'tinted-reference.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
         const preview = page.getByRole('img', { name: 'Original artwork preview' });
         await expect(preview).toBeVisible();
-        await expect(page.getByText('Artwork reference: 0.50 units (square)', { exact: true })).toBeVisible();
+        expect(await artworkReference(page)).toMatchObject({ topology: 'square', referenceExtrusion: 2.5 });
+        await page.getByRole('button', { name: 'Registered', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Registered', exact: true })).toHaveAttribute('aria-pressed', 'true');
         expect(await sample()).not.toEqual(clay);
         const source = await preview.getAttribute('src');
@@ -384,6 +605,7 @@ for (const shape of ['square', 'hex'] as const) {
         expect(await sample()).not.toEqual(clay);
         await page.getByRole('button', { name: 'Clay', exact: true }).click();
         expect(await sample()).toEqual(clay);
+        await openArtworkActions(page, 'Texturing');
         await page.getByRole('button', { name: 'Remove selected artwork', exact: true }).click();
         await expect(preview).toBeHidden();
         await expect(x).toBeDisabled();
@@ -392,6 +614,8 @@ for (const shape of ['square', 'hex'] as const) {
   test(`${shape} submerged tiles stay selectable and water can be hidden without changing terrain`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`./#/geometry-lab?shape=${shape}`);
+    await openGeometryDisclosure(page, 'Elevation');
+    await openGeometryDisclosure(page, 'Water');
     const canvas = page.getByRole('img', { name: 'Reference geometry' });
     const height = page.getByRole('slider', { name: 'Selected tile elevation' });
     const water = page.getByRole('checkbox', { name: 'Show water' });
@@ -402,7 +626,7 @@ for (const shape of ['square', 'hex'] as const) {
     await settled(page);
     const wet = await snapshot(page);
     expect(wet.terrain.cells.map(tile => tile.level)).toEqual([-8]);
-    expect(wet.terrain.foundationBottom).toBe(-2.5);
+    expect(wet.terrain.foundationBottom).toBe(-3);
     expect(wet.waterFaces).toHaveLength(1);
     expect(wet.waterFaces[0].vertices.every(point => point.z === 0)).toBe(true);
 
@@ -434,7 +658,7 @@ for (const shape of ['square', 'hex'] as const) {
   });
 }
 
-test('eases to the new center after arrangement changes and waits for extrusion release', async ({ page }) => {
+test('eases to the new center after arrangement changes and waits for Block Height release', async ({ page }) => {
   await page.goto('./#/geometry-lab');
   const opening = await snapshot(page);
   await page.getByRole('combobox', { name: 'Arrangement' }).selectOption('cluster');
@@ -457,13 +681,13 @@ test('eases to the new center after arrangement changes and waits for extrusion 
   await page.getByRole('combobox', { name: 'Arrangement' }).selectOption('pair');
   await settled(page);
   const before = await snapshot(page);
-  const depth = page.getByRole('slider', { name: 'Extrusion' });
+  const depth = page.getByRole('slider', { name: 'Block Height' });
   const { x, y, width, height } = (await depth.boundingBox())!;
   const centerY = y + height / 2;
-  await page.mouse.move(x + 8 + (width - 16) / 6, centerY);
+  await page.mouse.move(x + 8 + (width - 16) / 4, centerY);
   await page.mouse.down();
   await page.mouse.move(x + width - 8, centerY, { steps: 4 });
-  await expect(depth).toHaveValue('1.5');
+  await expect(depth).toHaveValue('2.5');
   // Hold longer than both the debounce and animation to catch a premature reframe.
   await page.waitForTimeout(500);
   const held = await snapshot(page);
@@ -478,7 +702,7 @@ test('eases to the new center after arrangement changes and waits for extrusion 
 
 test('double-clicking a thumb restores only that slider, not a double-click on the track', async ({ page }) => {
   await page.goto('./#/geometry-lab');
-  const depth = page.getByRole('slider', { name: 'Extrusion' });
+  const depth = page.getByRole('slider', { name: 'Block Height' });
   const elevation = page.getByRole('slider', { name: 'Camera elevation' });
   const yaw = page.getByRole('slider', { name: 'Camera yaw' });
   await depth.press('End');
@@ -492,7 +716,7 @@ test('double-clicking a thumb restores only that slider, not a double-click on t
   await yaw.press('End');
 
   for (const [control, value, text] of [
-    [depth, '0.5', '0.50 units'], [elevation, '40', '40°'], [yaw, '45', '45°'],
+    [depth, '1', '1.00 units'], [elevation, '40', '40°'], [yaw, '45', '45°'],
   ] as const) {
     if (control !== depth) await openCamera(page);
     const box = (await control.boundingBox())!;
@@ -501,8 +725,8 @@ test('double-clicking a thumb restores only that slider, not a double-click on t
     await expect(control).toHaveValue(value);
     await expect(control).toHaveAttribute('aria-valuetext', text);
     const state = await snapshot(page);
-    expect([state.tile.extrusion, state.elevation, state.yaw]).toEqual(
-      control === depth ? [.5, 90, 360] : control === elevation ? [.5, 40, 360] : [.5, 40, 45],
+    expect([state.terrain.foundationBottom, state.elevation, state.yaw]).toEqual(
+      control === depth ? [-1, 90, 360] : control === elevation ? [-1, 40, 360] : [-1, 40, 45],
     );
   }
 });
@@ -537,10 +761,11 @@ test('preserves independent landmark and uniform settings through the inline edi
   await openAdvancedCorrections(page);
   const edit = page.getByRole('button', { name: 'Edit landmarks', exact: true });
   await expect(edit).toBeDisabled();
-  await geometryImport(page, 'Texturing').setInputFiles(fileURLToPath(
-    new URL('../../src/world-art-lab/grass/grass-01.png', import.meta.url),
-  ));
-  await expect(artworkOption(page, 'Texturing', 'grass-01.png', 'Needs review')).toHaveAttribute('aria-selected', 'true');
+  await geometryImport(page, 'Texturing').setInputFiles({
+    name: 'landmark-mapping.png', mimeType: 'image/png',
+    buffer: await tintGeometryReference(page, await downloadGeometryReference(page)),
+  });
+  await expect(artworkOption(page, 'Texturing', 'landmark-mapping.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
   await expect(edit).toBeEnabled();
   const registered = page.getByRole('button', { name: 'Registered', exact: true });
   const offset = page.getByRole('slider', { name: 'Horizontal offset' });
@@ -606,60 +831,50 @@ test('keeps keyboard zoom and fit usable at a narrow width, without changing Gam
   await page.goto('./#/gameplay');
   await expect(page.locator('.pilot')).toHaveAttribute('data-route', 'gameplay');
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await expect(page.getByRole('slider', { name: 'Extrusion' })).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Block Height' })).toHaveCount(0);
 });
 
-test('restores a portable .50 artwork reference and keeps it independent of the scene', async ({ page }) => {
+test('keeps older embedded references under review without modifying the saved PNG', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./#/geometry-lab');
   const canvas = page.getByRole('img', { name: 'Reference geometry' });
   await canvas.click({ position: (await snapshot(page)).screen.anchor });
-  const extrusion = page.getByRole('slider', { name: 'Extrusion', exact: true });
-  await expect(extrusion).toHaveValue('0.5');
   await page.getByRole('tab', { name: 'Texturing' }).click();
-  const download = (label: string) => downloadGeometryReference(page, label);
-  const png = await download('Export canonical geometry reference');
-  const json = await download('Export reference JSON');
-  expect(JSON.parse(json.toString()).referenceExtrusion).toBe(.5);
-  await page.reload();
-  await canvas.click({ position: (await snapshot(page)).screen.anchor });
-  await page.getByRole('tab', { name: 'Texturing' }).click();
-  await geometryImport(page, 'Texturing').setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: png });
-  await expect(artworkOption(page, 'Texturing', 'reference.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
   await openAdvancedCorrections(page);
-  const ref = page.getByText('Artwork reference: 0.50 units (square)', { exact: true });
-  await expect(ref).toBeVisible();
-  await page.getByRole('tab', { name: 'Geometry', exact: true }).click();
-  await expect(extrusion).toHaveValue('0.5');
-  await extrusion.press('ArrowLeft');
-  await expect(extrusion).toHaveValue('0.25');
-  for (let i = 0; i < 3; i++) await extrusion.press('ArrowRight');
-  await page.getByRole('slider', { name: 'Selected tile elevation' }).press('ArrowUp');
-  await page.getByRole('tab', { name: 'Texturing' }).click();
-  await expect(ref).toBeVisible();
-  expect(JSON.parse((await download('Export reference JSON')).toString())).toEqual(JSON.parse(json.toString()));
-  await geometryImport(page, 'Texturing').setInputFiles(fileURLToPath(new URL('../../src/world-art-lab/forest-art/forest-02.png', import.meta.url)));
-  await expect(artworkOption(page, 'Texturing', 'reference.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('option', { name: /^forest-02\.png (Ready|Needs review)$/ }).click();
-  await expect(page.getByText('Artwork reference: 1.00 units (square)', { exact: true })).toBeVisible();
-  const [dialog] = await Promise.all([
-    page.waitForEvent('dialog').then(async prompt => { await prompt.accept(); return prompt.message(); }),
-    page.getByLabel('Load reference JSON').setInputFiles({ name: 'reference.json', mimeType: 'application/json', buffer: json }),
-  ]);
-  expect(dialog).toContain('Replace this artwork’s reference');
-  await expect(ref).toBeVisible();
-  await page.getByRole('button', { name: 'Auto-detect landmarks' }).click();
-  await expect(page.getByRole('button', { name: 'Corrected', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Edit landmarks', exact: true }).click();
-  await page.getByRole('button', { name: 'Top back', exact: true }).press('ArrowDown');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  const landmarks = await page.evaluate(() => (window.__pilot?.snapshot() as { texturing: { landmarks: Point[] } }).texturing.landmarks);
-  page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('button', { name: 'Auto-detect landmarks' }).click();
-  expect(await page.evaluate(() => (window.__pilot?.snapshot() as { texturing: { landmarks: Point[] } }).texturing.landmarks)).toEqual(landmarks);
-  await artworkOption(page, 'Texturing', 'reference.png', 'Ready').click();
-  await expect(ref).toBeVisible();
-  expect(JSON.parse((await download('Export reference JSON')).toString())).toEqual(JSON.parse(json.toString()));
+  const texturing = geometryPanel(page, 'Texturing');
+  await expect(texturing.getByLabel('Load reference JSON', { exact: true })).toHaveCount(0);
+  await expect(texturing.getByText(/^Artwork reference:/)).toHaveCount(0);
+  for (const name of ['Capture current geometry', 'Export reference JSON']) {
+    await expect(texturing.getByRole('button', { name, exact: true, includeHidden: true })).toHaveCount(0);
+  }
+  const legacyPng = await exportProjectionReference(
+    isolatedProjectionReference('square', .5), JSON.stringify(makeReferenceGeometry('square', .5)),
+  );
+  const buffer = Buffer.from(await legacyPng.arrayBuffer());
+  const name = 'legacy-half-unit.png';
+  await geometryImport(page, 'Texturing').setInputFiles({ name, mimeType: 'image/png', buffer });
+  const legacy = artworkOption(page, 'Texturing', name, 'Needs review');
+  const original = texturing.getByRole('img', { name: 'Original artwork preview', exact: true });
+  const savedBytes = () => original.evaluate(async (image: HTMLImageElement) => {
+    const bytes = await (await fetch(image.src)).arrayBuffer();
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  });
+  await expect(legacy).toHaveAttribute('aria-selected', 'true');
+  await expect(legacy).toHaveAccessibleDescription(/incompatible embedded reference/);
+  const sourceHash = createHash('sha256').update(buffer).digest('hex');
+  expect(await savedBytes()).toBe(sourceHash);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Composition', exact: true }).click();
+  await expect(artworkOption(page, 'Composition', name, 'Needs review')).toBeVisible();
+  await canvas.click({ position: (await snapshot(page)).screen.anchor });
+  const assignments = await page.evaluate(() =>
+    (window.__pilot?.snapshot() as { composition: { assignments: Record<string, string> } }).composition.assignments);
+  expect(assignments).toEqual({});
+  await page.getByRole('tab', { name: 'Texturing', exact: true }).click();
+  await legacy.click();
+  await openAdvancedCorrections(page);
+  await expect(legacy).toHaveAccessibleDescription(/incompatible embedded reference/);
+  expect(await savedBytes()).toBe(sourceHash);
 });
 
 test('keeps the last manual mapping when automatic detection cannot find a silhouette', async ({ page }) => {

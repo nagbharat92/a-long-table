@@ -12,3 +12,5 @@
     margin: -4px;
   }
 }
+.lab-tile-recipe-controls:not([hidden]) { display: grid; gap: 8px; }
+.lab-tile-recipe-controls .lab-field { display: grid; gap: 4px; }

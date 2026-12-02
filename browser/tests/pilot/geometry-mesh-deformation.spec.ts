@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { artworkOption, downloadGeometryReference, geometryImport, geometryPanel, openAdvancedCorrections } from './geometry-test-helpers';
+import { artworkOption, downloadGeometryReference, geometryImport, geometryPanel, geometrySnapshot, openAdvancedCorrections, openArtworkActions,
+  openGeometryDisclosure, tintGeometryReference } from './geometry-test-helpers';
 
 type LabState = {
   screen: { anchors: { x: number; y: number }[] };
@@ -11,7 +12,7 @@ type LabState = {
   composition: { assignments: Record<string, string> };
   texturing: { landmarkRegistration: object; deformation: { method: string; strength: number } };
 };
-const snapshot = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as LabState);
+const snapshot = (page: Page) => geometrySnapshot<LabState>(page);
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const canvas = (page: Page) => page.getByRole('img', { name: 'Reference geometry', exact: true });
@@ -26,10 +27,11 @@ const place = async (page: Page, index: number) => canvas(page).click({ position
 async function importCanonical(page: Page, mode: 'Texturing' | 'Composition') {
   await place(page, 0);
   await tab(page, 'Texturing').click();
-  const png = await downloadGeometryReference(page);
+  const png = await tintGeometryReference(page, await downloadGeometryReference(page));
   if (mode === 'Composition') await tab(page, mode).click();
   await geometryImport(page, mode).setInputFiles({ name: 'canonical.png', mimeType: 'image/png', buffer: png });
   await expect(artworkOption(page, mode, 'canonical.png', 'Ready')).toHaveAttribute('aria-selected', 'true');
+  if (mode === 'Composition') await openArtworkActions(page);
 }
 
 async function nudgeStructuralLandmark(page: Page) {
@@ -97,7 +99,7 @@ function expectSamePaint(actual: Buffer, expected: Buffer, selection = false) {
   if (selection) expect(gold).toBeGreaterThan(0);
 }
 
-test('keeps assigned mesh paint pixel-identical across selection and tabs in a pair and cluster', async ({ page }) => {
+test('keeps assigned mesh paint pixel-identical across artwork modes after Clay review', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./#/geometry-lab?shape=square');
   await importCanonical(page, 'Composition');
@@ -108,28 +110,40 @@ test('keeps assigned mesh paint pixel-identical across selection and tabs in a p
   await page.getByRole('checkbox', { name: 'Edge padding', exact: true }).uncheck();
   await page.getByRole('checkbox', { name: 'Show geometry guides', exact: true }).uncheck();
 
+  const widths = ['Bottom bevel width', 'Vertical bevel width'].map(name =>
+    page.getByRole('slider', { name, exact: true }));
   for (const [layout, count] of [['pair', 2], ['cluster', 9]] as const) {
+    await tab(page, 'Geometry').click();
+    await openGeometryDisclosure(page, 'Bevel');
+    for (const width of widths) await width.press('Home');
     await tab(page, 'Composition').click();
     await page.getByRole('combobox', { name: 'Arrangement', exact: true }).selectOption(layout);
     for (let i = 0; i < count; i++) await place(page, i);
     const expected = await canvasBytes(page);
     const assigned = (await snapshot(page)).composition.assignments;
     expect(Object.keys(assigned)).toHaveLength(count);
-    for (const mode of ['Texturing', 'Geometry']) {
-      await tab(page, mode).click();
-      await place(page, 0);
-      expect((await snapshot(page)).selectedTile).toBeDefined();
-      expectSamePaint(await canvasBytes(page), expected, true);
-      await canvas(page).click({ position: { x: 2, y: 2 } });
-      expect((await snapshot(page)).selectedTile).toBeUndefined();
-      expectSamePaint(await canvasBytes(page), expected);
-      await place(page, 1);
-      expect((await snapshot(page)).selectedTile).toBeDefined();
-      expectSamePaint(await canvasBytes(page), expected, true);
-      await tab(page, 'Composition').click();
-      expectSamePaint(await canvasBytes(page), expected);
-      expect((await snapshot(page)).composition.assignments).toEqual(assigned);
-    }
+    await tab(page, 'Texturing').click();
+    await place(page, 0);
+    expect((await snapshot(page)).selectedTile).toBeDefined();
+    expectSamePaint(await canvasBytes(page), expected, true);
+    await canvas(page).click({ position: { x: 2, y: 2 } });
+    expect((await snapshot(page)).selectedTile).toBeUndefined();
+    expectSamePaint(await canvasBytes(page), expected);
+    await tab(page, 'Geometry').click();
+    expect(await canvasBytes(page)).not.toEqual(expected);
+    for (const width of widths) await width.press('End');
+    await place(page, 1);
+    expect((await snapshot(page)).selectedTile).toBeDefined();
+    await tab(page, 'Composition').click();
+    const beveled = await canvasBytes(page);
+    expect(beveled).not.toEqual(expected);
+    await tab(page, 'Texturing').click();
+    expectSamePaint(await canvasBytes(page), beveled, true);
+    await tab(page, 'Geometry').click();
+    for (const width of widths) await width.press('Home');
+    await tab(page, 'Composition').click();
+    expectSamePaint(await canvasBytes(page), expected);
+    expect((await snapshot(page)).composition.assignments).toEqual(assigned);
   }
 });
 
@@ -158,17 +172,21 @@ test('keeps the selected library mesh visible after deselecting its editing targ
   await button(page, 'Continuous mesh').click();
   expectSamePaint(await canvasBytes(page), pair);
   await tab(page, 'Geometry').click();
-  expectSamePaint(await canvasBytes(page), pair);
+  expect(await canvasBytes(page)).not.toEqual(pair);
   await tab(page, 'Texturing').click();
+  expectSamePaint(await canvasBytes(page), pair);
+  await openArtworkActions(page, 'Texturing');
   await button(page, 'Remove selected artwork').click();
   await expect(button(page, 'Continuous mesh')).toBeDisabled();
   await tab(page, 'Composition').click();
   expect(await canvasBytes(page)).not.toEqual(pair);
 });
 
-test('compares a traced asset on the same assigned tiles and preserves baseline outside the reference', async ({ page }) => {
+test('keeps traced mesh paint at different camera angles and block heights, with canonical-only overlays', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./#/geometry-lab?shape=square');
+  await openGeometryDisclosure(page, 'Bevel');
+  await page.getByRole('slider', { name: 'Bevel width', exact: true }).press('Home');
   await importCanonical(page, 'Composition');
   await button(page, 'Open in Texturing').click();
   await openAdvancedCorrections(page);
@@ -236,19 +254,24 @@ test('compares a traced asset on the same assigned tiles and preserves baseline 
   await button(page, 'Camera').click();
   await page.getByRole('slider', { name: 'Camera yaw', exact: true }).press('ArrowRight');
   const offAngle = await frame(page);
-  await tab(page, 'Texturing').click();
-  await expect(page.getByText(/Using existing projection at this camera angle/)).toBeVisible();
   await editMethod('Existing projection');
+  expect(await compositionFrame()).not.toBe(offAngle);
+  await editMethod('Continuous mesh');
+  expect(await frame(page)).toBe(offAngle);
   expect(await compositionFrame()).toBe(offAngle);
   await button(page, 'Camera').click();
   await button(page, 'Reset camera').click();
   await tab(page, 'Geometry').click();
-  await page.getByRole('slider', { name: 'Extrusion', exact: true }).press('ArrowRight');
+  await page.getByRole('slider', { name: 'Block Height', exact: true }).press('End');
+  await editMethod('Existing projection');
   await tab(page, 'Composition').click();
   const deepBaseline = await frame(page);
   await editMethod('Continuous mesh');
-  await expect(page.getByText(/Using existing projection\. Set Extrusion to 0\.50 to compare meshes/)).toBeVisible();
-  expect(await compositionFrame()).toBe(deepBaseline);
+  await expect(button(page, 'Continuous mesh')).toHaveAttribute('aria-pressed', 'true');
+  const deepWithOverlays = await frame(page);
+  const deepPaint = await compositionFrame();
+  expect(deepPaint).not.toBe(deepBaseline);
+  expect(deepWithOverlays).not.toBe(deepPaint);
   await tab(page, 'Texturing').click();
   expect((await snapshot(page)).texturing.landmarkRegistration).toEqual(registration);
 });
@@ -261,6 +284,7 @@ test('allows an annotated hex to be placed explicitly without changing automatic
     new URL('../../src/world-art-lab/grass/grass-01.png', import.meta.url),
   ));
   await expect(artworkOption(page, 'Composition', 'grass-01.png', 'Needs review')).toHaveAttribute('aria-selected', 'true');
+  await openArtworkActions(page);
   await expect(button(page, 'Shuffle artwork')).toBeDisabled();
   await place(page, 0);
   expect((await snapshot(page)).composition.assignments).toEqual({});

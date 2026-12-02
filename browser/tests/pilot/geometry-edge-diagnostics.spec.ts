@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { arrangementWater, buildElevatedArrangement, Point } from '../../src/geometry-lab/geometry';
-import { advancedCorrections, artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections } from './geometry-test-helpers';
+import { advancedCorrections, artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections,
+  openGeometryDisclosure, tintGeometryReference } from './geometry-test-helpers';
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
@@ -78,10 +79,11 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await ui.clickTile(0);
   await ui.tab('Texturing').click();
   // Use the canonical export, not registration heuristics on the hand-painted grass assets.
-  const png = await downloadGeometryReference(page);
+  const png = await tintGeometryReference(page, await downloadGeometryReference(page));
   const name = 'canonical-reference.png';
 
   await ui.tab('Geometry').click();
+  await openGeometryDisclosure(page, 'Elevation');
   await ui.arrangement().selectOption('pair');
   await ui.clickTile(1);
   await ui.inspector.getByRole('slider', { name: 'Selected tile elevation', exact: true }).press('ArrowLeft');
@@ -91,7 +93,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
 
   await ui.tab('Composition').click();
-  const clay = await ui.frame();
+  const sharpClay = await ui.frame();
   await geometryImport(page, 'Composition').setInputFiles({ name, mimeType: 'image/png', buffer: png });
   const artwork = artworkOption(page, 'Composition', name, 'Ready');
   await expect(artwork).toHaveAttribute('aria-selected', 'true');
@@ -101,6 +103,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await ui.tab('Geometry').click();
   const geometryFrame = await ui.frame();
   await ui.tab('Texturing').click();
+  await openAdvancedCorrections(page);
   const texturingFrame = await ui.frame();
   await expect(ui.summary).toHaveText('Edge diagnostics');
   await expect(ui.disclosure).toHaveJSProperty('open', false);
@@ -109,7 +112,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await expect(ui.composition.getByText('Edge diagnostics', { exact: true })).toHaveCount(0);
   const normal = await ui.frame();
   const before = await sceneState(page);
-  expect(before.terrain.cells.map(tile => tile.level)).toEqual([0, -1]);
+  expect(before.terrain.cells.map(tile => tile.level)).toEqual([0, -2]);
   expect(before.showWater).toBe(true);
   expect(before.waterFaces).toHaveLength(1);
   expect(before.screen.scale).toBeLessThan(fittedScale);
@@ -148,7 +151,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await ui.opacity.press('Home');
   await expect(ui.opacity).toHaveValue('0');
   const noArtwork = await inComposition(ui.frame);
-  expect(noArtwork).toBe(clay);
+  expect(noArtwork).toBe(sharpClay);
   expect(noArtwork).not.toBe(normal);
   const [dryTop] = before.screen.anchors;
   const clayTop = await inComposition(() => ui.sample([dryTop]));

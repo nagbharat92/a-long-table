@@ -27,7 +27,7 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
   shuffle?(): void;
 }): {
   sections: HTMLElement[];
-  update(state: { entries: readonly LibraryRow[]; selected?: string; canShuffle: boolean; reference: string; status?: string; busy: boolean }): void;
+  update(state: { entries: readonly LibraryRow[]; selected?: string; canShuffle: boolean; status?: string; busy: boolean }): void;
   helpId: string;
 } {
   const id = `geometry-composition-${++inspectorCount}`;
@@ -47,8 +47,6 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
     importer.input.value = '';
     if (files.length && !importer.input.disabled) actions.importFiles(files);
   }, { signal });
-
-  const reference = el('p', 'p-muted');
   const empty = el('p', 'p-muted', 'No artwork imported.');
   const list = el('ul', 'geometry-composition-list');
   list.setAttribute('role', 'listbox');
@@ -67,8 +65,13 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
   const shuffle = action('Shuffle artwork', () => actions.shuffle?.(), signal);
   const message = el('p', 'p-muted geometry-composition-message');
   message.setAttribute('role', 'status');
-  library.append(importer.element, reference, empty, list, entryActions);
-  if (arrangement) library.append(help, unavailable, shuffle);
+  library.append(importer.element, empty, list);
+  if (arrangement) library.append(help, unavailable);
+  const tools = el('details', 'geometry-debug');
+  tools.append(el('summary', '', 'Artwork actions'), entryActions);
+  if (arrangement) tools.append(shuffle);
+  tools.hidden = true;
+  library.append(tools);
   library.append(message);
 
   let nextOption = 0;
@@ -142,6 +145,7 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
 
   const update: ReturnType<typeof createCompositionInspector>['update'] = state => {
     const { entries, selected, busy } = state;
+    tools.hidden = !entries.length;
     const active = library.ownerDocument.activeElement;
     const previousIndex = order.findIndex(entryId => rows.get(entryId)?.option === active);
     const focusedId = order[previousIndex];
@@ -184,8 +188,6 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
     list.hidden = !order.length;
     empty.hidden = !!order.length;
     unavailable.hidden = !selection || selection.placeable;
-    reference.hidden = !state.reference;
-    setText(reference, state.reference);
     importer.input.disabled = busy;
     inspect.disabled = busy || !selection?.inspectable;
     remove.disabled = busy || !selection;
@@ -204,6 +206,6 @@ export function createCompositionInspector(signal: AbortSignal, arrangement: HTM
     }
   };
 
-  update({ entries: [], canShuffle: false, reference: '', busy: false });
+  update({ entries: [], canShuffle: false, busy: false });
   return { sections: arrangement ? [arrangementSection, library] : [library], update, helpId: help.id };
 }

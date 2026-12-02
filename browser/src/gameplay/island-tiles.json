@@ -1,0 +1,44 @@
+{
+  "ground": [
+    "..............",
+    "......#.......",
+    ".....###......",
+    "....####......",
+    "....#######...",
+    "....###mm#bb..",
+    "..######mm##b.",
+    ".b##########b.",
+    ".b##########b.",
+    ".b##mmb#.####.",
+    ".b##m#b...###.",
+    ".b##m#b....##.",
+    ".#####b.......",
+    ".#####........",
+    "..###.........",
+    ".............."
+  ],
+  "places": [
+    { "hex": "4,7", "recipe": "pasture" },
+    { "hex": "8,7", "recipe": "homestead" },
+    { "hex": "7,3", "recipe": "woodlot" },
+    { "hex": "2,12", "recipe": "woodlot" },
+    { "hex": "3,6", "recipe": "watchtower" },
+    { "hex": "11,9", "recipe": "watchtower" },
+    { "hex": "5,12", "recipe": "guard-post" },
+    { "hex": "2,7", "recipe": "guard-post", "phaseCycle": 0.1111111111111111 },
+    { "hex": "11,7", "recipe": "guard-post", "phaseCycle": 0.2222222222222222 }
+  ],
+  "forest": {
+    "6,2": "pine-pair",
+    "5,3": "pine-pair",
+    "6,3": "pine-grove",
+    "6,4": "pine-grove",
+    "7,4": "lone-pine",
+    "3,12": "pine-grove",
+    "4,12": "pine-pair",
+    "3,13": "pine-pair",
+    "4,13": "lone-pine",
+    "9,7": "lone-pine",
+    "10,9": "lone-pine"
+  }
+}

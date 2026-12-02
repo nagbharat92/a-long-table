@@ -1,3 +1,5 @@
+import { studyTitle } from './title';
+
 export const demoGroups = [
   { id: 'v4', title: 'V4', description: 'Lowlands with the shared camera, lighting, and environment.' },
   { id: 'v3', title: 'V3', description: 'Sculptable polygon terrain.' },
@@ -18,9 +20,20 @@ export interface Demo extends Destination {
   title: string;
   description: string;
   group: DemoGroup;
-  image: string;
+  image?: string;
   variations?: readonly (Destination & { id: string; title: string })[];
 }
+
+export const artLab: Demo = {
+  id: 'art-lab', title: studyTitle('art-lab'), description: 'Preview characters, terrain, props, effects, and UI at game scale.',
+  group: 'shared', route: 'art-lab',
+};
+
+export const worldArtLab: Demo = {
+  id: 'world-art-lab', title: studyTitle('world-art-lab'), description: 'Assemble terrain, figurines, and props from 2D artwork.',
+  group: 'shared', route: 'world-art-lab',
+  variations: [{ id: 'geometry-lab', title: studyTitle('geometry-lab'), route: 'geometry-lab' }],
+};
 
 export const homeDemos: readonly Demo[] = [
   { id: 'base-shapes-v4', title: 'Base Shapes V4', description: 'Explore the shape of the Lowlands and its coastline.', group: 'v4', app: 'base-shapes-v4', route: 'base-shapes-v4', image: 'base-shapes-v4' },
@@ -43,9 +56,11 @@ export const homeDemos: readonly Demo[] = [
   { id: 'style', title: 'Style', description: 'Compare four visual treatments on the same island.', group: 'v2', app: 'style', route: 'style', image: 'style' },
   { id: 'island-v1', title: 'Original Island', description: 'The preserved V1 terrain and landform renderer.', group: 'v1', route: 'island?version=v1&seed=902479&paused=1', image: 'island-v1' },
   { id: 'gameplay', title: 'Gameplay', description: 'A fixed hex island for testing gameplay.', group: 'shared', route: 'gameplay', image: 'gameplay', variations: [
-    { id: 'geometry-lab', title: 'Geometry Lab', route: 'geometry-lab' },
+    { id: 'gameplay-tiles', title: studyTitle('gameplay-tiles'), route: 'gameplay-tiles' },
   ] },
-  { id: 'character-lab', title: 'Character Lab', description: 'Compare Tiny Swords animations and make character variants.', group: 'shared', route: 'character-lab', image: 'character-lab' },
+  { id: 'character-lab', title: studyTitle('character-lab'), description: 'Compare Tiny Swords animations and make character variants.', group: 'shared', route: 'character-lab', image: 'character-lab' },
+  artLab,
+  worldArtLab,
   { id: 'play', title: 'Play', description: 'Explore the island and gather berries.', group: 'shared', route: 'play?seed=42', image: 'play' },
   { id: 'navigation', title: 'Navigation Explorer', description: 'Movement, terrain costs, and route inspection.', group: 'shared', route: 'navigation', image: 'navigation' },
   { id: 'character', title: 'Character Explorer', description: 'Create, animate, and customize Bunny, Bear, and Cat.', group: 'shared', route: 'character', image: 'character' },

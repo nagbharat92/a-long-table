@@ -5,7 +5,12 @@ import { createCharacterCard } from '../pilot/character-card';
 import { el, type PilotController, type PilotShell } from '../pilot/ui';
 import { ISLAND_TURN_DURATION, QUARTER_TURN, islandTurnProgress } from '../world-family/core/island-view';
 import { BOARD_COLUMNS, BOARD_ROWS, GAMEPLAY_HEXES, HEX_WIDTH, getHex, type Hex } from './board';
-import { beachTarget, drawGameplayBoard, gameplayView, sailTarget } from './scene';
+import { beachTarget, drawGameplayBoard, gameplayView, sailTarget, visibleLandHex } from './scene';
+import { resolveTile, tileOccupant, type TileFields, type TileHit } from '../components/tile-recipes';
+import { createTileInspector, hitTileItem } from '../pilot/tile-inspector';
+import { populatedTiles } from './tile-placements';
+import { forestOccupant, forestTileArt } from './forest-art';
+import { HEX_TILE_TYPES } from '../components/terrain-tile';
 import { sailCourse, sailFacing, sailProgress, sailRoutes, sailStart } from './sail';
 import { landingTargets, landPerson, startingCrew } from './deploy';
 import { loadCrewArt } from './crew-art';
@@ -17,7 +22,7 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
   const { signal } = shell;
   const image = new Image();
   image.src = atlasUrl(boat.variants[0].sheet);
-  const [{ portraits, riders }, baseTileArt, trees, foam] = await Promise.all([
+  const [{ portraits, riders, recipeArt }, baseTileArt, trees, foam] = await Promise.all([
     loadCrewArt(signal), loadTerrainTileArt(signal), loadTreeTileArt(signal), loadWaterFoam(), image.decode(),
   ]);
   signal.throwIfAborted();
@@ -25,13 +30,16 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
   const canvas = el('canvas', 'gameplay-map');
   shell.root.classList.add('p-gameplay');
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Hex island with three sand beaches, two raised hills, and a south cove');
+  canvas.setAttribute('aria-label', 'Hex island with three sand beaches, three Warrior posts, a pasture, a homestead, two woodlots, and two Archer towers');
   shell.stage.setAttribute('aria-label', 'Gameplay board');
   const hand = el('div', 'sail-hand');
   hand.setAttribute('role', 'group');
   hand.setAttribute('aria-label', 'Hand');
   const message = el('p', 'p-sr-only');
   message.setAttribute('role', 'status');
+  const inspector = createTileInspector(signal);
+  const inspectHits: TileHit[] = [];
+  let keyboardTile = -1;
   const crew = startingCrew();
   const character = crew[0];
   const portrait = portraits.get(character.id)!;
@@ -69,7 +77,7 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
   }
   const error = shell.root.querySelector('.p-error');
   if (error) shell.stage.append(error);
-  shell.stage.append(canvas, hand, message);
+  shell.stage.append(canvas, hand, inspector.card, message);
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The gameplay board needs a 2D canvas.');
   const ctx: CanvasRenderingContext2D = context;
@@ -128,9 +136,11 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
       else if (phase === 'landing' && personId) selectTarget(beachTarget(view, point, beaches.map(target => target.hex))
         ?? sailTarget(view, point, destinations));
     }
+    inspectHits.length = 0;
     drawGameplayBoard(ctx, width, height, view, phase === 'aiming' || (phase === 'landing' && personId) ? destinations : [], selected,
-      phase === 'aiming' || phase === 'landing' ? course?.points : undefined, { at, toward, image }, crew,
-      phase === 'landing' && personId ? beaches : [], riders, reducedMotion.matches ? 0 : performance.now() - idleStart, tileArt, foam);
+      phase === 'aiming' || phase === 'landing' ? course?.points : undefined, { at, toward, image, idle: phase !== 'sailing' }, crew,
+      phase === 'landing' && personId ? beaches : [], riders,
+      reducedMotion.matches ? 0 : performance.now() - idleStart, tileArt, foam, recipeArt, item => inspectHits.push(item));
   }
   function selectTarget(hex: Hex | undefined) {
     if (hex === selected) return;
@@ -149,7 +159,8 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
     phase = next;
     shell.root.dataset.sail = next;
     pick.setAttribute('aria-pressed', String(next === 'aiming'));
-    canvas.tabIndex = next === 'aiming' || next === 'landing' || next === 'deployed' ? 0 : -1;
+    canvas.tabIndex = next === 'sailing' ? -1 : 0;
+    if (next === 'aiming' || next === 'sailing') inspector.hide();
     message.textContent = next === 'ready' ? `Play ${character.name} to choose a beach approach.` : next === 'aiming'
       ? 'Choose highlighted water beside a beach.' : next === 'sailing' ? 'Sailing…' : 'Land your character on the beach.';
     updateCrew();
@@ -186,7 +197,7 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
       canvas.focus({ preventScroll: true });
       spendCard(spentFrom!);
     } else updateCrew();
-    message.textContent = moved ? 'Pawns ashore.' : 'That beach is not available.';
+    message.textContent = moved ? `${character.name} ashore.` : 'That beach is not available.';
     draw();
   }
   function spendCard(from: string) {
@@ -195,10 +206,13 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
       hand.classList.add('sail-hand-spent');
     };
     if (reducedMotion.matches) { remove(); return; }
+    const hoverPose = 'translateY(calc(2px - var(--hand-tuck)))';
     departure = slot.animate([
-      { transform: from, opacity: 1 },
-      { transform: from, opacity: 0 },
-    ], { duration: 240, easing: 'ease-out', fill: 'forwards' });
+      { offset: 0, transform: from, opacity: 1, easing: 'cubic-bezier(.18,.65,.3,1)' },
+      { offset: 115 / 410, opacity: 1, easing: 'ease-in-out' },
+      { offset: 300 / 410, transform: hoverPose },
+      { offset: 1, transform: hoverPose, opacity: 0 },
+    ], { duration: 410, fill: 'forwards' });
     departure.onfinish = () => {
       remove();
       departure?.cancel();
@@ -337,14 +351,43 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
     selectTarget(undefined);
     draw();
   }, { signal });
+  const groundFields = (terrain: Hex['terrain']): TileFields => ({
+    label: HEX_TILE_TYPES[terrain].label, kind: 'ground', faction: 'neutral', count: 1, mood: 'neutral',
+    tags: [terrain], links: [],
+  });
+  function inspectHex(hex: Hex, opener?: HTMLElement) {
+    const ground = groundFields(hex.terrain);
+    const populated = populatedTiles.get(hex.id);
+    const crewHere = crew.filter(person => person.shore === hex.id).map(person => tileOccupant(person.occupant));
+    if (populated) {
+      const { place, slots } = populated.tile;
+      inspector.show(place, { related: [place, ground, ...new Set([...slots.values()].map(item => item.occupant)), ...crewHere], opener });
+      return;
+    }
+    const trees = forestOccupant(hex.id);
+    if (trees) {
+      const forest = resolveTile({ ground: 'land', recipe: 'forest' }).place;
+      inspector.show(forest, { related: [forest, ground, trees], opener });
+    } else inspector.show(ground, { related: [ground, ...crewHere], opener });
+  }
   shell.stage.addEventListener('click', event => {
-    if (slot.contains(event.target as Node)) return;
+    if (inspector.card.contains(event.target as Node) || slot.contains(event.target as Node)) return;
     if (phase === 'sailing') {
       personId = undefined;
       updateCrew();
       return;
     }
-    if (phase !== 'aiming' && !(phase === 'landing' && personId)) return;
+    if (phase !== 'aiming' && !(phase === 'landing' && personId)) {
+      if (event.target !== canvas) return;
+      const { left, top } = canvas.getBoundingClientRect();
+      const x = event.clientX - left, y = event.clientY - top;
+      const fields = hitTileItem(inspectHits, x, y);
+      if (fields) { inspector.show(fields, { opener: canvas }); return; }
+      const hex = visibleLandHex(view, { x, y }, true);
+      if (hex) inspectHex(hex, canvas);
+      else inspector.show(groundFields('water'), { opener: canvas });
+      return;
+    }
     cursor = { x: event.clientX, y: event.clientY };
     draw();
     if (phase === 'landing') placePerson(selected);
@@ -398,6 +441,12 @@ export async function mountGameplay(shell: PilotShell): Promise<PilotController>
     }
     if (event.key.toLowerCase() === 'q') rotate(-1);
     else if (event.key.toLowerCase() === 'e') rotate(1);
+    else if (event.target === canvas && ['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      const choices = [...populatedTiles.keys(), ...forestTileArt.keys()];
+      keyboardTile = (keyboardTile + (event.key === 'ArrowLeft' ? -1 : 1) + choices.length) % choices.length;
+      inspectHex(getHex(choices[keyboardTile])!, canvas);
+    }
   }, { signal: shell.signal });
   const resize = new ResizeObserver(draw);
   resize.observe(canvas);

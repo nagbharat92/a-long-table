@@ -1,17 +1,15 @@
-import { makeReferenceGeometry, parseReferenceGeometry, type ReferenceGeometrySpec } from './artwork-registration';
-import { artworkProjection, bindArtwork, meshAvailability, newArtworkStudy, prepareArtwork, validatePreparedArtwork, type LibraryArtwork } from './artwork-study';
+import { makeReferenceGeometry, parseReferenceGeometry } from './artwork-registration';
+import { bindArtwork, meshAvailability, newArtworkStudy, prepareArtwork, validatePreparedArtwork, type LibraryArtwork } from './artwork-study';
 import { openArtworkStorage, type StoredArtwork } from './artwork-storage';
-import type { MeshView } from './mesh-controls';
 import { addressId, type Scene, type Topology } from './geometry';
-import type { ArtworkProjection } from './reference';
 import { decodeArtwork } from './source-artwork';
+import { ARTWORK_DEPTH } from './modular-terrain';
 
 export function createArtworkComposition(signal: AbortSignal, changed: () => void) {
   const library = new Map<string, LibraryArtwork>();
-  const references = new Map<Topology, ReferenceGeometrySpec>();
-  const assignments = new Map<Topology, Map<string, string>>([['square', new Map()], ['hex', new Map()]]);
   const originals = new Map<string, Blob>();
   const preparing = new Set<string>();
+  const assignments = new Map<Topology, Map<string, Map<number, string>>>([['square', new Map()], ['hex', new Map()]]);
   let selected: string | undefined;
   let busy = false;
   let status: string | undefined;
@@ -35,10 +33,12 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
     pending = pending.then(() => db.put(record)).catch(storageFailed);
   }
 
-  function canPlace(entry: LibraryArtwork | undefined, topology: Topology, mesh?: MeshView) {
-    return Boolean(entry && !entry.error && !preparing.has(entry.id) && entry.study.binding?.spec.topology === topology &&
-      (entry.study.preparation?.status === 'ready' || (entry.study.deformation.method === 'mesh' && mesh?.canonicalView &&
-        entry.study.binding.spec.referenceExtrusion === mesh.extrusion && !meshAvailability(entry.study))));
+  const compatible = (entry: LibraryArtwork | undefined, topology: Topology) =>
+    entry?.study.binding?.spec.topology === topology && entry.study.binding.spec.referenceExtrusion === ARTWORK_DEPTH;
+  function canPlace(entry: LibraryArtwork | undefined, topology: Topology) {
+    return Boolean(entry && compatible(entry, topology) && !entry.error && !preparing.has(entry.id) &&
+      (entry.study.preparation?.status === 'ready' ||
+        (entry.study.deformation.method === 'mesh' && !meshAvailability(entry.study))));
   }
 
   function ready(topology: Topology) {
@@ -49,21 +49,9 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
 
   function ids(scene: Scene) { return scene.cells.map(cell => addressId(cell.address)); }
 
-  function layoutPreview(scene: Scene, inspected?: LibraryArtwork) {
-    const assigned = new Set(field(scene.topology).values());
-    if (assigned.size > 1) return undefined;
-    const artworkId = assigned.values().next().value;
-    const entry = artworkId === undefined ? inspected : library.get(artworkId);
-    if (!entry || entry.error || entry.study.binding?.spec.topology !== scene.topology ||
-      (artworkId === undefined && entry.study.preparation?.status !== 'ready')) {
-      return undefined;
-    }
-    return entry;
-  }
-
   function canShuffle(scene: Scene) {
     const candidates = ready(scene.topology);
-    return candidates.length > 1 || (candidates.length === 1 && ids(scene).some(id => field(scene.topology).get(id) !== candidates[0].id));
+    return candidates.length > 1 || (candidates.length === 1 && ids(scene).some(id => field(scene.topology).get(id)?.get(0) !== candidates[0].id));
   }
 
   signal.addEventListener('abort', () => {
@@ -86,17 +74,20 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
         const records = await db.load();
         for (const record of records) {
           if (signal.aborted) return;
-          const entry: LibraryArtwork = { id: record.id, name: record.name, url: '', study: newArtworkStudy(), error: record.error };
+          const entry: LibraryArtwork = { id: record.id, name: record.name, url: '', study: newArtworkStudy(),
+            error: record.error };
           try {
             const { image } = await decodeArtwork(record.source, false);
             if (signal.aborted) return;
             entry.study.image = image;
             entry.url = URL.createObjectURL(record.source);
-            if (record.spec) bindArtwork(entry.study, parseReferenceGeometry(record.spec));
-            if (entry.study.correction && record.correction) Object.assign(entry.study.correction, record.correction);
-            Object.assign(entry.study, { values: record.values, landmarkRegistration: record.landmarkRegistration,
-              coverage: record.coverage, deformation: record.deformation, style: record.style,
-              quality: record.quality, preparation: record.preparation });
+            if (record.spec?.referenceExtrusion === ARTWORK_DEPTH) {
+              bindArtwork(entry.study, parseReferenceGeometry(record.spec));
+              if (entry.study.correction && record.correction) Object.assign(entry.study.correction, record.correction);
+              Object.assign(entry.study, { values: record.values, landmarkRegistration: record.landmarkRegistration,
+                coverage: record.coverage, deformation: record.deformation, style: record.style,
+                quality: record.quality, preparation: record.preparation });
+            } else if (record.spec) entry.error ??= 'Saved artwork has different proportions and cannot be placed.';
           } catch (error) {
             if (signal.aborted) return;
             entry.error ??= `Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`;
@@ -125,12 +116,11 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
       status = undefined;
       changed();
     },
-    async importFiles(files: readonly File[], topology: Topology, extrusion: number) {
+    async importFiles(files: readonly File[], topology: Topology) {
       if (!files.length || busy) return;
       busy = true;
       status = undefined;
-      const shared = makeReferenceGeometry(topology, extrusion);
-      references.set(topology, shared);
+      const shared = makeReferenceGeometry(topology, ARTWORK_DEPTH);
       changed();
       try {
         for (const file of files) {
@@ -146,8 +136,11 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
             entry.url = URL.createObjectURL(file);
             entry.study.image = decoded.image;
             entry.study.style = 'registered';
-            if (decoded.referenceError) throw new Error(`${decoded.referenceError} Load reference JSON or capture geometry in Advanced corrections.`);
+            if (decoded.referenceError) throw new Error(decoded.referenceError);
             const spec = decoded.reference === undefined ? shared : parseReferenceGeometry(decoded.reference);
+            if (spec.referenceExtrusion !== ARTWORK_DEPTH) {
+              throw new Error('This PNG has an incompatible embedded reference and cannot be placed.');
+            }
             prepareArtwork(entry.study, spec);
           } catch (error) {
             if (signal.aborted) return;
@@ -171,22 +164,29 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
       const db = storage;
       if (db) pending = pending.then(() => db.remove(entry.id)).catch(storageFailed);
       URL.revokeObjectURL(entry.url);
-      for (const tiles of assignments.values()) {
-        for (const [id, artwork] of tiles) if (artwork === entry.id) tiles.delete(id);
+      for (const tiles of assignments.values()) for (const [id, paints] of tiles) {
+        for (const [layer, artwork] of paints) if (artwork === entry.id) paints.delete(layer);
+        if (!paints.size) tiles.delete(id);
       }
       selected = library.keys().next().value;
-      if (!library.size && !busy) references.clear();
       status = `Removed ${entry.name} from the library and its tiles.`;
       changed();
       return entry;
     },
-    canPlace(scene: Scene, mesh?: MeshView) {
-      return canPlace(this.selected, scene.topology, mesh);
+    canPlace(scene: Scene) {
+      return canPlace(this.selected, scene.topology);
     },
-    place(scene: Scene, cellId: string, mesh?: MeshView) {
+    reportMissingLayer(layer: number) {
+      status = `This tile has no layer ${layer + 1} from the top.`;
+      changed();
+    },
+    place(scene: Scene, cellId: string, layer = 0) {
       const entry = this.selected;
-      if (!entry || !canPlace(entry, scene.topology, mesh) || !ids(scene).includes(cellId)) return;
-      field(scene.topology).set(cellId, entry.id);
+      if (!entry || !canPlace(entry, scene.topology) || !ids(scene).includes(cellId)) return;
+      const tiles = field(scene.topology);
+      let paints = tiles.get(cellId);
+      if (!paints) tiles.set(cellId, paints = new Map());
+      paints.set(layer, entry.id);
       status = `Applied ${entry.name}.`;
       changed();
     },
@@ -201,45 +201,37 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
       const candidates = ready(scene.topology).map(entry => entry.id);
       const pick = (items: readonly string[]) => items[Math.floor(Math.random() * items.length)];
       const distribution = ids(scene).map(id => ({ id, artwork: pick(candidates) }));
-      if (distribution.every(({ id, artwork }) => tiles.get(id) === artwork)) {
+      if (distribution.every(({ id, artwork }) => tiles.get(id)?.get(0) === artwork)) {
         const cell = distribution[Math.floor(Math.random() * distribution.length)];
         cell.artwork = pick(candidates.filter(id => id !== cell.artwork));
       }
-      distribution.forEach(({ id, artwork }) => tiles.set(id, artwork));
+      distribution.forEach(({ id, artwork }) => {
+        let paints = tiles.get(id);
+        if (!paints) tiles.set(id, paints = new Map());
+        paints.set(0, artwork);
+      });
       status = 'Artwork shuffled.';
       changed();
     },
-    projections(scene: Scene, mesh: MeshView, inspected?: LibraryArtwork, inspecting = false) {
-      const projections = new Map<string, ArtworkProjection>();
+    layerArtwork(scene: Scene, inspecting: boolean) {
       const tiles = field(scene.topology);
-      const current = ids(scene);
-      const prepared = layoutPreview(scene, inspected);
-      const previewCell = !prepared && inspecting && inspected && !current.some(id => tiles.get(id) === inspected.id)
-        ? current.find(id => !tiles.has(id)) : undefined;
-      for (const id of current) {
-        const entryId = tiles.get(id);
-        const entry = entryId === undefined ? undefined : library.get(entryId);
-        const preview = entryId === undefined ? (id === previewCell ? inspected : prepared) : undefined;
-        let projection: ArtworkProjection | undefined;
-        if (preview) {
-          projection = artworkProjection(preview.study, scene, id, preview.study.style, mesh);
-        } else if (entry && !entry.error && entry.study.binding?.spec.topology === scene.topology) {
-          const study = entry.study;
-          if (study.quality?.validation.valid || !meshAvailability(study)) {
-            const style = study.style === 'corrected' && !study.quality?.validation.valid ? 'registered' : study.style;
-            projection = artworkProjection(study, scene, id, style, mesh);
-          }
-        }
-        if (projection) projections.set(id, projection);
-      }
-      return projections;
+      const topPaints = new Set([...tiles.values()].flatMap(paints => {
+        const top = paints.get(0);
+        return top ? [top] : [];
+      }));
+      const single = topPaints.size === 1 ? library.get(topPaints.values().next().value!) : undefined;
+      const selected = this.selected;
+      const preview = single ?? (!topPaints.size && selected?.study.preparation?.status === 'ready' ? selected : undefined);
+      const previewCell = inspecting && !preview ? ids(scene).find(id => !tiles.has(id)) : undefined;
+      return (id: string, layer: number) => {
+        const paints = tiles.get(id);
+        const assigned = paints?.get(layer) ?? paints?.get(0);
+        if (!assigned && id === previewCell && compatible(selected, scene.topology) && !selected?.error) return selected;
+        const entry = assigned ? library.get(assigned) : preview;
+        return canPlace(entry, scene.topology) ? entry : undefined;
+      };
     },
-    view(scene: Scene, extrusion: number, mesh?: MeshView) {
-      const spec = references.get(scene.topology);
-      const reference = scene.topology === 'hex'
-        ? 'Automatic correction is available for square artwork only.'
-        : spec ? `Square reference: ${spec.referenceExtrusion.toFixed(2)} units`
-          : `PNGs without a reference use the displayed extrusion (${extrusion.toFixed(2)} units).`;
+    view(scene: Scene) {
       const entries = [...library.values()].map(entry => {
         const compatible = entry.study.binding?.spec.topology === scene.topology;
         const state = preparing.has(entry.id) ? 'preparing' as const : entry.error ? 'review' as const
@@ -248,20 +240,20 @@ export function createArtworkComposition(signal: AbortSignal, changed: () => voi
           id: entry.id, name: entry.name, url: entry.url, status: state,
           detail: entry.error ?? (!compatible && entry.study.binding ? 'Not compatible with the current tile shape.' :
             entry.study.preparation?.detail),
-          inspectable: Boolean(entry.study.image), placeable: canPlace(entry, scene.topology, mesh),
+          inspectable: Boolean(entry.study.image), placeable: canPlace(entry, scene.topology),
         };
       });
-      return { entries, selected, canShuffle: canShuffle(scene), reference, status: storageWarning ?? status, busy };
+      return { entries, selected, canShuffle: canShuffle(scene), status: storageWarning ?? status, busy };
     },
     snapshot(scene: Scene) {
       return {
-        reference: references.get(scene.topology),
         assignments: Object.fromEntries(ids(scene).flatMap(id => {
-          const artwork = field(scene.topology).get(id);
+          const artwork = field(scene.topology).get(id)?.get(0);
           return artwork === undefined ? [] : [[id, artwork]];
         })),
         selected,
-        entries: this.view(scene, 0).entries.map(({ id, name, status }) => ({ id, name, status })),
+        layerAssignments: Object.fromEntries([...field(scene.topology)].map(([id, paints]) => [id, Object.fromEntries(paints)])),
+        entries: this.view(scene).entries.map(({ id, name, status }) => ({ id, name, status })),
       };
     },
   };

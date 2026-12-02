@@ -95,6 +95,14 @@ async function route(): Promise<void> {
       const { mountCharacterLab } = await import('./character-lab/explorer');
       if (current !== revision) return;
       mounted = await mountCharacterLab(shell);
+    } else if (id === 'art-lab') {
+      const { mountArtLab } = await import('./art-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountArtLab(shell);
+    } else if (id === 'world-art-lab') {
+      const { mountWorldArtLab } = await import('./world-art-lab/explorer');
+      if (current !== revision) return;
+      mounted = mountWorldArtLab(shell);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;
@@ -103,6 +111,10 @@ async function route(): Promise<void> {
       const { mountGameplay } = await import('./gameplay/explorer');
       if (current !== revision) return;
       mounted = await mountGameplay(shell);
+    } else if (id === 'gameplay-tiles') {
+      const { mountGameplayTiles } = await import('./gameplay-tiles/explorer');
+      if (current !== revision) return;
+      mounted = await mountGameplayTiles(shell);
     } else if (id === 'geometry-lab') {
       const { mountGeometryLab } = await import('./geometry-lab/explorer');
       if (current !== revision) return;

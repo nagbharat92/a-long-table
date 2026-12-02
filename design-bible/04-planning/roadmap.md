@@ -18,8 +18,8 @@ The [Geometry Lab checkpoint](../03-development-tools/geometry-lab.md#milestone-
 
 | Topic | Question to investigate |
 |---|---|
-| Bevels and rounded edges | Compare shared and exposed edges without disturbing exact adjacency or making equal-height joins appear raised. |
-| Elevation and extrusion | Test artwork across stepped heights and varying extrusion; evaluate separate terrain-specific raiser artwork rather than stretching the existing face. |
+| Bevels and rounded edges | [Clay shading and artwork projection implemented in the Lab](../03-development-tools/geometry-lab.md#fixed-artwork-source-and-clipping); production use remains open. |
+| Elevation and construction | [Variable-height modular terrain](../03-development-tools/geometry-lab.md#modular-terrain-construction) is in review. Production terrain appearance remains open. |
 | Shoreline and submerged artwork | Explore how painted materials read at and below sea level, beyond the Lab's current flat water tint. |
 | Materials and variation | Evaluate material transitions, repetition and variation across larger views. |
 | World composition | Scale the comparison from fixed arrangements to larger terrain and procedural islands before deciding on production integration. |

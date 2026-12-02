@@ -104,10 +104,15 @@ export function prepareArtwork(study: ArtworkStudy, spec: ReferenceGeometrySpec)
   study.deformation = { method: 'existing', strength: 1 };
   study.style = 'registered';
 
+  if (spec.topology === 'hex') {
+    study.landmarkRegistration = createLandmarkRegistration(study.binding!.reference, image, study.values);
+    validatePreparedArtwork(study);
+    return;
+  }
   const detection = detectArtwork(study);
   const correction = study.correction;
   const seed = detection?.points && correction ? { mesh: correction.mesh, points: detection.points } : undefined;
-  if (seed || spec.topology === 'hex') {
+  if (seed) {
     study.landmarkRegistration = createLandmarkRegistration(study.binding!.reference, image, study.values, seed);
   }
   if (validatePreparedArtwork(study).status === 'ready') study.deformation.method = 'mesh';
@@ -121,6 +126,13 @@ export function validatePreparedArtwork(study: ArtworkStudy): Preparation {
     return study.preparation = { status: 'review', detail };
   }
   if (!image || !binding) return review('Import artwork and assign its reference first.');
+  if (binding.spec.topology === 'hex') {
+    const { reference } = binding;
+    const id = addressId(reference.scene.cells[0].address);
+    const projection = createArtworkProjection(reference, artworkPixels(image), study.values, reference.scene, id, undefined, study.coverage);
+    return projection && hasArtworkCoverage(reference, projection) ? study.preparation = { status: 'ready' }
+      : review('The PNG does not cover the regular hex reference. Check its alignment in Texturing.');
+  }
   if (!correction) return review('Automatic preparation requires a square reference with visible sides.');
   if (!record) return review(quality?.validation.warnings[0] ?? 'Register the structural landmarks first.');
 
@@ -187,14 +199,7 @@ export function meshAvailability(study: ArtworkStudy) {
   return meshCache(study)?.result.error;
 }
 
-export function meshFallback(study: ArtworkStudy, settings: MeshView) {
-  if (!settings.canonicalView) return 'Using existing projection at this camera angle. Reset Camera to compare meshes.';
-  const depth = study.binding?.spec.referenceExtrusion;
-  if (depth !== settings.extrusion) return `Using existing projection. Set Extrusion to ${depth?.toFixed(2) ?? 'the artwork reference'} to compare meshes.`;
-}
-
 function meshProjection(study: ArtworkStudy, scene: Scene, cellId: string, settings: MeshSettings) {
-  if (meshFallback(study, settings)) return undefined;
   const cached = meshCache(study);
   const mesh = cached?.result.mesh;
   if (!mesh || !cached || !study.binding || !study.image) return undefined;
@@ -211,11 +216,13 @@ function meshProjection(study: ArtworkStudy, scene: Scene, cellId: string, setti
   let projection = cached.projections.get(cellId);
   if (!projection) {
     projection = createArtworkProjection(study.binding.reference, artworkPixels(study.image), study.values, scene, cellId,
-      settings.strength === 0 ? undefined : cached.sample.mapSource, study.coverage, cached.material.map(({ point }) => point));
+      settings.strength === 0 ? undefined : cached.sample.mapSource, study.coverage, cached.material.map(({ point }) => point),
+      true);
     if (!projection) return undefined;
     cached.projections.set(cellId, projection);
   }
-  if (!settings.wire && !settings.constraints) return projection;
+  // The mesh guides live in the reference image plane, not in the viewing camera's plane.
+  if (!settings.canonicalView || (!settings.wire && !settings.constraints)) return projection;
   if (settings.wire && !cached.edges) {
     const edges = new Map<string, readonly [number, number]>();
     for (const [a, b, c] of mesh.triangles) for (const [i, j] of [[a, b], [b, c], [c, a]]) {
@@ -229,12 +236,15 @@ function meshProjection(study: ArtworkStudy, scene: Scene, cellId: string, setti
 }
 
 function hasPreparedCoverage(study: ArtworkStudy, reference: ProjectionReference) {
-  const { scene, frame, depth } = reference;
+  const { scene } = reference;
   const cellId = addressId(scene.cells[0].address);
   const projection = meshProjection(study, scene, cellId, {
-    method: 'mesh', strength: 1, canonicalView: true, extrusion: depth, wire: false, constraints: false,
+    method: 'mesh', strength: 1, canonicalView: true, wire: false, constraints: false,
   });
-  if (!projection) return false;
+  return Boolean(projection && hasArtworkCoverage(reference, projection));
+}
+
+function hasArtworkCoverage({ scene, frame }: ProjectionReference, projection: ArtworkProjection) {
   let total = 0, covered = 0;
   const { sample, samplePadding, rgba } = projection;
   // Count the renderer's visible samples with its actual, same-face padding and partial backing.
@@ -281,7 +291,7 @@ export function artworkProjection(study: ArtworkStudy, scene: Scene, cellId: str
   const mapping = correction && points ? compileArtworkMapping(correction.mesh, points) : undefined;
   const result = points && !mapping ? undefined
     : createArtworkProjection(binding.reference, artworkPixels(image), values, scene, cellId, mapping, study.coverage,
-      material?.map(({ point }) => point));
+      material?.map(({ point }) => point), true);
   cache.cells.set(cellId, { binding, values, points, coverage: study.coverage, material, result });
   return result;
 }

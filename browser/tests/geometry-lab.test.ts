@@ -209,7 +209,7 @@ describe.each(['square', 'hex'] as const)('%s geometry', topology => {
       expect(tile.base).toEqual(tile.top.vertices.map(p => ({ ...p, z: -depth })).reverse());
       expect(tile.volume).toBeCloseTo(6.25 * depth, 12);
     }
-    for (const invalid of [-0.25, 1.75, NaN]) expect(() => buildPrimitive(topology, invalid)).toThrow(RangeError);
+    for (const invalid of [-0.25, 2.75, NaN]) expect(() => buildPrimitive(topology, invalid)).toThrow(RangeError);
   });
 
   it('has a regular positive-winding ring of area 6.25 about the exact canonical center', () => {

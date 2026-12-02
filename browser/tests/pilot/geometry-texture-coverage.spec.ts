@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { artworkOption, downloadGeometryReference, geometryImport, geometryPanel, openAdvancedCorrections } from './geometry-test-helpers';
+import { artworkOption, downloadGeometryReference, geometryImport, geometryPanel, geometrySnapshot, openAdvancedCorrections,
+  openArtworkActions, openGeometryDisclosure } from './geometry-test-helpers';
+
+type ScreenState = { screen: { anchors: { x: number; y: number }[] } };
 
 test('marks only padded fragments and carries per-artwork settings into Composition', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -8,8 +11,12 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const toggle = (name: string) => page.getByRole('checkbox', { name, exact: true });
   const canvas = page.getByRole('img', { name: 'Reference geometry', exact: true });
-  const place = async () => canvas.click({ position: await page.evaluate(() =>
-    (window.__pilot?.snapshot() as { screen: { anchors: { x: number; y: number }[] } }).screen.anchors[0]) });
+  const place = async () => canvas.click({ position: (await geometrySnapshot<ScreenState>(page)).screen.anchors[0] });
+  // Keep the authored edges visible so the bevel cannot cover the intentional padding gap.
+  await openGeometryDisclosure(page, 'Bevel');
+  for (const name of ['Bevel width', 'Bottom bevel width', 'Vertical bevel width']) {
+    await page.getByRole('slider', { name, exact: true }).press('Home');
+  }
   await place();
   await tab('Texturing').click();
   const source = await downloadGeometryReference(page);
@@ -20,10 +27,7 @@ test('marks only padded fragments and carries per-artwork settings into Composit
       fixture.width = art.width;
       fixture.height = art.height;
       const ctx = fixture.getContext('2d')!;
-      ctx.drawImage(art, 0, 0);
-      // Move paint two reference pixels inward without altering the underlying geometry.
-      ctx.clearRect(0, 0, fixture.width, fixture.height);
-      ctx.drawImage(art, 2, 0);
+      ctx.drawImage(art, 6, 0);
       return fixture.toDataURL('image/png').split(',')[1];
     } finally { art.close(); }
   }, [...source]);
@@ -33,7 +37,7 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   });
   const insetArtwork = page.getByRole('option', { name: /^edge-test\.png (Ready|Needs review)$/ });
   await expect(insetArtwork).toHaveAttribute('aria-selected', 'true');
-  // Use the unwarped projection to expose the intentional gap in this shifted fixture.
+  // Use the unwarped projection to expose the intentional gap in this fixture.
   await button('Existing projection').click();
   await button('Registered').click();
   await toggle('Show geometry guides').uncheck();
@@ -71,6 +75,7 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   await geometryImport(page, 'Composition').setInputFiles({ name: 'library.png', mimeType: 'image/png', buffer: source });
   await artworkOption(page, 'Composition', 'library.png', 'Ready').click();
   await place();
+  await openArtworkActions(page);
   await button('Open in Texturing').click();
   await openAdvancedCorrections(page);
   await expect(padding).toBeChecked();
@@ -93,8 +98,7 @@ test('prepares artwork below the 5% uncovered limit and keeps a larger gap in re
   await page.goto('./#/geometry-lab?shape=square');
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   const place = async () => page.getByRole('img', { name: 'Reference geometry', exact: true }).click({
-    position: await page.evaluate(() =>
-      (window.__pilot?.snapshot() as { screen: { anchors: { x: number; y: number }[] } }).screen.anchors[0]),
+    position: (await geometrySnapshot<ScreenState>(page)).screen.anchors[0],
   });
   await place();
   await tab('Texturing').click();

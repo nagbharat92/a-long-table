@@ -31,6 +31,7 @@ export type ArtworkProjection = {
   referenceShell?: () => readonly Face[]
   meshOverlay?: {
     frame: Frame
+    blockOrigin?: Vertex
     vertices: readonly Point[]
     edges: readonly (readonly [number, number])[]
     pins: readonly number[]
@@ -39,7 +40,7 @@ export type ArtworkProjection = {
 }
 export type ArtworkProjections = ArtworkProjection | ReadonlyMap<string, ArtworkProjection>;
 export const CLIP_ALLOWED = 1, CLIP_REJECTED = 2
-type RasterOptions = { opacity?: number; artwork?: boolean; clipping?: boolean; ownership?: boolean }
+type RasterOptions = { opacity?: number; artwork?: boolean; clipping?: boolean; ownership?: boolean; smoothNormals?: boolean }
 
 const GEOMETRY_VERSION = 1
 const DEFAULT_PIXELS_PER_UNIT = 96
@@ -197,12 +198,13 @@ export function rasterFacePoints(
     throw new RangeError('Geometry Lab cannot rasterize a non-finite vertex')
   }
   const a = points[0]
-  if (face.kind === 'side') {
-    if (view === 'plan') return
+  if (face.kind === 'side' || face.kind === 'bevel' || face.kind === 'bottom') {
+    if (view === 'plan') return face.kind === 'bevel' && edge(a, points[1], points[2].x, points[2].y) > 0 ? points : undefined
     // The projected right/down basis crosses toward increasing depth.
     let signedArea = 0
     for (let i = 1; i < points.length - 1; i++) signedArea += edge(a, points[i], points[i + 1].x, points[i + 1].y)
-    if (signedArea <= 0) return
+    // At edge-on angles, roundoff can leave a tiny positive area and erroneously shade a row of pixels.
+    if (signedArea <= EDGE_TOLERANCE) return
   }
   return points
 }
@@ -215,7 +217,7 @@ function drawFace(face: Face, frame: Frame, view: View, fragment: Fragment, proj
   for (let i = 1; i < points.length - 1; i++) drawTriangle(a, points[i], points[i + 1], frame, fragment)
 }
 
-const TIE_ORDER: Record<Face['kind'], number> = { character: 0, top: 1, side: 2, water: 3 }
+const TIE_ORDER: Record<Face['kind'], number> = { character: 0, top: 1, side: 2, bevel: 3, bottom: 4, water: 5 }
 
 function writeColor(pixels: Uint8ClampedArray, offset: number, color: Rgb, alpha: number): void {
   pixels[offset] = color[0]
@@ -224,17 +226,48 @@ function writeColor(pixels: Uint8ClampedArray, offset: number, color: Rgb, alpha
   pixels[offset + 3] = alpha
 }
 
-export function faceColor(face: Face): Rgb {
-  if (face.kind === 'character') return CHARACTER
+function bevelInks(face: Face) {
   const palette = PALETTE[face.material ?? 'clay']
-  if (face.kind !== 'side') return palette.top
   const [a, b, c] = face.vertices
-  if (!a || !b || !c) return palette.side
+  if (!a || !b || !c) return { top: palette.top, side: palette.side, slope: 0 }
   const nx = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y)
   const ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z)
   const length = Math.hypot(nx, ny)
   const offset = length ? 12 * (nx - ny) / length : 0
-  return [palette.side[0] + offset, palette.side[1] + offset, palette.side[2] + offset]
+  const nz = edge(a, b, c.x, c.y)
+  return { top: palette.top, side: [palette.side[0] + offset, palette.side[1] + offset, palette.side[2] + offset] as Rgb,
+    slope: nz / Math.hypot(length, nz) }
+}
+
+function underside(material: NonNullable<Face['material']>): Rgb {
+  const [r, g, b] = PALETTE[material].side
+  return [r * .84, g * .84, b * .84]
+}
+
+function clayNormalInk(face: Face, { x, y, z }: Vertex): Rgb {
+  const material = face.material ?? 'clay'
+  const { top, side } = PALETTE[material]
+  const cap = z < 0 ? underside(material) : top
+  const length = Math.hypot(x, y)
+  const offset = length ? 12 * (x - y) / length : 0
+  const t = Math.abs(z)
+  const blend = (i: 0 | 1 | 2) => cap[i] * t + (side[i] + offset) * (1 - t)
+  return [blend(0), blend(1), blend(2)]
+}
+
+export function faceColor(face: Face): Rgb {
+  if (face.kind === 'character') return CHARACTER
+  if (face.kind === 'bottom') return underside(face.material ?? 'clay')
+  if (face.kind !== 'side' && face.kind !== 'bevel') return PALETTE[face.material ?? 'clay'].top
+  const { top, side, slope } = bevelInks(face)
+  if (face.kind === 'side') return side
+  if (slope < 0) {
+    const bottom = underside(face.material ?? 'clay')
+    const blend = (i: 0 | 1 | 2) => side[i] - (bottom[i] - side[i]) * slope
+    return [blend(0), blend(1), blend(2)]
+  }
+  const blend = (i: 0 | 1 | 2) => top[i] * slope + side[i] * (1 - slope)
+  return [blend(0), blend(1), blend(2)]
 }
 
 export function rasterize(scene: Scene, frame: Frame, view: View = 'oblique', projection?: Project,
@@ -248,34 +281,43 @@ export function rasterize(scene: Scene, frame: Frame, view: View = 'oblique', pr
     .filter(({ face }) => face.kind !== 'water')
     .sort((a, b) => TIE_ORDER[a.face.kind] - TIE_ORDER[b.face.kind] ||
       (a.face.id < b.face.id ? -1 : a.face.id > b.face.id ? 1 : a.index - b.index))
-  const tinted: (Rgb | undefined)[] = []
+  const waterBase: (Rgb | undefined)[] = []
   const transmission = 1 - WATER_ALPHA / 255
   for (const { face, index } of opaque) {
     const color = faceColor(face)
-    if (scene.water) {
-      tinted[index] = [
-        TINT[0] + (color[0] - TINT[0]) * transmission,
-        TINT[1] + (color[1] - TINT[1]) * transmission,
-        TINT[2] + (color[2] - TINT[2]) * transmission,
-      ]
-    }
-    drawFace(face, frame, view, (pixel, z) => {
+    const sampler = face.cellId === undefined || !artwork ? undefined
+      : 'cellId' in artwork ? (artwork.cellId === face.cellId ? artwork : undefined) : artwork.get(face.blockId ?? face.cellId)
+    const normalInks = options?.smoothNormals && !sampler && face.clayNormals &&
+      new Map(face.vertices.map((vertex, i) => [vertex, clayNormalInk(face, face.clayNormals![i])]))
+    if (scene.water && !normalInks) waterBase[index] = color
+    drawFace(face, frame, view, (pixel, z, a, b, c, wb, wc, area) => {
       if (z <= depth[pixel] + DEPTH_TOLERANCE) return
       depth[pixel] = z
       owner[pixel] = index
-      writeColor(rgba, pixel * 4, color, 255)
+      const offset = pixel * 4
+      if (normalInks) {
+        const start = normalInks.get(a)!, end = normalInks.get(b)!, inner = normalInks.get(c)!
+        for (let channel = 0; channel < 3; channel++) {
+          rgba[offset + channel] = start[channel] +
+            (wb * (end[channel] - start[channel]) + wc * (inner[channel] - start[channel])) / area
+        }
+        rgba[offset + 3] = 255
+      } else writeColor(rgba, offset, color, 255)
     }, projection)
   }
-  const submerged = (artwork || options?.ownership) && scene.water ? new Uint8Array(width * height) : undefined
+  const submerged = scene.water ? new Uint8Array(width * height) : undefined
   if (scene.water) {
     for (const face of scene.faces) {
       if (face.kind !== 'water') continue
       drawFace(face, frame, view, (pixel, z) => {
-        if (z <= depth[pixel] + DEPTH_TOLERANCE) return
-        // Always blend over the original opaque face, so overlapping water or fan seams never compound alpha.
-        const color = tinted[owner[pixel]]
-        writeColor(rgba, pixel * 4, color ?? TINT, color ? 255 : WATER_ALPHA)
-        if (submerged) submerged[pixel] = 1
+        if (z <= depth[pixel] + DEPTH_TOLERANCE || submerged![pixel]) return
+        const offset = pixel * 4
+        if (owner[pixel] < 0) writeColor(rgba, offset, TINT, WATER_ALPHA)
+        else for (let channel = 0; channel < 3; channel++) {
+          const color = waterBase[owner[pixel]]?.[channel] ?? rgba[offset + channel]
+          rgba[offset + channel] = TINT[channel] + (color - TINT[channel]) * transmission
+        }
+        submerged![pixel] = 1
       }, projection)
     }
   }
@@ -287,8 +329,8 @@ export function rasterize(scene: Scene, frame: Frame, view: View = 'oblique', pr
   if (artwork && (opacity || sourceAlpha || clip || filled)) {
     // Sample only the artwork of the terrain face that won the opaque depth pass.
     for (const { face, index } of opaque) {
-      if (face.cellId === undefined || (face.kind !== 'top' && face.kind !== 'side')) continue
-      const sampler = 'cellId' in artwork ? (artwork.cellId === face.cellId ? artwork : undefined) : artwork.get(face.cellId)
+      if (face.cellId === undefined || face.kind === 'character') continue
+      const sampler = 'cellId' in artwork ? (artwork.cellId === face.cellId ? artwork : undefined) : artwork.get(face.blockId ?? face.cellId)
       if (!sampler) continue
       const clay = faceColor(face)
       drawFace(face, frame, view, (pixel, z, a, b, c, wb, wc, area) => {
@@ -443,7 +485,9 @@ export function referenceMetadata(scene: Scene, frame: Frame): object {
 
 const GUIDE_STROKES: Record<Face['kind'], string> = {
   top: '#34312e',
+  bottom: '#67605b',
   side: '#67605b',
+  bevel: '#67605b',
   character: '#313d50',
   water: '#316574',
 }

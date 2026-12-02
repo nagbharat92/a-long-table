@@ -1,0 +1,152 @@
+.pilot.p-world-art-lab {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--game-deep);
+}
+.p-world-art-lab > .p-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 24px);
+}
+.world-art-lab-header h1 { font-size: 22px; }
+.world-art-lab-layout {
+  display: grid;
+  grid-template-columns: minmax(112px, 144px) minmax(0, 1fr);
+  flex: 1;
+  align-items: stretch;
+  gap: clamp(12px, 2vw, 24px);
+}
+.world-art-lab-sidebar .p-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.world-art-lab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.world-art-lab-forest { display: flex; flex: 1; min-width: 0; }
+.forest-gallery { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; }
+.forest-gallery-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.forest-gallery-groups h2 { margin-bottom: 6px; font-size: 15px; }
+.forest-gallery-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.forest-gallery-tiles canvas { display: block; width: min(100%, 88px); height: auto; }
+.forest-cluster-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.forest-gallery-art {
+  width: min(100%, var(--forest-native-width), calc(100cqh * var(--forest-aspect)));
+}
+.forest-gallery-art canvas { display: block; width: 100%; height: auto; }
+.world-art-lab-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.world-art-lab-ground-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.world-art-lab-guides {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.world-art-lab-guides label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.world-art-lab-shadow-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.world-art-lab-shadow-controls .p-button { min-height: 32px; padding: 5px 8px; }
+.world-art-lab-variants {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  width: 100%;
+}
+.world-art-lab-tiles .p-button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px;
+}
+.world-art-lab-tiles .p-button::before { display: none; }
+.world-art-lab-tiles img {
+  display: block;
+  width: min(100%, 96px);
+  height: 64px;
+  object-fit: contain;
+}
+.world-art-lab-preview {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 230px;
+  place-items: center;
+  padding: 16px;
+  border: 1px solid var(--game-edge);
+  border-radius: 3px;
+  background: var(--game-stage);
+  color: var(--game-deep);
+  text-align: center;
+  container-type: size;
+}
+.world-art-lab-composition {
+  position: relative;
+  width: min(100%, var(--assembly-native-width), calc(100cqh * var(--assembly-aspect)));
+  aspect-ratio: var(--assembly-aspect);
+}
+.world-art-lab-ground {
+  position: absolute;
+  display: block;
+  height: auto;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.world-art-lab-footprint {
+  position: absolute;
+  display: block;
+  left: 0;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px var(--game-deep));
+}
+.world-art-lab-footprint.is-hidden { display: none; }
+.world-art-lab-footprint polygon {
+  fill: none;
+  stroke: var(--game-paper);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.world-art-lab-footprint circle {
+  fill: var(--game-paper);
+  stroke: var(--game-deep);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.world-art-lab-footprint path { fill: none; stroke: var(--game-active); stroke-width: 4; vector-effect: non-scaling-stroke; }
+@media (max-width: 720px) {
+  .world-art-lab-variants { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .world-art-lab-tiles img { width: min(100%, 74px); height: 48px; }
+  .forest-gallery-groups { grid-template-columns: minmax(0, 1fr); }
+  .forest-gallery-tiles canvas { width: min(100%, 52px); }
+  .forest-gallery-preview { min-height: 270px; }
+}
+@media (max-width: 520px) {
+  .world-art-lab-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .world-art-lab-sidebar .p-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

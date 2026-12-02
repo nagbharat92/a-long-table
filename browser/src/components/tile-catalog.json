@@ -1,0 +1,36 @@
+{
+  "occupants": {
+    "villager": { "label": "Villager", "kind": "group", "faction": "villagers", "count": 1, "mood": "friendly", "tags": ["civilian"], "links": [], "actor": { "sprite": "pawn", "color": "yellow", "clip": "idle", "size": 0.013 } },
+    "woodcutters": { "label": "Woodcutters", "kind": "group", "faction": "villagers", "count": 2, "mood": "friendly", "tags": ["civilian", "woodcutting"], "links": [], "actor": { "sprite": "pawn", "color": "yellow", "clip": "chop", "size": 0.013 } },
+    "sheep": { "label": "Sheep", "kind": "resource", "faction": "villagers", "count": 3, "mood": "neutral", "tags": ["livestock"], "links": [], "actor": { "sprite": "sheep", "color": "original", "clip": "idle", "size": 0.01425 } },
+    "red-archer": { "label": "Red Archer", "kind": "group", "faction": "empire", "count": 1, "mood": "wary", "tags": ["guard", "ranged"], "links": [], "actor": { "sprite": "archer", "color": "red", "clip": "idle", "size": 0.012 } },
+    "red-warriors": { "label": "Red Warriors", "kind": "group", "faction": "empire", "count": 3, "mood": "wary", "tags": ["guard"], "links": [], "actor": { "sprite": "warrior", "color": "red", "clip": "idle", "size": 0.016 } },
+    "blue-warriors": { "label": "Blue Warriors", "kind": "group", "faction": "yours", "count": 3, "mood": "friendly", "tags": ["crew"], "links": [], "actor": { "sprite": "warrior", "color": "blue", "clip": "idle", "size": 0.016 } },
+    "hut": { "label": "Hut", "kind": "resource", "faction": "villagers", "count": 1, "mood": "neutral", "tags": ["building", "shelter"], "links": [], "prop": { "asset": "factions-knights-buildings-house-house-yellow", "crop": [10, 24, 108, 148], "width": 1.25, "anchor": 0.92, "facesInland": true } },
+    "stone-tower": { "label": "Stone tower", "kind": "resource", "faction": "empire", "count": 1, "mood": "neutral", "tags": ["building", "lookout"], "links": [], "prop": { "asset": "factions-knights-buildings-tower-tower-red", "crop": [7, 52, 114, 183], "width": 1.28, "anchor": 0.92, "facesInland": true, "roofPixelY": 47 } },
+    "pines": { "label": "Pines", "kind": "resource", "faction": "neutral", "count": 2, "mood": "neutral", "tags": ["trees", "wood"], "links": [], "prop": { "pine": true } }
+  },
+  "places": {
+    "pasture": { "label": "Pasture", "kind": "place", "faction": "villagers", "count": 1, "mood": "friendly", "tags": ["livestock"], "links": [], "ground": "land", "slots": {
+      "keeper": { "label": "Keeper", "occupant": "villager", "points": [{ "x": -0.33, "y": -0.30 }] },
+      "flock": { "label": "Flock", "occupant": "sheep", "points": [{ "x": 0.37, "y": -0.42, "phaseMs": 110 }, { "x": -0.10, "y": 0.53, "phaseMs": 260 }, { "x": 0.55, "y": 0.24, "phaseMs": 420 }] }
+    } },
+    "homestead": { "label": "Homestead", "kind": "place", "faction": "villagers", "count": 1, "mood": "friendly", "tags": ["home"], "links": [], "ground": "land", "slots": {
+      "shelter": { "label": "Shelter", "occupant": "hut", "points": [{ "x": -0.25, "y": -0.22 }] },
+      "resident": { "label": "Resident", "occupant": "villager", "points": [{ "x": 0.35, "y": 0.30, "phaseMs": 140 }] }
+    } },
+    "woodlot": { "label": "Woodlot", "kind": "place", "faction": "villagers", "count": 1, "mood": "friendly", "tags": ["woodcutting"], "links": [], "ground": "land", "alignInland": true, "phasePerColumn": true, "slots": {
+      "trees": { "label": "Trees", "occupant": "pines", "points": [{ "x": 0.35, "y": -0.40, "width": 0.88 }, { "x": 0.48, "y": 0.30, "width": 0.72 }] },
+      "workers": { "label": "Workers", "occupant": "woodcutters", "points": [{ "x": -0.40, "y": -0.40 }, { "x": -0.28, "y": 0.30, "phaseMs": 220 }] }
+    } },
+    "watchtower": { "label": "Watchtower", "kind": "place", "faction": "empire", "count": 1, "mood": "wary", "tags": ["lookout"], "links": [], "ground": "land", "phasePerColumn": true, "slots": {
+      "structure": { "label": "Structure", "occupant": "stone-tower", "points": [{ "x": 0, "y": 0 }] },
+      "rooftop": { "label": "Rooftop", "occupant": "red-archer", "on": "structure", "points": [{ "x": 0, "y": 0 }] }
+    } },
+    "guard-post": { "label": "Warrior post", "kind": "place", "faction": "empire", "count": 1, "mood": "wary", "tags": ["guard-post"], "links": [], "ground": "land", "keepGroundProps": true, "slots": {
+      "garrison": { "label": "Garrison", "occupant": "red-warriors", "points": [{ "x": 0, "y": -0.48 }, { "x": -0.42, "y": 0.30, "phaseCycle": 0.3333333333333333 }, { "x": 0.42, "y": 0.30, "phaseCycle": 0.6666666666666666 }] }
+    } },
+    "forest": { "label": "Forest", "kind": "place", "faction": "neutral", "count": 1, "mood": "neutral", "tags": ["trees"], "links": [], "ground": "land", "keepGroundProps": true, "slots": {} },
+    "rowboat": { "label": "Rowboat", "kind": "place", "faction": "yours", "count": 1, "mood": "neutral", "tags": ["transport"], "links": [], "ground": "water", "slots": {} }
+  }
+}

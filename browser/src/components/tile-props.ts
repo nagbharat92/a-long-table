@@ -5,8 +5,8 @@ import { HEX_WIDTH, type HexTileGeometry } from './hex-tile';
 type Sprite = { image: HTMLImageElement; asset: LibraryAsset };
 export type TilePropArt = ReadonlyMap<string, Sprite>;
 type Crop = readonly [number, number, number, number];
-type Prop = { id: string; crop: Crop; x: number; y: number; width: number };
-type Variant = { id: string; label: string; props: readonly Prop[] };
+export type TileProp = { id: string; crop: Crop; x: number; y: number; width: number };
+type Variant = { id: string; label: string; props: readonly TileProp[] };
 type Ground = 'land' | 'beach' | 'water';
 
 const tuft: Crop = [22, 23, 22, 23];
@@ -14,14 +14,14 @@ const bush: Crop = [11, 17, 42, 32];
 const tallGrass: Crop = [20, 15, 32, 35];
 const pebble: Crop = [24, 19, 20, 18];
 const rock: Crop = [46, 54, 32, 23];
-const pine = (x: number, y: number, width: number): Prop =>
+export const pineTileProp = (x: number, y: number, width: number): TileProp =>
   ({ id: 'resources-trees-tree-idle', crop: [42, 4, 112, 174], x, y, width });
 export const treeTileVariants = [
-  { id: 'lone-pine', label: 'Lone pine', props: [pine(-.12, -.04, 1.48)] },
-  { id: 'pine-pair', label: 'Pine pair', props: [pine(-.44, -.13, 1.26), pine(.27, .13, 1.03)] },
+  { id: 'lone-pine', label: 'Lone pine', props: [pineTileProp(-.12, -.04, 1.48)] },
+  { id: 'pine-pair', label: 'Pine pair', props: [pineTileProp(-.44, -.13, 1.26), pineTileProp(.27, .13, 1.03)] },
   { id: 'pine-grove', label: 'Pine grove', props: [
-    pine(-.34, -.56, 1.07), pine(.36, -.43, 1.22), pine(-.62, .08, .96),
-    pine(.16, .15, 1.11), pine(-.19, .45, .90),
+    pineTileProp(-.34, -.56, 1.07), pineTileProp(.36, -.43, 1.22), pineTileProp(-.62, .08, .96),
+    pineTileProp(.16, .15, 1.11), pineTileProp(-.19, .45, .90),
   ] },
 ] as const satisfies readonly Variant[];
 
@@ -65,9 +65,9 @@ export const tilePropVariants = {
   ],
 } as const satisfies Record<Ground, readonly Variant[]>;
 
-async function loadProps(variants: readonly Variant[], signal?: AbortSignal) {
+export async function loadTilePropSprites(props: readonly TileProp[], signal?: AbortSignal) {
   const pack = await loadPackArt(signal);
-  const ids = new Set(variants.flatMap(variant => variant.props.map(prop => prop.id)));
+  const ids = new Set(props.map(prop => prop.id));
   return new Map(await Promise.all([...ids].map(async id => {
     const asset = pack.get(id);
     const image = new Image();
@@ -79,11 +79,11 @@ async function loadProps(variants: readonly Variant[], signal?: AbortSignal) {
 }
 
 export function loadTileProps(signal?: AbortSignal) {
-  return loadProps(Object.values(tilePropVariants).flat(), signal);
+  return loadTilePropSprites(Object.values(tilePropVariants).flat().flatMap<TileProp>(variant => variant.props), signal);
 }
 
 export function loadTreeTileArt(signal?: AbortSignal) {
-  return loadProps(treeTileVariants, signal);
+  return loadTilePropSprites(treeTileVariants.flatMap(variant => variant.props), signal);
 }
 
 const cached = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>();
@@ -122,6 +122,26 @@ function spriteFrame({ image, asset }: Sprite, crop: Crop, color: string | undef
   return canvas;
 }
 
+export function drawPlacedTileProp(ctx: CanvasRenderingContext2D, art: TilePropArt, prop: TileProp, at: { x: number; y: number },
+  scale: number, elapsed: number, { anchor = .87, tint, paced = false, mirrored = false }:
+    { anchor?: number; tint?: string; paced?: boolean; mirrored?: boolean } = {},
+) {
+  const sprite = art.get(prop.id);
+  if (!sprite) throw new Error(`Missing tile prop art: ${prop.id}`);
+  const image = spriteFrame(sprite, prop.crop, tint, elapsed, paced);
+  const w = Math.max(1, Math.round(prop.width * scale));
+  const h = Math.max(1, Math.round(w * image.height / image.width));
+  const y = Math.round(at.y - h * anchor);
+  if (mirrored) {
+    ctx.save();
+    ctx.translate(at.x, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(image, Math.round((mirrored ? 0 : at.x) - w / 2), y, w, h);
+  if (mirrored) ctx.restore();
+  return { x: Math.round(at.x - w / 2), y, width: w, height: h };
+}
+
 export function drawTileProps(
   ctx: CanvasRenderingContext2D, art: TilePropArt, tile: HexTileGeometry, variant: number,
   toScreen: (point: HexTileGeometry['mark']) => { x: number; y: number },
@@ -135,8 +155,9 @@ export function drawTileProps(
 export function drawTreeTileProps(
   ctx: CanvasRenderingContext2D, art: TilePropArt, tile: HexTileGeometry, variant: typeof treeTileVariants[number],
   toScreen: (point: HexTileGeometry['mark']) => { x: number; y: number }, scale: number, elapsed = 0, rotation = 0,
+  hit?: (bounds: ReturnType<typeof drawPlacedTileProp>) => void,
 ) {
-  drawProps(ctx, art, tile, variant, toScreen, scale, elapsed, rotation, false, true);
+  drawProps(ctx, art, tile, variant, toScreen, scale, elapsed, rotation, false, true, hit);
 }
 
 export function treeWindPhase(x: number, y: number, index: number) {
@@ -146,7 +167,7 @@ export function treeWindPhase(x: number, y: number, index: number) {
 
 function drawProps(ctx: CanvasRenderingContext2D, art: TilePropArt, tile: HexTileGeometry, recipe: Variant,
   toScreen: (point: HexTileGeometry['mark']) => { x: number; y: number }, scale: number, elapsed: number, rotation: number,
-  tint: boolean, staggerTrees = false,
+  tint: boolean, staggerTrees = false, hit?: (bounds: ReturnType<typeof drawPlacedTileProp>) => void,
 ) {
   const center = tile.top.reduce((sum, p) => ({ x: sum.x + p.x / 6, y: sum.y + p.y / 6 }), { x: 0, y: 0 });
   const size = (tile.top[1].x - tile.top[5].x) / HEX_WIDTH;
@@ -159,10 +180,9 @@ function drawProps(ctx: CanvasRenderingContext2D, art: TilePropArt, tile: HexTil
   ctx.imageSmoothingEnabled = false;
   for (const { prop, at, index } of placements) {
     const time = staggerTrees ? elapsed + treeWindPhase(center.x, center.y, index) : elapsed;
-    const image = spriteFrame(art.get(prop.id)!, prop.crop, tint ? tile.palette.top : undefined, time, staggerTrees);
-    const w = Math.max(1, Math.round(prop.width * size * scale));
-    const h = Math.max(1, Math.round(w * image.height / image.width));
-    ctx.drawImage(image, Math.round(at.x - w / 2), Math.round(at.y - h * (tile.terrain === 'water' ? .5 : .87)), w, h);
+    const bounds = drawPlacedTileProp(ctx, art, prop, at, size * scale, time,
+      { anchor: tile.terrain === 'water' ? .5 : .87, tint: tint ? tile.palette.top : undefined, paced: staggerTrees });
+    hit?.(bounds);
   }
   ctx.restore();
 }

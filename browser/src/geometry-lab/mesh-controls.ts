@@ -2,7 +2,7 @@ import { createLabToggle } from '../pilot/lab-workspace';
 import { choices, el, section, slider } from '../pilot/ui';
 
 export type MeshDeformation = { method: 'existing' | 'mesh'; strength: number };
-export type MeshView = { wire: boolean; constraints: boolean; canonicalView: boolean; extrusion: number };
+export type MeshView = { wire: boolean; constraints: boolean; canonicalView: boolean };
 export type MeshSettings = MeshDeformation & MeshView;
 type Controls = Pick<MeshSettings, 'strength' | 'wire' | 'constraints'> & { method?: MeshDeformation['method'] };
 

@@ -2,32 +2,49 @@ import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 
 export const geometryTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-export const geometryPanel = (page: Page, name: 'Texturing' | 'Composition') =>
+export async function geometrySnapshot<T>(page: Page): Promise<T> {
+  const state = await page.evaluate(() => window.__pilot?.snapshot() as T | undefined);
+  if (state !== undefined) return state;
+  await expect(page.getByRole('img', { name: 'Reference geometry', exact: true })).toBeVisible();
+  return page.evaluate(() => window.__pilot?.snapshot() as T);
+}
+export const geometryPanel = (page: Page, name: 'Geometry' | 'Texturing' | 'Composition') =>
   page.getByRole('tabpanel', { name, exact: true });
 export const geometryImport = (page: Page, mode: 'Texturing' | 'Composition') =>
   geometryPanel(page, mode).getByLabel('Import PNGs', { exact: true });
 export const artworkOption = (page: Page, mode: 'Texturing' | 'Composition', filename: string, status: 'Preparing' | 'Ready' | 'Needs review') =>
   geometryPanel(page, mode).getByRole('listbox', { name: 'Artwork library' })
     .getByRole('option', { name: `${filename} ${status}`, exact: true });
-export const advancedCorrections = (page: Page) =>
-  geometryPanel(page, 'Texturing').locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Advanced corrections$/ }) });
+export const geometryDisclosure = (page: Page, panel: 'Geometry' | 'Texturing' | 'Composition', name: string) =>
+  geometryPanel(page, panel).locator('summary').and(page.getByText(name, { exact: true })).locator('..');
+export const advancedCorrections = (page: Page) => geometryDisclosure(page, 'Texturing', 'Advanced corrections');
 
-export async function openAdvancedCorrections(page: Page) {
-  const advanced = advancedCorrections(page);
-  const summary = advanced.getByText('Advanced corrections', { exact: true });
+async function openDisclosure(disclosure: ReturnType<typeof geometryDisclosure>) {
+  const summary = disclosure.locator(':scope > summary');
   await expect(summary).toBeVisible();
-  if (!(await advanced.evaluate(node => (node as HTMLDetailsElement).open))) await summary.click();
-  await expect(advanced).toHaveJSProperty('open', true);
+  if (!(await disclosure.evaluate(node => (node as HTMLDetailsElement).open))) await summary.click();
+  await expect(disclosure).toHaveJSProperty('open', true);
 }
 
-export async function downloadGeometryReference(page: Page, label = 'Export canonical geometry reference') {
+export const openGeometryDisclosure = (page: Page, name: 'Bevel' | 'Elevation' | 'Water' | 'Geometry information') =>
+  openDisclosure(geometryDisclosure(page, 'Geometry', name));
+export const openAdvancedCorrections = (page: Page) => openDisclosure(advancedCorrections(page));
+export const openArtworkActions = (page: Page, panel: 'Texturing' | 'Composition' = 'Composition') =>
+  openDisclosure(geometryDisclosure(page, panel, 'Artwork actions'));
+export const canonicalExportName = 'Export canonical geometry reference';
+
+export const artworkReference = (page: Page) => page.evaluate(() =>
+  (window.__pilot?.snapshot() as { texturing: { reference?: { topology: string; referenceExtrusion: number } } }).texturing.reference,
+);
+
+export async function downloadGeometryReference(page: Page) {
   await openAdvancedCorrections(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: label, exact: true }).click(),
+    page.getByRole('button', { name: canonicalExportName, exact: true }).click(),
   ]);
   const path = await download.path();
-  if (!path) throw new Error(`Missing download for ${label}`);
+  if (!path) throw new Error(`Missing download for ${canonicalExportName}`);
   return readFile(path);
 }
 

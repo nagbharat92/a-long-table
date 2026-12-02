@@ -10,6 +10,9 @@ import { drawShallowWater, drawTerrainTile, drawTerrainTileDetails, hexTileGeome
 import { action, el, section } from '../pilot/ui';
 import { viewBar, viewChoices } from '../pilot/view-hud';
 import { projectLandVertex } from '../world-family/core/landform-study';
+import { compatibleOccupants, drawTileRecipe, loadTileRecipeArt, resolveTile, tileRecipeChoices,
+  type ResolvedTileRecipe, type TileFields, type TileHit, type TileRecipeArt } from '../components/tile-recipes';
+import { createTileInspector, hitTileItem } from '../pilot/tile-inspector';
 import './hex-library.css';
 
 const mountainRockRecipes = terrainTileVariants.mountain;
@@ -21,6 +24,8 @@ type ScalePawn = Awaited<ReturnType<ReturnType<typeof createCharacterArt>['load'
 const pawnAnchor = { x: .70, y: .20, z: HEX_TILE_TYPES.land.height };
 const islandIndex = terrains.length;
 const treeIndex = islandIndex + 1;
+const recipeIndex = treeIndex + 1;
+const recipePreview = [previews[terrains.indexOf('land')]];
 type Projection = 'oblique' | 'plan';
 const directions = [[1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1]] as const;
 const islandLayout: readonly [number, number, Terrain][] = [
@@ -57,7 +62,9 @@ function paint(canvas: HTMLCanvasElement, tiles: typeof previews, projection: Pr
   waves?: { foam: WaterFoam; elapsed: number; stagger: boolean; joined: boolean },
   rocks?: readonly HTMLImageElement[], rockVariant = 0,
   props?: { art: TilePropArt; variant: number; elapsed: number },
-  trees?: { art: TilePropArt; variant: TreeTileVariantId; pawn?: ScalePawn; elapsed?: number }) {
+  trees?: { art: TilePropArt; variant: TreeTileVariantId; pawn?: ScalePawn; elapsed?: number },
+  recipe?: { art: TileRecipeArt; tile: ResolvedTileRecipe; elapsed: number; hit?: (item: TileHit) => void },
+) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const project = (point: typeof previews[number]['mark']) => projectLandVertex(point, projection);
@@ -70,6 +77,10 @@ function paint(canvas: HTMLCanvasElement, tiles: typeof previews, projection: Pr
       const base = project({ x: tree.x, y: tree.y, z: HEX_TILE_TYPES.land.height });
       points.push({ ...base, x: base.x - tree.width / 2, y: base.y - tree.width * tree.crop[3] / tree.crop[2] * .87 },
         { ...base, x: base.x + tree.width / 2 });
+    }
+    if (tiles === recipePreview) {
+      const base = project({ x: 0, y: 0, z: HEX_TILE_TYPES.land.height });
+      points.push({ ...base, y: base.y - 2.45 }, { ...base, x: base.x - 1.55 }, { ...base, x: base.x + 1.55 });
     }
   }
   const left = Math.min(...points.map(p => p.x)), right = Math.max(...points.map(p => p.x));
@@ -102,7 +113,7 @@ function paint(canvas: HTMLCanvasElement, tiles: typeof previews, projection: Pr
   const drawOrder = tiles === shoreSample ? tiles : [...tiles].sort((a, b) =>
     project({ ...a.mark, z: 0 }).z - project({ ...b.mark, z: 0 }).z);
   for (const tile of drawOrder) {
-    const placement = tiles === shoreSample || tiles === treePreview ? undefined : tile.terrain === 'mountain'
+    const placement = tiles === shoreSample || tiles === treePreview || tiles === recipePreview ? undefined : tile.terrain === 'mountain'
       ? { variant: mountainVariants.get(tile) ?? rockVariant, turn: 0 }
       : tiles === island ? islandProps.get(tile) : { variant: props?.variant ?? 0, turn: 0 };
     drawTerrainTile(ctx, tile, project, position, { art: { rocks, props: props?.art, trees: trees?.art }, scale,
@@ -119,6 +130,8 @@ function paint(canvas: HTMLCanvasElement, tiles: typeof previews, projection: Pr
       trees.pawn.draw(ctx, { ...at, size: scale * .015 * boatRiderScale('pawn') });
     }
   }
+  if (recipe) drawTileRecipe(ctx, { x: 0, y: 0, height: HEX_TILE_TYPES.land.height, col: 0 }, recipe.tile, recipe.art,
+    recipe.elapsed, { project, position, scale, facesInland: () => false, inlandXSign: () => 1 }, 0, recipe.hit);
 }
 
 function previewCanvas(width: number, height: number) {
@@ -179,9 +192,17 @@ export function createHexLibrary(signal: AbortSignal) {
   const showPawn = checkbox('Show Pawn for scale', true, treeSettings);
   const propStatus = el('p', 'p-muted');
   propStatus.setAttribute('role', 'status');
+  const recipeControls = el('div', 'lab-tile-recipe-controls');
+  const inspector = createTileInspector(signal);
+  const recipeChoices = tileRecipeChoices;
+  const draftOverrides = new Map<string, Record<string, string | null>>();
+  const recipeHits: TileHit[] = [];
+  let recipeArt: TileRecipeArt | undefined;
+  let recipePending = false;
+  let resolvedRecipe: ResolvedTileRecipe | undefined;
   rockSettings.append(rockStatus);
   waveSettings.append(status);
-  controls.append(rockSettings, waveSettings, treeSettings, propStatus);
+  controls.append(rockSettings, waveSettings, treeSettings, recipeControls, propStatus, inspector.card);
 
   let selected = 0;
   let selectedTree: TreeTileVariantId = 'lone-pine';
@@ -226,6 +247,24 @@ export function createHexLibrary(signal: AbortSignal) {
   paint(islandThumbnail, island, 'oblique');
   islandButton.append(islandThumbnail, el('span', '', 'Small island'));
   lineup.append(islandButton);
+  const recipeButtons = recipeChoices.map(([id, place], index) => {
+    const thumbnail = previewCanvas(76, 62);
+    paint(thumbnail, recipePreview, 'oblique');
+    const button = action('', () => { selected = recipeIndex + index; inspector.hide(); render(); }, signal, 'lab-unit');
+    button.append(thumbnail, el('span', '', place.label));
+    lineup.append(button);
+    return { id, place, button, thumbnail };
+  });
+  function showRecipeInspect(fields: TileFields | undefined = resolvedRecipe?.place, opener?: HTMLElement) {
+    if (!fields || !resolvedRecipe) return;
+    inspector.show(fields, { related: [resolvedRecipe.place, ...new Set([...resolvedRecipe.slots.values()].map(item => item.occupant))], opener });
+  }
+  hero.addEventListener('click', event => {
+    if (selected < recipeIndex || !resolvedRecipe) return;
+    const rect = hero.getBoundingClientRect();
+    showRecipeInspect(hitTileItem(recipeHits, (event.clientX - rect.left) * hero.width / rect.width,
+      (event.clientY - rect.top) * hero.height / rect.height));
+  }, { signal });
   const rockTiles = mountainRockRecipes.map(({ label }, index) => {
     const thumbnail = previewCanvas(164, 120);
     const button = action('', () => { selectedRock = index; draw(); }, signal, 'lab-unit');
@@ -235,6 +274,14 @@ export function createHexLibrary(signal: AbortSignal) {
   });
   function draw() {
     const isIsland = selected === islandIndex;
+    if (selected >= recipeIndex) {
+      recipeHits.length = 0;
+      paint(hero, recipePreview, projection, undefined, undefined, 0, undefined, undefined,
+        recipeArt && resolvedRecipe && { art: recipeArt, tile: resolvedRecipe, elapsed: reduced.matches ? 0 : elapsed,
+          hit: item => recipeHits.push(item) });
+      rockVariants.hidden = true;
+      return;
+    }
     if (selected === treeIndex) {
       paint(hero, treePreview, projection, undefined, undefined, 0, undefined,
         trees && { art: trees, variant: selectedTree, pawn: showPawn.checked ? pawn : undefined, elapsed: reduced.matches ? 0 : elapsed });
@@ -283,21 +330,65 @@ export function createHexLibrary(signal: AbortSignal) {
   function render() {
     const isIsland = selected === islandIndex;
     const isTree = selected === treeIndex;
+    const currentRecipe = recipeButtons[selected - recipeIndex];
     const terrain = terrains[selected];
     const tile = HEX_TILE_TYPES[terrain];
     const propGroup = terrain !== 'mountain' ? propGroups.get(terrain) : undefined;
     const shore = Boolean(propGroup?.length && terrain === 'water' && selectedProp.water === 1);
-    name.textContent = isTree ? 'Trees' : isIsland ? 'Small island' : tile.label;
-    height.textContent = isTree ? treeTileVariants.find(recipe => recipe.id === selectedTree)!.label
+    name.textContent = currentRecipe?.place.label ?? (isTree ? 'Trees' : isIsland ? 'Small island' : tile.label);
+    height.textContent = currentRecipe ? `Grassy land · ${currentRecipe.id}`
+      : isTree ? treeTileVariants.find(recipe => recipe.id === selectedTree)!.label
       : isIsland ? 'Water-exposed edges' : `Height ${tile.height} above sea level`;
     if (terrain && terrain !== 'mountain') height.textContent += ` · ${tilePropVariants[terrain][selectedProp[terrain]].label}`;
     showcase.setAttribute('aria-label', `${name.textContent} preview`);
     buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === selected)));
     islandButton.setAttribute('aria-pressed', String(isIsland));
     treeButton.setAttribute('aria-pressed', String(isTree));
+    recipeButtons.forEach(({ button }, index) => button.setAttribute('aria-pressed', String(selected === recipeIndex + index)));
     waveSettings.hidden = !isIsland;
     rockSettings.hidden = !isIsland && terrains[selected] !== 'mountain';
     treeSettings.hidden = !isTree;
+    recipeControls.hidden = !currentRecipe;
+    if (currentRecipe) {
+      const { id, place } = currentRecipe;
+      const overrides = draftOverrides.get(id) ?? {};
+      resolvedRecipe = resolveTile({ ground: place.ground, recipe: id, occupants: overrides });
+      const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.recipeControl : undefined;
+      function update(slotId: string, value: string | null) {
+        const next = { ...overrides, [slotId]: value };
+        for (const [dependent, slot] of Object.entries(place.slots)) if (slot.on === slotId && value === null) next[dependent] = null;
+        draftOverrides.set(id, next);
+        inspector.hide();
+        render();
+      }
+      const fields = Object.entries(place.slots).map(([slotId, slot]) => {
+        const label = el('label', 'lab-field');
+        const select = el('select');
+        select.dataset.recipeControl = slotId;
+        const options = [['', 'Empty'], ...compatibleOccupants(slot).map(([occupantId, item]) => [occupantId, item.label])];
+        for (const [value, text] of options) {
+          const option = el('option', '', text);
+          option.value = value;
+          select.append(option);
+        }
+        select.value = resolvedRecipe?.slots.get(slotId)?.occupantId ?? '';
+        select.disabled = Boolean(slot.on && !resolvedRecipe?.slots.has(slot.on));
+        select.addEventListener('change', () => update(slotId, select.value || null), { signal });
+        label.append(el('span', '', slot.label), select);
+        return label;
+      });
+      const inspect = action('Inspect tile', () => showRecipeInspect(undefined, inspect), signal);
+      inspect.dataset.recipeControl = 'inspect';
+      const reset = action('Reset occupants', () => { draftOverrides.delete(id); inspector.hide(); render(); }, signal);
+      reset.dataset.recipeControl = 'reset';
+      reset.disabled = !Object.keys(overrides).length;
+      recipeControls.replaceChildren(...fields, inspect, reset);
+      if (focused) [...recipeControls.querySelectorAll<HTMLElement>('[data-recipe-control]')]
+        .find(node => node.dataset.recipeControl === focused && !node.matches(':disabled'))?.focus({ preventScroll: true });
+    } else {
+      resolvedRecipe = undefined;
+      inspector.hide();
+    }
     propVariants.hidden = !propGroup && !isTree;
     if (isTree) {
       propVariants.setAttribute('aria-label', 'Tree tile variations');
@@ -323,6 +414,21 @@ export function createHexLibrary(signal: AbortSignal) {
     cancelAnimationFrame(raf);
     lastFrame = undefined;
     draw();
+    if (visible && !recipeArt && !recipePending) {
+      recipePending = true;
+      if (currentRecipe) propStatus.textContent = 'Loading populated tiles…';
+      void loadCatalog(signal).then(catalog => loadTileRecipeArt(createCharacterArt(catalog), signal)).then(art => {
+        if (signal.aborted) return;
+        recipeArt = art;
+        if (propStatus.textContent === 'Loading populated tiles…') propStatus.textContent = '';
+        for (const { id, place, thumbnail } of recipeButtons) paint(thumbnail, recipePreview, 'oblique',
+          undefined, undefined, 0, undefined, undefined, { art, tile: resolveTile({ ground: place.ground, recipe: id }), elapsed: 0 });
+        render();
+      }, cause => {
+        recipePending = false;
+        if (!signal.aborted) propStatus.textContent = `Populated tiles unavailable: ${cause instanceof Error ? cause.message : String(cause)}`;
+      });
+    }
     if (visible && isTree && !trees && !loadingTrees) {
       loadingTrees = true;
       propStatus.textContent = 'Loading trees…';
@@ -368,7 +474,7 @@ export function createHexLibrary(signal: AbortSignal) {
     if (!visible) return;
     const movingProps = props && (isIsland || terrain === 'water' && selectedProp.water === 2);
     const needsFoam = isIsland && waves.checked || terrain === 'water';
-    if ((isTree && trees && !reduced.matches)
+    if (((currentRecipe && recipeArt || isTree && trees) && !reduced.matches)
       || (movingProps || foam && (isIsland && waves.checked || shore)) && !paused.checked) raf = requestAnimationFrame(animate);
     if (!needsFoam) return;
     if (!foam && !pending) {

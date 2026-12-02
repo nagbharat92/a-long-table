@@ -32,6 +32,9 @@
 }
 .geometry-measurements dd { margin: 0; text-align: right; }
 .geometry-measurement-heading { margin: 8px 0 4px; }
+.p-geometry-lab .geometry-debug > summary { padding-block: 4px; }
+.p-geometry-lab .geometry-debug > .p-section { padding-block-start: var(--lab-property-gap); }
+.p-geometry-lab .geometry-composition-library .geometry-debug > .p-lab-control-row { margin-block: 8px; }
 .geometry-edge-diagnostics { min-width: 0; }
 .geometry-edge-diagnostics summary { cursor: pointer; }
 .geometry-edge-controls { padding-block-start: var(--lab-property-gap); }

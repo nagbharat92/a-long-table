@@ -1,7 +1,9 @@
 import { HEX_BASE_HEIGHT, HEX_RADIUS, HEX_TILE_TYPES, HEX_WIDTH, type Terrain } from '../components/hex-tile';
+import island from './island-tiles.json';
 
 export { HEX_CORNERS, HEX_WIDTH, type Terrain } from '../components/hex-tile';
 export type HexId = `${number},${number}`;
+export function isHexId(id: string): id is HexId { return /^-?\d+,-?\d+$/.test(id); }
 
 export interface Hex {
   readonly id: HexId;
@@ -21,24 +23,7 @@ const directions = [[1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1]] as const
 
 // Sampled from Island Lab seed 902479, then edited to hold the cove,
 // distinct beaches and two rises fixed through playtesting.
-const layout = [
-  '..............',
-  '......#.......',
-  '.....###......',
-  '....####......',
-  '....#######...',
-  '....###mm#bb..',
-  '..######mm##b.',
-  '.b##########b.',
-  '.b##########b.',
-  '.b##mmb#.####.',
-  '.b##m#b...###.',
-  '.b##m#b....##.',
-  '.#####b.......',
-  '.#####........',
-  '..###.........',
-  '..............',
-] as const;
+const layout = island.ground;
 
 export const BOARD_COLUMNS = 14;
 export const BOARD_ROWS = 16;

@@ -5,48 +5,32 @@ import { bindViewportNavigation, constrainCamera, initialViewportCamera, zoomCam
 import '../pilot/viewport-camera.css';
 import {
   addressId, anchor, arrangements, arrangementWater, buildElevatedArrangement, buildFlatArrangement, buildPrimitive,
-  CAMERA_ELEVATION_DEGREES, CAMERA_YAW_DEGREES, ELEVATION_STEP, MAX_EXTRUSION, MAX_LAB_ELEVATION_LEVEL, MIN_LAB_ELEVATION_LEVEL,
-  orthographicProjection, SEA_LEVEL, signedArea, TOLERANCE, type Arrangement, type Face, type Point, type Topology, type Vertex,
+  CAMERA_ELEVATION_DEGREES, CAMERA_YAW_DEGREES, ELEVATION_STEP, MAX_LAB_ELEVATION_LEVEL, MIN_LAB_ELEVATION_LEVEL,
+  center, orthographicProjection, SEA_LEVEL, signedArea, TOLERANCE, type Arrangement, type Point, type Topology, type Vertex,
 } from './geometry';
-import { drawElevation, hoverInk, pickTop } from './elevation-view';
+import { drawElevation, pickTop } from './elevation-view';
+import { BEVEL_SEGMENTS, BEVEL_WIDTH, BLOCK_BEVEL, BLOCK_HEIGHT, buildModularTerrain } from './modular-terrain';
+import { projectBlockArtwork } from './block-artwork';
 import { createArtworkComposition } from './composition';
 import { createCompositionInspector } from './composition-inspector';
 import { createEdgeDiagnostics } from './edge-diagnostics';
 import type { MeshView } from './mesh-controls';
-import { faceColor } from './reference';
+import type { ArtworkProjection } from './reference';
 import { createLandmarkEditor } from './landmark-editor';
 import { createTexturingInspector, type LandmarkSession } from './texturing';
 import './lab.css';
 
 const shapes = [{ value: 'square', label: 'Square' }, { value: 'hex', label: 'Regular hex' }] as const;
-const DEFAULT_EXTRUSION = 0.5;
 const MIN_VIEW_ZOOM = 0.35;
 const REFRAME_MS = 320;
 const SLIDER_SETTLE_MS = 140;
 
-type ScreenWall = { face: Face; points: Point[] };
 type Frame = Point & { scale: number };
 
-function backToFront(walls: readonly ScreenWall[]) {
-  const pending = new Set(walls);
-  const ordered: ScreenWall[] = [];
-  function drawFirst(wall: ScreenWall) {
-    if (!pending.delete(wall)) return;
-    const [, , a, b] = wall.points;
-    for (const other of pending) {
-      const [, , c, d] = other.points;
-      const left = Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x));
-      const right = Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x));
-      if (right - left <= TOLERANCE) continue;
-      const x = (left + right) / 2;
-      const yAt = (p: Point, q: Point) => p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x);
-      // At a shared screen X, a higher top edge is farther away. Top edges never cross in plan.
-      if (yAt(c, d) < yAt(a, b) - TOLERANCE) drawFirst(other);
-    }
-    ordered.push(wall);
-  }
-  walls.forEach(drawFirst);
-  return ordered;
+function disclosure(label: string, ...content: HTMLElement[]) {
+  const details = el('details', 'geometry-debug');
+  details.append(el('summary', '', label), ...content);
+  return details;
 }
 
 function measuredSlider(
@@ -83,7 +67,7 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
       mode = next;
       closeLandmarks(false);
       viewport.setAttribute('aria-describedby', mode === 'composition' ? compositionInspector.helpId : elevationHelp.id);
-      draw();
+      refreshComposition();
     },
   });
   const readShape = params.get('shape');
@@ -94,22 +78,26 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   let arrangement: Arrangement = 'single';
   let pendingArrangement: Arrangement | undefined;
   let yaw = CAMERA_YAW_DEGREES, elevation = CAMERA_ELEVATION_DEGREES;
-  let tile = buildPrimitive(topology, DEFAULT_EXTRUSION);
-  const mesh: MeshView = { wire: false, constraints: false,
-    canonicalView: true, extrusion: tile.extrusion };
-  let layout = buildFlatArrangement(topology, arrangement, tile.extrusion);
+  let blockHeight = BLOCK_HEIGHT.initial;
+  let tile = buildPrimitive(topology, blockHeight);
+  const mesh: MeshView = { wire: false, constraints: false, canonicalView: true };
+  let layout = buildFlatArrangement(topology, arrangement, blockHeight);
   const levels = new Map<string, number>();
   let selectedTile: string | undefined;
   let hoveredTile: string | undefined;
   let pointer: Point | undefined;
   let pressed: (Point & { id: number; dragged: boolean }) | undefined;
-  let terrain = buildElevatedArrangement(topology, arrangement, tile.extrusion, levels);
+  let terrain = buildElevatedArrangement(topology, arrangement, blockHeight, levels);
+  const bevel = { ...BLOCK_BEVEL };
+  let modular = buildModularTerrain(terrain, bevel, blockHeight);
+  let paintLayer = 0;
+  let smoothNormals = false;
   let waterFaces = arrangementWater(terrain);
   let view = initialViewportCamera();
   let framing: Frame;
   let animation = 0, settleTimer = 0;
   let sliderPointer: { id: number; needsFit: boolean } | undefined;
-  let guides = true, showWater = true;
+  let guides = false, showWater = true;
   let landmarkEditor: { panel: ReturnType<typeof createLandmarkEditor>; session: LandmarkSession; resize: ResizeObserver } | undefined;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -169,15 +157,43 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   const units = (value: number) => `${value.toFixed(2)} units`;
   const heightText = (value: number) => value < 0 ? `−${units(-value)}` : units(value);
   const degrees = (value: number) => `${value}°`;
-  const depthControl = measuredSlider('Extrusion', 0, MAX_EXTRUSION, 0.25, DEFAULT_EXTRUSION, units, value => {
-    rebuild(value);
-    settleAfterSlider();
-  }, signal);
-  geometry.append(shapeControl.element, arrangementControl(), depthControl.field);
+  const heightHelp = el('p', 'p-muted');
+  heightHelp.id = 'geometry-block-height-help';
+  const blockHeightControl = measuredSlider('Block Height', BLOCK_HEIGHT.min, BLOCK_HEIGHT.max, BLOCK_HEIGHT.step,
+    blockHeight, units, value => {
+      blockHeight = value;
+      rebuild();
+      settleAfterSlider();
+    }, signal);
+  blockHeightControl.field.querySelector('input')!.setAttribute('aria-describedby', heightHelp.id);
+  geometry.append(shapeControl.element, arrangementControl(), blockHeightControl.field, heightHelp);
 
-  const terrainControls = section('Elevation');
+  const bevelSection = el('div', 'p-section');
+  const bevelHelp = el('p', 'p-muted', 'Width rounds each block. Segments refine the curve. Smooth normals only change Clay shading.');
+  bevelHelp.id = 'geometry-bevel-help';
+  const bevelUnits = (value: number) => `${value.toFixed(3).replace(/0$/, '')} units`;
+  const bevelWidthControls = ([
+    ['top', 'Bevel width'], ['bottom', 'Bottom bevel width'], ['vertical', 'Vertical bevel width'],
+  ] as const).map(([edge, label]) => {
+    const control = measuredSlider(label, BEVEL_WIDTH.min, BEVEL_WIDTH.max, BEVEL_WIDTH.step,
+      BLOCK_BEVEL[edge], bevelUnits, value => {
+        bevel[edge] = value;
+        rebuildBevel();
+        draw();
+      }, signal);
+    control.field.querySelector('input')!.setAttribute('aria-describedby', bevelHelp.id);
+    return control;
+  });
+  const bevelSegments = measuredSlider('Bevel segments', BEVEL_SEGMENTS.min, BEVEL_SEGMENTS.max, 1,
+    BLOCK_BEVEL.segments, String, value => { bevel.segments = value; rebuildBevel(); draw(); }, signal);
+  bevelSegments.field.querySelector('input')!.setAttribute('aria-describedby', bevelHelp.id);
+  const smooth = createLabToggle('Smooth normals', smoothNormals, value => { smoothNormals = value; draw(); }, signal);
+  smooth.input.setAttribute('aria-describedby', bevelHelp.id);
+  bevelSection.append(...bevelWidthControls.map(control => control.field), bevelSegments.field, smooth.element, bevelHelp);
+
+  const terrainControls = el('div', 'p-section');
   const tileElevation = measuredSlider('Selected tile elevation', MIN_LAB_ELEVATION_LEVEL * ELEVATION_STEP,
-    MAX_LAB_ELEVATION_LEVEL * ELEVATION_STEP, ELEVATION_STEP, SEA_LEVEL, heightText, value => {
+    MAX_LAB_ELEVATION_LEVEL * ELEVATION_STEP, BLOCK_HEIGHT.min, SEA_LEVEL, heightText, value => {
       if (selectedTile === undefined) return;
       stopReframe();
       levels.set(selectedTile, Math.round(value / ELEVATION_STEP));
@@ -198,7 +214,7 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     rebuildTerrain();
   }, signal));
 
-  const water = section('Water');
+  const water = el('div', 'p-section');
   const { element: waterLabel, input: waterInput } = createLabToggle('Show water', showWater,
     checked => { showWater = checked; draw(); }, signal);
   const waterHelp = el('span', 'p-sr-only', 'Water covers tiles below sea level. Submerged tiles remain selectable.');
@@ -216,7 +232,7 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     yaw = value; updateMeshCamera();
     settleAfterSlider();
   }, signal);
-  for (const { field } of [depthControl, tileElevation, elevationControl, yawControl]) {
+  for (const { field } of [tileElevation, elevationControl, yawControl, blockHeightControl, ...bevelWidthControls, bevelSegments]) {
     field.querySelector('input')!.addEventListener('pointerdown', event => {
       if (!event.isPrimary || event.button !== 0) return;
       const needsFit = Boolean(animation || settleTimer);
@@ -260,16 +276,17 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     });
   }
   const values = [
-    ...measurements('Per tile', ['Surface area', 'Flat-to-flat width', 'Top vertices', 'Foundation extrusion', 'Column volume']),
+    ...measurements('Per tile', ['Surface area', 'Flat-to-flat width', 'Top vertices', 'Block height', 'Column volume']),
     ...measurements('Arrangement', ['Tile count', 'Combined top surface area']),
   ];
-  workspace.inspector('geometry').append(geometry, terrainControls, water, information);
+  workspace.inspector('geometry').append(geometry, disclosure('Bevel', bevelSection),
+    disclosure('Elevation', terrainControls), disclosure('Water', water), information);
   const composition = createArtworkComposition(signal, refreshComposition);
   const texturing = createTexturingInspector(signal,
     () => selectedTile === undefined ? undefined : { terrain, cellId: selectedTile }, draw,
     { open: openLandmarks, close: closeLandmarks }, composition.save, mesh, meshChanged);
   const libraryActions = {
-    importFiles(files: readonly File[]) { void composition.importFiles(files, topology, tile.extrusion); },
+    importFiles(files: readonly File[]) { void composition.importFiles(files, topology); },
     select: (id: string) => composition.select(id),
     remove: () => { composition.remove(); },
   };
@@ -288,13 +305,34 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   });
   const diagnostics = createEdgeDiagnostics(signal, draw);
   texturing.advanced.append(diagnostics.element);
+  const layerInput = el('select');
+  layerInput.setAttribute('aria-label', 'Layer to paint');
+  layerInput.addEventListener('change', () => { paintLayer = Number(layerInput.value); draw(); }, { signal });
+  const layerField = createLabField('Layer to paint', layerInput);
   workspace.inspector('composition').append(...compositionInspector.sections);
+  compositionInspector.sections[0].append(layerField);
 
   function refreshComposition() {
-    const library = composition.view(terrain, tile.extrusion, mesh);
+    const library = composition.view(terrain);
     compositionInspector.update(library);
     texturingLibrary.update(library);
     texturing.openArtwork(composition.selected);
+    const adjusted = modular.blocks.some(block => block.top - block.bottom !== blockHeight);
+    const heightHint = adjusted ? 'Supporting layers adjust to meet the base.' : '';
+    heightHelp.hidden = !adjusted;
+    if (heightHelp.textContent !== heightHint) heightHelp.textContent = heightHint;
+    const count = Math.max(...modular.blocks.map(block => block.fromTop)) + 1;
+    layerField.hidden = count < 2;
+    layerInput.disabled = !composition.canPlace(terrain);
+    if (layerInput.options.length !== count) {
+      layerInput.replaceChildren(...Array.from({ length: count }, (_, i) => {
+        const option = el('option', '', i === 0 ? 'Top layer' : `Layer ${i + 1}`);
+        option.value = String(i);
+        return option;
+      }));
+      paintLayer = Math.min(paintLayer, count - 1);
+      layerInput.value = String(paintLayer);
+    }
     draw();
   }
 
@@ -395,7 +433,7 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     texturing.refresh();
     refreshComposition();
     const valuesText = [`${tile.area.toFixed(2)} units²`, `${tile.width.toFixed(3)} units`,
-      String(tile.top.vertices.length), units(tile.extrusion), `${(tile.area * (level * ELEVATION_STEP - terrain.foundationBottom)).toFixed(3)} units³`,
+      String(tile.top.vertices.length), units(blockHeight), `${(tile.area * (level * ELEVATION_STEP - terrain.foundationBottom)).toFixed(3)} units³`,
       String(layout.tiles.length), `${layout.area.toFixed(2)} units²`];
     values.forEach((value, i) => { value.textContent = valuesText[i]; });
   }
@@ -403,27 +441,30 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
   function openArrangement(retainArtwork = false) {
     levels.clear();
     selectedTile = undefined;
-    rebuild(tile.extrusion, retainArtwork);
+    rebuild(retainArtwork);
   }
 
-  function rebuild(extrusion: number, retainArtwork = false) {
-    tile = buildPrimitive(topology, extrusion);
-    mesh.extrusion = extrusion;
-    layout = buildFlatArrangement(topology, arrangement, extrusion);
+  function rebuild(retainArtwork = false) {
+    tile = buildPrimitive(topology, blockHeight);
+    layout = buildFlatArrangement(topology, arrangement, blockHeight);
     rebuildTerrain(retainArtwork);
   }
 
   function rebuildTerrain(retainArtwork = false) {
-    terrain = buildElevatedArrangement(topology, arrangement, tile.extrusion, levels);
+    terrain = buildElevatedArrangement(topology, arrangement, blockHeight, levels);
+    rebuildBevel();
     if (retainArtwork) composition.retain(terrain);
     waterFaces = arrangementWater(terrain);
     updateSummary();
-    draw();
+  }
+
+  function rebuildBevel() {
+    modular = buildModularTerrain(terrain, bevel, blockHeight);
   }
 
   function pendingTerrain() {
     return pendingArrangement === undefined ? undefined
-      : buildElevatedArrangement(topology, pendingArrangement, tile.extrusion, new Map());
+      : buildElevatedArrangement(topology, pendingArrangement, blockHeight, new Map());
   }
 
   function finishArrangement() {
@@ -531,10 +572,10 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     const { project, scale, screen } = screenTransform();
     const raised = terrain.cells.some(cell => cell.level !== 0);
     const wallFaces = raised ? terrain.faces.filter(face => face.kind === 'side') : layout.walls;
-    const walls = backToFront(wallFaces.flatMap(face => {
+    const walls = wallFaces.flatMap(face => {
       const projected = face.vertices.map(project);
       return signedArea(projected) > TOLERANCE ? [{ face, points: face.vertices.map(screen) }] : [];
-    }));
+    });
     const top = tile.top.vertices.map(screen);
     return {
       walls, top, anchor: screen(tile.anchor), scale,
@@ -553,9 +594,14 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     return pickTop(terrain, { origin, pixelsPerUnit: scale, width: rect.width, height: rect.height }, { x, y }, project);
   }
 
+  function canPaintLayer(id: string) {
+    return modular.blocks.some(block => block.cellId === id && block.fromTop === paintLayer);
+  }
+
   function updateHover() {
-    const placing = mode === 'composition' && composition.canPlace(terrain, mesh);
-    const next = pointer && !pressed?.dragged && (mode !== 'composition' || placing) ? tileAt(pointer) : undefined;
+    const placing = mode === 'composition' && composition.canPlace(terrain);
+    const hit = pointer && !pressed?.dragged && (mode !== 'composition' || placing) ? tileAt(pointer) : undefined;
+    const next = mode === 'composition' && hit !== undefined && !canPaintLayer(hit) ? undefined : hit;
     const cell = next === undefined ? undefined : terrain.cells.find(cell => addressId(cell.address) === next);
     hoverLabel.hidden = !cell;
     if (cell) {
@@ -579,83 +625,32 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const artwork = composition.projections(terrain, mesh, composition.selected, mode === 'texturing');
+    const artwork = new Map<string, ArtworkProjection>();
     const selection = mode === 'composition' ? undefined : selectedTile;
     const overlays = mode !== 'geometry' ? diagnostics.active() : undefined;
-    if (artwork.size || overlays?.geometry || overlays?.ownership || terrain.cells.some(cell => cell.level !== 0)) {
-      const { project, origin, scale } = screenTransform();
-      const density = pixelWidth / width, verticalDensity = pixelHeight / height;
-      const scene = showWater && waterFaces.length
-        ? { ...terrain, water: true, faces: [...terrain.faces, ...waterFaces] } : terrain;
-      drawElevation(ctx, scene, {
-        width: pixelWidth, height: pixelHeight, origin: { x: origin.x * density, y: origin.y * verticalDensity },
-        pixelsPerUnit: scale * density,
-      }, point => {
-        const result = project(point);
-        return { ...result, y: result.y * verticalDensity / density };
-      }, density, guides, selection, hoveredTile, artwork.size ? artwork : undefined, overlays);
-      return;
-    }
-    const { walls, outline, edges, anchors } = screenGeometry();
-    function path(points: readonly Point[]) {
-      for (const [i, point] of points.entries()) {
-        if (i === 0) ctx.moveTo(point.x, point.y);
-        else ctx.lineTo(point.x, point.y);
-      }
-      ctx.closePath();
-    }
-    ctx.lineWidth = 1.25;
-    ctx.strokeStyle = '#58432f';
-    for (const { face, points } of [...walls, { face: tile.top, points: outline }]) {
-      ctx.beginPath();
-      path(points);
-      ctx.fillStyle = `rgb(${faceColor(face).join(',')})`;
-      ctx.fill();
-      if (guides && face.kind === 'side') {
-        // The top guide is drawn once in the grid pass, after it occludes the walls.
-        ctx.beginPath();
-        ctx.moveTo(points[3].x, points[3].y);
-        for (const point of points.slice(0, 3)) ctx.lineTo(point.x, point.y);
-        ctx.stroke();
+    if (mode !== 'geometry') {
+      const paint = composition.layerArtwork(terrain, mode === 'texturing');
+      const cellOrigins = new Map(terrain.cells.map(({ address }) => [addressId(address), center(topology, address)]));
+      for (const block of modular.blocks) {
+        const entry = paint(block.cellId, block.fromTop);
+        if (!entry) continue;
+        const sample = projectBlockArtwork(entry.study, { ...cellOrigins.get(block.cellId)!, z: block.top },
+          block.top - block.bottom, { ...mesh, wire: mode === 'texturing' && mesh.wire, constraints: mode === 'texturing' && mesh.constraints });
+        if (sample) artwork.set(block.id, sample);
       }
     }
-    if (guides) drawGuides();
-    for (const id of new Set([hoveredTile, selection])) {
-      if (id === undefined) continue;
-      const top = terrain.faces.find(face => face.kind === 'top' && face.cellId === id);
-      if (!top) continue;
-      ctx.beginPath();
-      path(top.vertices.map(screenTransform().screen));
-      ctx.strokeStyle = id === selection ? '#f5d07a' : `rgb(${hoverInk.join(',')})`;
-      ctx.lineWidth = id === selection ? 2 : 1.5;
-      ctx.stroke();
-    }
-
-    function drawGuides() {
-      const vertices = new Map<string, Point>();
-      ctx.beginPath();
-      for (const [a, b] of edges) {
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        for (const point of [a, b]) vertices.set(`${point.x},${point.y}`, point);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#fbebd9';
-      for (const point of vertices.values()) {
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, 3, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      for (const anchor of anchors) {
-        ctx.moveTo(anchor.x - 5, anchor.y);
-        ctx.lineTo(anchor.x + 5, anchor.y);
-        ctx.moveTo(anchor.x, anchor.y - 5);
-        ctx.lineTo(anchor.x, anchor.y + 5);
-      }
-      ctx.stroke();
-    }
+    const surface = modular.scene;
+    const { project, origin, scale } = screenTransform();
+    const density = pixelWidth / width, verticalDensity = pixelHeight / height;
+    const scene = showWater && waterFaces.length
+      ? { ...surface, water: true, faces: [...surface.faces, ...waterFaces] } : surface;
+    drawElevation(ctx, scene, {
+      width: pixelWidth, height: pixelHeight, origin: { x: origin.x * density, y: origin.y * verticalDensity },
+      pixelsPerUnit: scale * density,
+    }, point => {
+      const result = project(point);
+      return { ...result, y: result.y * verticalDensity / density };
+    }, density, guides, selection, hoveredTile, artwork.size ? artwork : undefined, overlays, terrain, smoothNormals);
   }
 
   viewport.addEventListener('pointerdown', event => {
@@ -683,7 +678,8 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
     if (!dragged) {
       const id = tileAt(point);
       if (mode === 'composition') {
-        if (id !== undefined) composition.place(terrain, id, mesh);
+        if (id !== undefined && canPaintLayer(id)) composition.place(terrain, id, paintLayer);
+        else if (id !== undefined) composition.reportMissingLayer(paintLayer);
       } else {
         selectedTile = id;
         updateSummary();
@@ -723,6 +719,7 @@ export function mountGeometryLab(shell: PilotShell, params: URLSearchParams) {
       return { topology, arrangement, layout, terrain, waterFaces, showWater, selectedTile, tile, yaw, elevation, view, guides,
         mode, editingLandmarks: Boolean(landmarkEditor), texturing: texture, composition: composition.snapshot(terrain),
         diagnostics: diagnostics.snapshot(),
+        construction: { preferred: blockHeight, blocks: modular.blocks, foundationBottom: terrain.foundationBottom },
         meshDeformation: { ...mesh, ...texture.deformation },
         reframing: Boolean(animation || settleTimer),
         screen: { ...screen, walls: walls.map(wall => wall.points) } };

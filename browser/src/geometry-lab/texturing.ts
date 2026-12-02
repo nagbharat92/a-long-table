@@ -1,14 +1,15 @@
-import { createLabFileInput, createLabToggle } from '../pilot/lab-workspace';
+import { createLabToggle } from '../pilot/lab-workspace';
 import { action, choices, download, el, section, slider } from '../pilot/ui';
-import { compileArtworkMapping, makeReferenceGeometry, parseReferenceGeometry, type ReferenceGeometrySpec } from './artwork-registration';
-import { artworkPixels, detectArtwork, meshAvailability, meshFallback, newArtworkStudy, prepareArtwork, reviewArtwork, type Display, type LibraryArtwork } from './artwork-study';
+import { compileArtworkMapping, makeReferenceGeometry } from './artwork-registration';
+import { artworkPixels, detectArtwork, meshAvailability, newArtworkStudy, reviewArtwork, type Display, type LibraryArtwork } from './artwork-study';
+import { ARTWORK_DEPTH } from './modular-terrain';
 import { createMeshControls, type MeshView } from './mesh-controls';
 import { addressId, type Point, type Scene } from './geometry';
 import { isValidLandmarkMapping } from './landmarks';
 import { meshEdges, type LandmarkEditorOptions } from './landmark-editor';
 import { createLandmarkRegistration } from './landmark-registration';
 import {
-  createArtworkProjection, createProjectionReference, defaultRegistration, exportProjectionReference,
+  createArtworkProjection, defaultRegistration, exportProjectionReference, isolatedProjectionReference,
   type ProjectionReference, type Registration,
 } from './projection';
 import { DEFAULT_TEXTURE_COVERAGE, MAX_PADDING_DISTANCE, type TextureCoverage } from './texture-coverage';
@@ -256,45 +257,12 @@ export function createTexturingInspector(
 
   const reference = section('Reference');
   const referenceHint = el('p', 'p-muted');
-  const referenceDepth = el('p', 'p-muted');
   const exportButton = action('Export canonical geometry reference', () => { void saveReference(); }, signal);
-  const exportMetadata = action('Export reference JSON', () => {
-    const selected = target();
-    const spec = active().binding?.spec ?? (selected && displayedReference(selected));
-    if (spec) download(`terrain-${spec.topology}-reference.json`,
-      new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }));
-  }, signal);
-  const capture = action('Capture current geometry', () => {
-    const selected = target();
-    if (!active().image || !selected) return;
-    if (active().binding && !window.confirm('Replace this artwork’s reference and reset its landmarks?')) return;
-    setReference(displayedReference(selected));
-  }, signal);
-  const referenceImport = createLabFileInput('Load reference JSON', '.json,application/json');
-  const referenceActions = el('div', 'p-lab-control-row');
-  referenceActions.append(capture, referenceImport.element, exportMetadata);
-  reference.append(referenceDepth, referenceActions, exportButton, referenceHint);
-
-  let importId = 0, exportId = 0, exporting = false;
-
-  function displayedReference(selected: Target) {
-    const { terrain, cellId } = selected;
-    return makeReferenceGeometry(terrain.topology, createProjectionReference(terrain, cellId).depth);
-  }
+  reference.append(exportButton, referenceHint);
+  let exportId = 0, exporting = false;
 
   function currentCorrection() {
     return active().correction;
-  }
-
-  function setReference(spec: ReferenceGeometrySpec) {
-    editor.close();
-    if (!libraryEntry) return;
-    prepareArtwork(libraryEntry.study, spec);
-    libraryEntry.error = undefined;
-    detectionStatus.hidden = true;
-    save();
-    refresh();
-    redraw();
   }
 
   function detect() {
@@ -335,27 +303,6 @@ export function createTexturingInspector(
           : correction?.manual ? 'Manual correction saved.' : 'Detected. Inspect the result before use.';
   }
 
-  referenceImport.input.addEventListener('change', () => {
-    const file = referenceImport.input.files?.[0];
-    referenceImport.input.value = '';
-    if (!file || !active().image) return;
-    const entryAtRequest = libraryEntry;
-    const request = ++importId;
-    void (async () => {
-      try {
-        if (file.size > 64 * 1024) throw new Error('Reference JSON must be under 64 KB.');
-        const spec = parseReferenceGeometry(JSON.parse(await file.text()));
-        if (signal.aborted || request !== importId || libraryEntry !== entryAtRequest) return;
-        if (active().binding && !window.confirm('Replace this artwork’s reference and reset its landmarks?')) return;
-        setReference(spec);
-      } catch (error) {
-        if (signal.aborted || request !== importId) return;
-        notice.hidden = false;
-        notice.textContent = error instanceof Error ? error.message : 'Could not load reference metadata.';
-      }
-    })();
-  }, { signal });
-
   function refresh() {
     const selected = target();
     const hasTarget = selected !== undefined;
@@ -363,12 +310,11 @@ export function createTexturingInspector(
     const { binding } = study;
     refreshMesh();
     refreshCoverage();
-    const canRegister = Boolean(study.image);
+    const canRegister = Boolean(study.image && binding);
     openRegistration.disabled = !canRegister || !binding;
     resetRegistrationLandmarks.disabled = !study.landmarkRegistration;
     showLandmarks.input.disabled = openRegistration.disabled;
-    registrationHelp.textContent = !canRegister ? 'Import a PNG to mark its painted structure.'
-      : !binding ? 'Capture or load the artwork reference first.'
+    registrationHelp.textContent = !canRegister ? 'Import compatible terrain artwork.'
         : 'Mark the painted corners and trace the grass-to-soil edge. These notes do not change the texture.';
     controls.forEach(control => { control.input.disabled = !canRegister; control.set(); });
     reset.disabled = !canRegister;
@@ -379,20 +325,12 @@ export function createTexturingInspector(
     styles.element.querySelectorAll('button')[2].disabled = !study.correction;
     styles.set(study.style);
     landmarkHint.hidden = Boolean(correction);
-    landmarkHint.textContent = !canRegister ? 'Import a PNG to edit landmarks.' : !hasTarget
-      ? 'Select the tile top first.' : !binding ? 'Capture or load the artwork reference first.'
+    landmarkHint.textContent = !canRegister ? 'Import compatible terrain artwork.' : !hasTarget
+      ? 'Select the tile top first.'
         : 'Landmarks need a single square tile and a square reference with visible sides.';
-    capture.disabled = !canRegister || !hasTarget;
-    referenceImport.input.disabled = !canRegister;
     exportButton.disabled = !hasTarget || exporting;
-    exportMetadata.disabled = !binding && !hasTarget;
-    exportMetadata.title = binding ? 'Save the imported artwork’s fixed reference.' : 'Save the selected tile’s reference.';
-    referenceDepth.textContent = binding ? `Artwork reference: ${binding.spec.referenceExtrusion.toFixed(2)} units (${binding.spec.topology})`
-      : 'Artwork reference: not set';
     referenceHint.textContent = exporting ? 'Rendering reference…'
-      : binding && selected && binding.spec.topology !== selected.terrain.topology ? 'Select a tile matching the artwork reference shape.'
-        : canRegister && !binding ? 'Load reference JSON, or capture a tile at the artwork’s intended height.'
-          : hasTarget ? '' : 'Select a tile top to export its reference.';
+      : hasTarget ? '' : 'Select a tile to export its reference.';
     referenceHint.hidden = !referenceHint.textContent;
   }
 
@@ -401,8 +339,8 @@ export function createTexturingInspector(
     const error = meshAvailability(study);
     const selected = target();
     const message = error ?? (study.deformation.method === 'mesh' ? (study.style === 'clay' ? 'Choose Registered or Corrected to show the artwork.'
-      : selected && selected.terrain.topology !== study.binding?.spec.topology ? 'Select terrain matching the artwork reference.'
-        : meshFallback(study, mesh)) : undefined)
+      : selected && selected.terrain.topology !== study.binding?.spec.topology ? 'Select terrain matching the artwork shape.'
+        : undefined) : undefined)
       ?? '0% uses uniform placement. At 100%, structural landmarks reach their targets.';
     meshControls.update({ ...mesh, ...study.deformation }, !error, message);
   }
@@ -414,8 +352,8 @@ export function createTexturingInspector(
     exporting = true;
     refresh();
     try {
-      const stamp = createProjectionReference(selected.terrain, selected.cellId);
-      const spec = makeReferenceGeometry(selected.terrain.topology, stamp.depth);
+      const stamp = isolatedProjectionReference(selected.terrain.topology, ARTWORK_DEPTH);
+      const spec = makeReferenceGeometry(selected.terrain.topology, ARTWORK_DEPTH);
       const blob = await exportProjectionReference(stamp, JSON.stringify(spec));
       if (signal.aborted || request !== exportId) return;
       const cell = selected.terrain.cells.find(candidate => addressId(candidate.address) === selected.cellId);
@@ -433,7 +371,6 @@ export function createTexturingInspector(
   function openArtwork(entry?: LibraryArtwork) {
     if (entry !== libraryEntry) {
       editor.close();
-      importId++;
       libraryEntry = entry;
       updateDetectionStatus();
     }

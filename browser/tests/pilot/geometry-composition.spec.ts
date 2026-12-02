@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { buildElevatedArrangement, Point } from '../../src/geometry-lab/geometry';
 import type { LandmarkRegistration } from '../../src/geometry-lab/landmark-registration';
-import { advancedCorrections, artworkOption, downloadGeometryReference, geometryImport, geometryPanel, geometryTab,
-  openAdvancedCorrections, tintGeometryReference } from './geometry-test-helpers';
+import { advancedCorrections, artworkOption, artworkReference, downloadGeometryReference, geometryDisclosure, geometryImport,
+  geometryPanel, geometrySnapshot, geometryTab, openAdvancedCorrections, openArtworkActions, openGeometryDisclosure,
+  tintGeometryReference } from './geometry-test-helpers';
 
 type State = {
   terrain: ReturnType<typeof buildElevatedArrangement>;
@@ -13,13 +14,13 @@ type State = {
   elevation: number;
   waterFaces: readonly unknown[];
   showWater: boolean;
-  composition: { assignments: Record<string, string>; reference?: { referenceExtrusion: number }; selected?: string;
+  composition: { assignments: Record<string, string>; layerAssignments: Record<string, Record<number, string>>; selected?: string;
     entries: { id: string; name: string; status: string }[] };
-  texturing: { artworkId?: string; landmarks?: readonly Point[]; reference?: { referenceExtrusion: number };
+  texturing: { artworkId?: string; landmarks?: readonly Point[];
     landmarkRegistration?: LandmarkRegistration;
     coverage: { enabled: boolean; distance: number; showFilled: boolean }; deformation: { method: string; strength: number } };
 };
-const state = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as State);
+const state = (page: Page) => geometrySnapshot<State>(page);
 
 test('shares stable artwork instances and terrain across the three Geometry Lab modes', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -31,27 +32,39 @@ test('shares stable artwork instances and terrain across the three Geometry Lab 
   const guides = page.getByRole('checkbox', { name: 'Show geometry guides' });
   const clickTile = async (index: number) => canvas.click({ position: (await state(page)).screen.anchors[index] });
   const assign = async () => (await state(page)).composition.assignments;
-  await expect(guides).toBeChecked();
+  await expect(guides).not.toBeChecked();
   await clickTile(0);
-  const extrusion = page.getByRole('slider', { name: 'Extrusion', exact: true });
-  await expect(extrusion).toHaveValue('0.5');
   await tab('Texturing').click();
   const canonical = await downloadGeometryReference(page);
   const tinted = await tintGeometryReference(page, canonical);
   await tab('Composition').click();
   await expect(page.getByText('Select an artwork, then click a tile to apply it.')).toBeVisible();
-  await expect(button('Shuffle artwork')).toBeDisabled();
+  await expect(geometryPanel(page, 'Composition').getByText('Artwork actions', { exact: true })).toBeHidden();
   await geometryImport(page, 'Composition').setInputFiles([
     ...['tile-a', 'tile-b', 'tile-c'].map(name => ({ name: `${name}.png`, mimeType: 'image/png', buffer: canonical })),
     { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a PNG') },
   ]);
   const tileOption = (name: string) => artworkOption(page, 'Composition', `${name}.png`, 'Ready');
   await expect(tileOption('tile-a')).toHaveAttribute('aria-selected', 'true');
+  for (const mode of ['Composition', 'Texturing'] as const) {
+    await tab(mode).click();
+    const actions = geometryDisclosure(page, mode, 'Artwork actions');
+    await expect(actions.locator('summary')).toBeVisible();
+    await expect(actions).toHaveJSProperty('open', false);
+    const names = mode === 'Composition'
+      ? ['Open in Texturing', 'Remove selected artwork', 'Shuffle artwork'] : ['Remove selected artwork'];
+    for (const name of names) {
+      const action = actions.getByRole('button', { name, exact: true, includeHidden: true });
+      await expect(action).toHaveCount(1);
+      await expect(action).toBeHidden();
+    }
+  }
+  await tab('Composition').click();
+  await openArtworkActions(page);
   await artworkOption(page, 'Composition', 'broken.png', 'Needs review').click();
   await expect(button('Open in Texturing')).toBeDisabled();
   await clickTile(0);
   expect(await assign()).toEqual({});
-  expect((await state(page)).composition.reference?.referenceExtrusion).toBe(.5);
   await tileOption('tile-a').click();
   await clickTile(0);
   const first = await assign();
@@ -74,6 +87,9 @@ test('shares stable artwork instances and terrain across the three Geometry Lab 
   await button('Shuffle artwork').click();
   expect(await assign()).not.toEqual(previous.composition.assignments);
   const shuffled = await state(page);
+  expect(shuffled.composition.layerAssignments).toEqual(Object.fromEntries(
+    Object.entries(shuffled.composition.assignments).map(([id, artwork]) => [id, { 0: artwork }]),
+  ));
   expect(shuffled.terrain).toEqual(previous.terrain);
   expect([shuffled.view, shuffled.yaw, shuffled.elevation]).toEqual([previous.view, previous.yaw, previous.elevation]);
   await arrangement.selectOption('pair');
@@ -112,6 +128,7 @@ test('shares stable artwork instances and terrain across the three Geometry Lab 
   expect(adjusted[1]).not.toEqual(before[1]);
   await tab('Geometry').click();
   await expect(arrangement).toHaveValue('pair');
+  await openGeometryDisclosure(page, 'Elevation');
   await clickTile(0);
   await page.getByRole('slider', { name: 'Selected tile elevation' }).press('ArrowLeft');
   const wet = await state(page);
@@ -125,7 +142,7 @@ test('shares stable artwork instances and terrain across the three Geometry Lab 
   await tab('Geometry').click();
   await button('Regular hex').click();
   await tab('Composition').click();
-  await expect(geometryPanel(page, 'Composition').getByText('Automatic correction is available for square artwork only.')).toBeVisible();
+  await expect(tileOption('tile-a')).toHaveAccessibleDescription(/not compatible with the current tile shape/i);
   await expect(button('Shuffle artwork')).toBeDisabled();
   await clickTile(0);
   expect(await assign()).toEqual({});
@@ -137,8 +154,9 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   const tab = (name: string) => geometryTab(page, name);
   const canvas = page.getByRole('img', { name: 'Reference geometry', exact: true });
   const place = async () => canvas.click({ position: (await state(page)).screen.anchors[0] });
-  const extrusion = page.getByRole('slider', { name: 'Extrusion', exact: true });
+  const blockHeight = page.getByRole('slider', { name: 'Block Height', exact: true });
   const url = page.url();
+  await expect(canvas).toBeVisible();
   const initial = await state(page);
   await place();
   await tab('Texturing').click();
@@ -149,8 +167,8 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   const png = await downloadGeometryReference(page);
   await advanced.getByText('Advanced corrections', { exact: true }).click();
   await tab('Geometry').click();
-  await extrusion.press('ArrowRight');
-  await expect(extrusion).toHaveValue('0.75');
+  await blockHeight.press('ArrowRight');
+  await expect(blockHeight).toHaveValue('1.25');
   await tab('Texturing').click();
 
   // Hold just the first file's decode so both panels can show the transient status without a timing race.
@@ -190,7 +208,7 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   await expect(strength).toHaveValue('100');
   await expect(padding).toHaveValue('12');
   const before = (await state(page)).texturing;
-  expect(before.reference?.referenceExtrusion).toBe(.5);
+  expect(await artworkReference(page)).toMatchObject({ topology: 'square', referenceExtrusion: 2.5 });
   expect(before.landmarks).toHaveLength(7);
   const correction = (name: string) => advanced.getByRole('button', { name, exact: true });
   const done = page.getByRole('button', { name: 'Done', exact: true });
@@ -221,7 +239,7 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   });
   const original = await sourceHash();
   await artworkOption(page, 'Texturing', 'grass-01.png', 'Needs review').click();
-  expect((await state(page)).texturing.reference?.referenceExtrusion).toBe(.75);
+  expect(await artworkReference(page)).toMatchObject({ topology: 'square', referenceExtrusion: 2.5 });
   await tab('Composition').click();
   await expect(artworkOption(page, 'Composition', 'grass-01.png', 'Needs review')).toHaveAttribute('aria-selected', 'true');
   await artworkOption(page, 'Composition', 'embedded.png', 'Ready').click();
@@ -233,7 +251,7 @@ test('prepares a multi-file import once for both modes and restores artwork, not
 
   await page.reload();
   await expect(tab('Geometry')).toHaveAttribute('aria-selected', 'true');
-  await expect(extrusion).toHaveValue('0.5');
+  await expect(blockHeight).toHaveValue('1');
   expect((await state(page)).terrain).toEqual(initial.terrain);
   expect((await state(page)).view).toEqual(initial.view);
   expect((await state(page)).composition.assignments).toEqual({});
@@ -241,6 +259,7 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   await expect(artworkOption(page, 'Composition', 'rejected.png', 'Needs review')).toBeVisible();
   await expect(artworkOption(page, 'Composition', 'grass-01.png', 'Needs review')).toBeVisible();
   await artworkOption(page, 'Composition', 'embedded.png', 'Ready').click();
+  await openArtworkActions(page);
   await page.getByRole('button', { name: 'Open in Texturing', exact: true }).click();
   await expect(advanced).toHaveJSProperty('open', false);
   expect((await state(page)).texturing).toEqual(edited);
@@ -252,6 +271,7 @@ test('prepares a multi-file import once for both modes and restores artwork, not
   ]);
   expect(manualPrompt).toContain('Replace the manually edited landmarks');
   expect((await state(page)).texturing.landmarks).toEqual(edited.landmarks);
+  await openArtworkActions(page, 'Texturing');
   await page.getByRole('button', { name: 'Remove selected artwork', exact: true }).click();
   await tab('Composition').click();
   await expect(artworkOption(page, 'Composition', 'embedded.png', 'Ready')).toHaveCount(0);

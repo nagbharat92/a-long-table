@@ -1,0 +1,4 @@
+.gameplay-tiles-villager {
+  position: absolute;
+  pointer-events: none;
+}

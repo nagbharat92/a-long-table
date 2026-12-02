@@ -2,12 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { LandmarkRegistration } from '../../src/geometry-lab/landmark-registration';
 import type { Point } from '../../src/geometry-lab/geometry';
-import { artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections } from './geometry-test-helpers';
+import { artworkOption, downloadGeometryReference, geometryImport, geometrySnapshot, openAdvancedCorrections, openArtworkActions } from './geometry-test-helpers';
 
 type Lab = { screen: { anchors: Point[] }; texturing: {
   landmarkRegistration?: LandmarkRegistration; landmarks?: readonly Point[];
 } };
-const state = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as Lab);
+const state = (page: Page) => geometrySnapshot<Lab>(page);
 const record = async (page: Page) => (await state(page)).texturing.landmarkRegistration!;
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -28,6 +28,7 @@ test('annotates and traces a library asset without changing its existing project
   const first = artworkOption(page, 'Composition', 'first.png', 'Ready');
   const second = artworkOption(page, 'Composition', 'second.png', 'Ready');
   await expect(first).toHaveAttribute('aria-selected', 'true');
+  await openArtworkActions(page);
   await button(page, 'Open in Texturing').click();
   await openAdvancedCorrections(page);
   // Structural annotations drive the mesh, but should not alter the independent existing projection.
