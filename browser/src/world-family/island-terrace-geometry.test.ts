@@ -40,9 +40,14 @@ describe('quantized V2 terrace mesh integration', () => {
     for (const ascent of island.ascents) {
       expect(ascent.upperHeight).toBe(islandLevelHeights(world)[ascent.upperLevel]);
       expect(ascent.lowerHeight).toBe(islandLevelHeights(world)[ascent.lowerLevel]);
-      expect(ascent.stepCount).toBeGreaterThan(0);
-      expect(ascent.sections.every(section => section.fromHeight === section.toHeight)).toBe(true);
+      expect(ascent.kind).toBe('gully');
+      expect(ascent).not.toHaveProperty('stepCount');
+      expect(ascent.sections.every(section => section.role === 'slope' || section.role === 'pocket')).toBe(true);
+      expect(ascent.sections.every(section => section.fromHeight >= section.toHeight
+        && (section.fromHeight - section.toHeight) / (section.to - section.from) <= 1 / 3 + 1e-8)).toBe(true);
     }
+    expect(island.triangles.every(triangle => triangle.ascentId === undefined
+      || island.ascents.some(ascent => ascent.id === triangle.ascentId && ascent.kind === 'gully'))).toBe(true);
     expect(world).toEqual(before);
   });
 

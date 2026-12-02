@@ -7,6 +7,7 @@ import type { LandTriangle } from './core/landform-study';
 import { surfaceNormal } from './render/surface-projection';
 import { createIslandSurface } from './render/island-surface';
 import { MATERIAL_COLORS } from './render/island-textures';
+import { createIslandAscentSources } from './core/island-ascents';
 
 const projectedArea = (triangles: readonly LandTriangle[]) => triangles
   .filter(triangle => triangle.plane === 'top')
@@ -35,7 +36,7 @@ describe('conditioned terrace-edge integration', () => {
     expect(world).toEqual(before);
   });
 
-  it.each([77, 91, 152941])('changes real inland geometry and height queries while protecting stairs and coast for seed %i', seed => {
+  it.each([77, 91, 152941])('changes real inland geometry and height queries while protecting source reservations and coast for seed %i', seed => {
     const world = generateTerracedIslandWorld(seed), before = structuredClone(world);
     const grid = buildIslandLandform(world, { conditionEdges: false, uplandShoulders: false });
     const island = buildIslandLandform(world, { conditionEdges: true });
@@ -45,6 +46,13 @@ describe('conditioned terrace-edge integration', () => {
     expect(island.placements).toEqual(grid.placements);
     expect(signature(island.triangles.filter(triangle => triangle.ascentId !== undefined)))
       .toEqual(signature(grid.triangles.filter(triangle => triangle.ascentId !== undefined)));
+    const sources = createIslandAscentSources(world);
+    expect(sources).toHaveLength(world.ramps!.length);
+    for (const source of sources) {
+      expect(island.edges.patches.some(patch => patch.polygon.some(point =>
+        point.x > source.bounds.x && point.x < source.bounds.x + source.bounds.width
+        && point.y > source.bounds.y && point.y < source.bounds.y + source.bounds.height))).toBe(false);
+    }
     const landArea = world.cells.reduce((sum, cell) => sum + cell * world.tileSize ** 2, 0);
     expect(projectedArea(island.triangles)).toBeCloseTo(landArea, 5);
     expect(projectedArea(grid.triangles)).toBeCloseTo(landArea, 5);
@@ -80,7 +88,7 @@ describe('conditioned terrace-edge integration', () => {
     expect(world).toEqual(before);
   });
 
-  it('restores grassy lips, soil bands and rock below, retaining stair risers', () => {
+  it('restores grassy lips, soil bands and rock below, retaining ascent retaining-wall materials', () => {
     const world: World = {
       seed: 12, width: 16, height: 16, tileSize: 4, seaLevel: 0,
       generatorVersion: 'rim-fixture', provenance: 'test-fixture',

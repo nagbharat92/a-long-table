@@ -6,6 +6,7 @@ import { generateIslandLandform, islandSurfaceHeight, type IslandLandform } from
 import { activeIslandLandTriangles, classifyTriangleLayer, islandMeshLayers } from './core/island-layers';
 import { createIslandUplandShoulders, islandShoulderHeightAt } from './core/island-upland-shoulders';
 import { openMeshEdges } from './core/mesh-boundaries';
+import { createIslandAscentSources } from './core/island-ascents';
 
 const preserved = [12, 71, 77, 91, 153025, 902479] as const;
 const islands = new Map<number, IslandLandform>();
@@ -28,11 +29,13 @@ function fixture(): World {
 }
 
 describe('restrained attached Upland shoulders', () => {
-  it.each(preserved)('preserves the exact source world, beach/seabed and constrained stair geometry on seed %i', seed => {
+  it.each(preserved)('preserves the exact source world, beach/seabed and unrendered source reservations on seed %i', seed => {
     const island = islands.get(seed)!;
     const baseline = generateIslandLandform(seed, { uplandShoulders: false, naturalAscent: false });
     expect(island.world).toEqual(baseline.world);
     expect(island.ascents).toEqual(baseline.ascents);
+    expect(island.ascents).toEqual([]);
+    expect(createIslandAscentSources(island.world)).toEqual(createIslandAscentSources(baseline.world));
     expect(island.edges).toEqual(baseline.edges);
     expect(island.beach).toEqual(baseline.beach);
     const preservedTriangles = (value: IslandLandform) => value.triangles.filter(triangle =>
@@ -69,7 +72,7 @@ describe('restrained attached Upland shoulders', () => {
         expect(world.elevations![index]).toBe(0);
         expect(island.beach.landSurfaces.has(index)).toBe(false);
         const x = index % world.width, y = Math.floor(index / world.width);
-        for (const { bounds } of island.ascents) {
+        for (const { bounds } of createIslandAscentSources(world)) {
           expect((x + 1) * size > bounds.x - size * 2 && x * size < bounds.x + bounds.width + size * 2
             && (y + 1) * size > bounds.y - size * 2 && y * size < bounds.y + bounds.height + size * 2).toBe(false);
         }

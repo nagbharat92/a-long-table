@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+import { presentationImage } from './island-presentation';
+
+for (const seed of [902497, 902498, 902500, 902502, 5, 19]) {
+  test(`all eligible beaches join the commons on seed ${seed}, including flat islands`, async ({ page }) => {
+    await page.goto(`/#/island?version=v2&seed=${seed}&view=2&water=still&mainRoad=1`);
+    const canvas = page.locator('[data-island-surface="true"]');
+    await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+    const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
+      mainRoad: { beaches: number; routes: { beachId: number;
+        mouth: { inlandLength: number; sandLength: number; outward: { x: number; y: number } } }[]; unconnected: unknown[];
+        uplandRoutes: unknown[]; commons: { center: { x: number; y: number }; radius: number } };
+    }).mainRoad);
+    expect(network.beaches).toBeGreaterThan(0);
+    expect(network.routes).toHaveLength(network.beaches);
+    expect(new Set(network.routes.map(route => route.beachId)).size).toBe(network.beaches);
+    expect(network.unconnected).toEqual([]);
+    for (const route of network.routes) {
+      expect(route.mouth.inlandLength).toBeGreaterThan(0);
+      expect(route.mouth.sandLength).toBeGreaterThanOrEqual(4);
+      expect(route.mouth.sandLength).toBeLessThanOrEqual(8);
+      expect(Math.hypot(route.mouth.outward.x, route.mouth.outward.y)).toBeCloseTo(1, 6);
+    }
+    expect(network.commons.radius).toBe(12);
+    await expect(page.getByLabel('Main road status')).toContainText(
+      `${network.beaches} of ${network.beaches} eligible beaches connected to the village commons`);
+    if (seed === 5 || seed === 19) {
+      expect(network.uplandRoutes).toEqual([]);
+      await expect(page.getByLabel('Main road status')).toContainText('without a gully approach');
+    }
+  });
+}
+
+test('tiny shores do not generate roads on seed 902486', async ({ page }) => {
+  await page.goto('/#/island?version=v2&seed=902486&view=2&water=still&mainRoad=1');
+  const canvas = page.locator('[data-island-surface="true"]');
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  await expect(page.getByLabel('Main road status')).toContainText('4 of 4 eligible beaches');
+  await expect(page.getByLabel('Main road status')).toContainText('3 small shores left without roads');
+  const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
+    mainRoad: { beaches: number; skippedBeaches: number; routes: unknown[]; uplandRoutes: unknown[];
+      commons: { radius: number } };
+  }).mainRoad);
+  expect(network.beaches).toBe(4);
+  expect(network.skippedBeaches).toBe(3);
+  expect(network.routes).toHaveLength(4);
+  expect(network.uplandRoutes).toHaveLength(1);
+  expect(network.commons.radius).toBe(12);
+});
+
+test('main road is opt-in, visible, reversible and reproducible without changing terrain', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/#/island?version=v2&seed=902479&water=still');
+  const canvas = page.locator('[data-island-surface="true"]');
+  await expect(canvas).toHaveAttribute('data-presentation', 'webgl');
+  await expect(canvas).toHaveAttribute('data-main-road', 'off');
+  const baseline = await presentationImage(canvas);
+  const geometry = await canvas.getAttribute('data-triangles');
+  const toggle = page.getByRole('checkbox', { name: 'Main road prototype', exact: true });
+  await toggle.check();
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  const road = await presentationImage(canvas);
+  expect(road).not.toBe(baseline);
+  await expect(page.getByLabel('Main road status')).toContainText('4-unit width');
+  await expect(page.getByLabel('Main road status')).toContainText('3 of 3 eligible beaches connected to the village commons');
+  const network = await page.evaluate(() => (window.__pilot!.snapshot() as {
+    mainRoad: { beaches: number; routes: { beachId: number }[]; unconnected: unknown[];
+      commons: { radius: number; entrances: unknown[] }; uplandRoutes: unknown[] };
+  }).mainRoad);
+  expect(network.beaches).toBe(3);
+  expect(network.routes).toHaveLength(3);
+  expect(new Set(network.routes.map(route => route.beachId)).size).toBe(3);
+  expect(network.unconnected).toEqual([]);
+  expect(network.commons.radius).toBe(12);
+  expect(network.commons.entrances.length).toBeGreaterThanOrEqual(2);
+  expect(network.uplandRoutes).toHaveLength(1);
+  await expect(canvas).toHaveAttribute('data-triangles', geometry!);
+  await toggle.uncheck();
+  await expect(canvas).toHaveAttribute('data-main-road', 'off');
+  expect(await presentationImage(canvas)).toBe(baseline);
+  await toggle.check();
+  expect(await presentationImage(canvas)).toBe(road);
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  expect(await presentationImage(canvas)).toBe(road);
+  await page.getByRole('button', { name: 'Rotate island right', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-turning', 'false');
+  await expect(canvas).toHaveAttribute('data-view', '1');
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  await page.getByRole('button', { name: 'Elevation plan', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-presentation', 'cpu');
+  const planRoad = await presentationImage(canvas);
+  await toggle.uncheck();
+  expect(await presentationImage(canvas)).not.toBe(planRoad);
+  await expect(canvas).toHaveAttribute('data-triangles', geometry!);
+  expect(errors).toEqual([]);
+});
+
+test('main road stays out of diagnostic masks and malformed links report an error', async ({ page }) => {
+  await page.goto('/#/island?version=v2&seed=902479&water=still&mainRoad=1&groundMask=1');
+  const canvas = page.locator('[data-island-surface="true"]');
+  await expect(canvas).toHaveAttribute('data-main-road', 'ready');
+  const mask = await presentationImage(canvas);
+  await page.getByRole('checkbox', { name: 'Main road prototype', exact: true }).uncheck();
+  expect(await presentationImage(canvas)).toBe(mask);
+  await page.goto('/#/island?version=v2&mainRoad=invalid');
+  await expect(page.getByRole('alert')).toContainText('Unknown main-road prototype setting');
+});

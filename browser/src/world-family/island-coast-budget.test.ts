@@ -95,13 +95,14 @@ beforeAll(() => {
   guarded = generateIslandLandform(153025, { pilotCove: true, coordinateCoasts: true });
 });
 describe('coordinated seed-153025 coast preview', () => {
-  it('keeps the approved comparison intact and preserves raised terrain and stairs', () => {
+  it('keeps the approved comparison intact and preserves raised terrain and its supported gully', () => {
     expect(approved.coastBudget).toBeUndefined();
     expect(approved.cove?.shoreMask).toBeUndefined();
     expect(guarded.coastBudget!.sections.length).toBeGreaterThan(0);
     expect(guarded.world.elevations).toEqual(approved.world.elevations);
     expect(guarded.world.rampIds).toEqual(approved.world.rampIds);
     expect(guarded.ascents).toEqual(approved.ascents);
+    expect(guarded.ascents.map(ascent => ascent.kind)).toEqual(['gully']);
     expect(guarded.edges).toEqual(approved.edges);
     expect(generateIslandLandform(153025, { pilotCove: true }).world).toEqual(approved.world);
     const again = generateIslandLandform(153025, { pilotCove: true, coordinateCoasts: true });

@@ -13,8 +13,9 @@ for (const [seed, heights] of [
     await expect(page.getByLabel('Terrace heights', { exact: true })).toHaveText(`Terraces: ${heights.join(' / ')} world units.`);
     const triangles = await canvas.getAttribute('data-triangles');
     const kinds = (await canvas.getAttribute('data-ascent-kinds'))!.split(',');
-    expect(kinds.filter(kind => kind === 'gully')).toHaveLength(1);
-    expect(kinds.every(kind => kind === 'stairs' || kind === 'terraced' || kind === 'gully')).toBe(true);
+    expect(kinds).toEqual(['gully']);
+    await expect(canvas).toHaveAttribute('data-ascents', '1');
+    await expect(canvas).not.toHaveAttribute('data-ascent-steps');
     for (const label of ['Current axes', 'Elevation plan', 'Elevated oblique']) {
       await page.getByRole('button', { name: label, exact: true }).click();
       await expect(canvas).toHaveAttribute('data-elevation-heights', heights.join(','));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point, World } from './core/contracts';
-import { createIslandAscents, type IslandAscent } from './core/island-ascents';
+import { createIslandAscentSources, type IslandAscent } from './core/island-ascents';
 import { createIslandBeachShelf, ISLAND_BEACH_HEIGHTS, islandBeachHeightAt, type IslandBeachShelf } from './core/island-beach-shelf';
 import { ISLAND_WATER_HEIGHT } from './core/island-water-level';
 import { createIslandCove, type IslandCove } from './core/island-cove';
@@ -60,7 +60,7 @@ function checkCellCoverageAndQueries(world: World, shelf: IslandBeachShelf): voi
 describe('island beach grade and submerged shelf snapshot', () => {
   it('keeps the beach entry while replacing the cove bed with broad flat underwater steps', () => {
     const source = generateTerracedIslandWorld(153025);
-    const { cove: prototype } = createIslandCove(source, createIslandAscents(source));
+    const { cove: prototype } = createIslandCove(source, createIslandAscentSources(source));
     const cove: IslandCove = {
       ...prototype, center: { x: -60, y: 30 }, radius: { x: 68, y: 200 }, rotation: 0,
     };
@@ -144,9 +144,9 @@ describe('island beach grade and submerged shelf snapshot', () => {
   it('protects actual ascent bounds, landings and a two-unit support buffer', () => {
     const world = fixture();
     const ascent: IslandAscent = {
-      id: 0, kind: 'stairs', origin: { x: 10, y: 24 }, direction: { x: 1, y: 0 },
+      id: 0, kind: 'gully', origin: { x: 10, y: 24 }, direction: { x: 1, y: 0 },
       upperLevel: 1, lowerLevel: 0, upperHeight: 20, lowerHeight: 0,
-      length: 10, topWidth: 8, bottomWidth: 8, stepCount: 5, sections: [],
+      length: 10, topWidth: 8, bottomWidth: 8, sections: [],
       bounds: { x: 10, y: 24, width: 10, height: 8 },
     };
     const shelf = createIslandBeachShelf(world, [ascent]);
@@ -246,7 +246,7 @@ describe('island beach grade and submerged shelf snapshot', () => {
   });
 
   it.each([77, 91, 152941, 902479])('keeps generated seed %i bounded and its ascent supports unchanged', seed => {
-    const world = generateTerracedIslandWorld(seed), ascents = createIslandAscents(world);
+    const world = generateTerracedIslandWorld(seed), ascents = createIslandAscentSources(world);
     const before = structuredClone(world), shelf = createIslandBeachShelf(world, ascents);
     expect(world).toEqual(before);
     expect(shelf.landSurfaces.size).toBeGreaterThan(0);

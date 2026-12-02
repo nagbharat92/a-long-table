@@ -11,7 +11,7 @@ for (const seed of [77, 153025]) {
     await expect(canvas).toHaveAttribute('data-presentation', 'webgl');
     await expect(canvas).toHaveAttribute('data-upland-shoulders', '1');
     const baseline = await presentationImage(canvas);
-    const steps = await canvas.getAttribute('data-ascent-steps'), beach = await canvas.getAttribute('data-beaches-triangles');
+    const kinds = await canvas.getAttribute('data-ascent-kinds'), beach = await canvas.getAttribute('data-beaches-triangles');
     const bed = await canvas.getAttribute('data-seabed-triangles');
     await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath('normal.png') });
     await page.getByRole('button', { name: 'Solo Uplands', exact: true }).click();
@@ -21,7 +21,8 @@ for (const seed of [77, 153025]) {
       await expect(canvas).toHaveAttribute('data-view', String(view));
       await expect(canvas).toHaveAttribute('data-turning', 'false');
       await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath(`solo-${view}.png`) });
-      await expect(canvas).toHaveAttribute('data-ascent-steps', steps!);
+      await expect(canvas).toHaveAttribute('data-ascent-kinds', kinds!);
+      await expect(canvas).not.toHaveAttribute('data-ascent-steps');
       await expect(canvas).toHaveAttribute('data-beaches-triangles', beach!);
       await expect(canvas).toHaveAttribute('data-seabed-triangles', bed!);
       await page.getByRole('button', { name: 'Rotate island right', exact: true }).click();

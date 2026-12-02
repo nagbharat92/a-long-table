@@ -13,7 +13,7 @@ for (const seed of [77, 153025]) {
     const baseline = await presentationImage(canvas);
     await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath('normal-water.png') });
     const geometry = await canvas.getAttribute('data-source-triangles');
-    const ascentSteps = await canvas.getAttribute('data-ascent-steps');
+    const ascentKinds = await canvas.getAttribute('data-ascent-kinds');
     const seabed = await canvas.getAttribute('data-seabed-triangles');
 
     await page.getByRole('button', { name: 'Solo Beaches', exact: true }).click();
@@ -29,7 +29,8 @@ for (const seed of [77, 153025]) {
       await expect(canvas).toHaveAttribute('data-turning', 'false');
       await expect(boundaries).toBeChecked();
       await expect(canvas).toHaveAttribute('data-source-triangles', geometry!);
-      await expect(canvas).toHaveAttribute('data-ascent-steps', ascentSteps!);
+      await expect(canvas).toHaveAttribute('data-ascent-kinds', ascentKinds!);
+      await expect(canvas).not.toHaveAttribute('data-ascent-steps');
       await expect(canvas).toHaveAttribute('data-seabed-triangles', seabed!);
       await page.locator('.island-ocean-scene').screenshot({ path: testInfo.outputPath(`solo-${view}.png`) });
     }

@@ -37,7 +37,7 @@ function flankRecipe(
   const grade = (source.upperHeight - source.lowerHeight) / run;
   const ascent: IslandAscent = {
     ...source, kind: 'gully', origin: point(-inset, offset), length: 0,
-    topWidth: width, bottomWidth: width, stepCount: 0, sections: [], banks: [],
+    topWidth: width, bottomWidth: width, sections: [], banks: [],
   };
   const openings: FlankRecipe['openings'] = [];
   let distance = 0;
@@ -239,7 +239,7 @@ function routeSupport(
   });
 }
 
-/** One local, subtractive flank study; existing ascents remain the comparison baseline. */
+/** Place one supported gully; source reservations never become fallback geometry. */
 export function createIslandNaturalAscent(
   world: World, ascents: readonly IslandAscent[], beach: IslandBeachShelf, shoulders: IslandUplandShoulders,
 ): IslandAscent | undefined {

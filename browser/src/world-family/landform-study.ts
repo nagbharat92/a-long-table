@@ -55,6 +55,7 @@ export async function mountLandformStudy(shell: PilotShell, parameters: URLSearc
   };
   const regions = diagnosticSetting(parameters, 'regions');
   const groundMask = diagnosticSetting(parameters, 'groundMask');
+  const mainRoad = choice(parameters.get('mainRoad'), ['0', '1'], '0') === '1';
   choice(parameters.get('edges'), ['conditioned', 'grid'], 'grid');
   const edges = 'grid';
   const initialSeed = parameters.get('landSeed') ?? '0';
@@ -443,9 +444,10 @@ export async function mountLandformStudy(shell: PilotShell, parameters: URLSearc
     next.set('wireframe', String(Number(diagnostics.wireframe)));
     next.set('regions', String(Number(regions)));
     next.set('groundMask', String(Number(groundMask)));
+    if (mainRoad) next.set('mainRoad', '1');
     next.set('edges', edges);
     waterParameters(waterSettings).forEach((value, key) => next.set(key, value));
-    wholeIsland.href = `#/island?version=v2&study=landform&source=island&seed=${baseline ?? '902479'}&checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(regions)}&groundMask=${Number(groundMask)}&edges=${edges}&${waterParameters(waterSettings)}`;
+    wholeIsland.href = `#/island?version=v2&study=landform&source=island&seed=${baseline ?? '902479'}&checker=${Number(diagnostics.checker)}&wireframe=${Number(diagnostics.wireframe)}&regions=${Number(regions)}&groundMask=${Number(groundMask)}&edges=${edges}${mainRoad ? '&mainRoad=1' : ''}&${waterParameters(waterSettings)}`;
     history.replaceState(null, '', `#/island?${next}`);
     layout();
   }

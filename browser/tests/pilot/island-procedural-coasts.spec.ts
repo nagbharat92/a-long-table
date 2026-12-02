@@ -29,7 +29,7 @@ test('Generate, reload, old study URLs and edge settings all retain normal proce
   expect(page.url()).not.toContain('coast=coordinated');
   const image = await presentationImage(canvas);
   const counts = await Promise.all(['data-coast-coves', 'data-coast-beaches'].map(name => canvas.getAttribute(name)));
-  const attributes = ['data-elevation-heights', 'data-ascent-kinds', 'data-ascent-steps', 'data-sun-azimuth', 'data-sun-elevation'];
+  const attributes = ['data-elevation-heights', 'data-ascent-kinds', 'data-ascents', 'data-sun-azimuth', 'data-sun-elevation'];
   const before = await Promise.all(attributes.map(name => canvas.getAttribute(name)));
   const oldLink = new URL(page.url());
   oldLink.hash = oldLink.hash.replace('edges=grid', 'edges=conditioned');
@@ -41,6 +41,7 @@ test('Generate, reload, old study URLs and edge settings all retain normal proce
   expect(await Promise.all(['data-coast-coves', 'data-coast-beaches'].map(name => canvas.getAttribute(name)))).toEqual(counts);
   expect(await presentationImage(canvas)).toBe(image);
   expect(await Promise.all(attributes.map(name => canvas.getAttribute(name)))).toEqual(before);
+  await expect(canvas).not.toHaveAttribute('data-ascent-steps');
   await page.reload();
   await expect(canvas).toHaveAttribute('data-coast', 'procedural');
   expect(await presentationImage(canvas)).toBe(image);

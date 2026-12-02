@@ -5,6 +5,7 @@ import { createIslandShoreField } from './render/island-shore-field';
 import { ISLAND_WATER_HEIGHT } from './core/island-water-level';
 import { ISLAND_SEABED_HEIGHTS } from './core/island-seabed';
 import { ISLAND_BEACH_HEIGHTS } from './core/island-beach-shelf';
+import { createIslandAscentSources } from './core/island-ascents';
 
 let original: IslandLandform, pilot: IslandLandform;
 beforeAll(() => {
@@ -15,7 +16,7 @@ beforeAll(() => {
 describe('one-cove geometry study', () => {
   it('is opt-in, deterministic and does not mutate its input', () => {
     const snapshot = structuredClone(original.world);
-    const result = createIslandCove(original.world, original.ascents);
+    const result = createIslandCove(original.world, createIslandAscentSources(original.world));
     expect(original.world).toEqual(snapshot);
     expect(result.world).toEqual(pilot.world);
     expect(generateIslandLandform(153025, { coastalGeneration: false }).world).toEqual(snapshot);
@@ -25,7 +26,7 @@ describe('one-cove geometry study', () => {
     expect(() => generateIslandLandform(77, { pilotCove: true })).toThrow(/seed 153025/);
   });
 
-  it('excavates only local lowland and preserves highlands, stairs and their support', () => {
+  it('excavates only local lowland and preserves highlands, source reservations and their support', () => {
     const before = original.world, after = pilot.world;
     expect(after.elevations).toEqual(before.elevations);
     expect(after.elevationHeights).toEqual(before.elevationHeights);
@@ -48,7 +49,7 @@ describe('one-cove geometry study', () => {
     }
     expect(carved).toBeGreaterThan(80);
     expect(widened).toBeGreaterThan(80);
-    for (const { bounds } of original.ascents) {
+    for (const { bounds } of createIslandAscentSources(original.world)) {
       for (let y = Math.floor(bounds.y / 4) - 2; y <= Math.ceil((bounds.y + bounds.height) / 4) + 2; y++) {
         for (let x = Math.floor(bounds.x / 4) - 2; x <= Math.ceil((bounds.x + bounds.width) / 4) + 2; x++) {
           const i = y * before.width + x;
