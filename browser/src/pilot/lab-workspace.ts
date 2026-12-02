@@ -3,7 +3,7 @@ import { action, el, type PilotShell } from './ui';
 
 interface LabWorkspaceOptions<T extends string> {
   title: string;
-  modes: readonly { value: T; label: string }[];
+  modes: readonly { value: T; label: string; icon?: string }[];
   initialMode: T;
   onModeChange?: (mode: T) => void;
 }
@@ -17,6 +17,16 @@ interface LabWorkspace<T extends string> {
 }
 
 let workspaceCount = 0;
+
+export function labIcon(d: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
 
 export function createLabWorkspace<T extends string>(shell: PilotShell, options: LabWorkspaceOptions<T>): LabWorkspace<T> {
   const { title, modes, initialMode, onModeChange } = options;
@@ -55,13 +65,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   }, signal, 'p-lab-inspector-toggle');
   toggle.setAttribute('aria-label', 'Inspector');
   toggle.setAttribute('aria-controls', sidebar.id);
-  const dockIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const dockPath = document.createElementNS(dockIcon.namespaceURI, 'path');
-  dockIcon.setAttribute('viewBox', '0 0 20 20');
-  dockIcon.setAttribute('aria-hidden', 'true');
-  dockPath.setAttribute('d', 'M3.5 4.5h13v11h-13zM12 4.5v11');
-  dockIcon.append(dockPath);
-  toggle.replaceChildren(dockIcon);
+  toggle.replaceChildren(labIcon('M3.5 4.5h13v11h-13zM12 4.5v11'));
   toolbar.append(toggle);
   function syncInspectorToggle(): void {
     toggle.setAttribute('aria-expanded', String(!sidebar.hidden));
@@ -70,8 +74,12 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   syncInspectorToggle();
 
   let currentMode = initialMode;
-  const entries = modes.map(({ value, label }, index) => {
+  const entries = modes.map(({ value, label, icon }, index) => {
     const tab = action(label, () => setMode(value), signal);
+    if (icon) {
+      tab.classList.add('p-lab-icon-tab');
+      tab.replaceChildren(labIcon(icon), el('span', '', label));
+    }
     tab.id = `${id}-mode-${index}`;
     tab.setAttribute('role', 'tab');
     const panel = el('div', 'p-lab-inspector-mode');

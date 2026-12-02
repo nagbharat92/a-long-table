@@ -55,21 +55,26 @@ export function pickTop(scene: Scene, frame: Frame, point: Point, project: Proje
 }
 
 export function drawElevation(ctx: CanvasRenderingContext2D, scene: Scene, frame: Frame, project: Projection,
-  dpr: number, guides: boolean, selected?: string, hovered?: string, artwork?: ArtworkProjections, diagnostics?: EdgeDiagnostics) {
-  const raster = rasterize(scene, frame, 'oblique', project, artwork, diagnostics);
-  const ink = (owner: number | string, a: Point, b: Point, radius: number, color: Ink, dashed = false) => {
+  dpr: number, guides: boolean, selected?: string, hovered?: string, artwork?: ArtworkProjections, diagnostics?: EdgeDiagnostics,
+  canonicalGuides?: Scene, smoothNormals = false) {
+  const raster = rasterize(scene, frame, 'oblique', project, artwork, smoothNormals ? { ...diagnostics, smoothNormals } : diagnostics);
+  const guideScene = diagnostics?.geometry || diagnostics?.ownership ? scene : canonicalGuides ?? scene;
+  let guideOwner = raster.owner;
+  const ink = (owner: number | string, a: Point, b: Point, radius: number, color: Ink, dashed = false, block = false) => {
     const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
     const length = dashed ? Math.sqrt(length2) : 0;
     for (let y = Math.max(0, Math.floor(Math.min(a.y, b.y) - radius)); y < Math.min(frame.height, Math.ceil(Math.max(a.y, b.y) + radius)); y++) {
       for (let x = Math.max(0, Math.floor(Math.min(a.x, b.x) - radius)); x < Math.min(frame.width, Math.ceil(Math.max(a.x, b.x) + radius)); x++) {
         const pixel = y * frame.width + x;
-        const winner = raster.owner[pixel];
-        if (typeof owner === 'number' ? winner !== owner : scene.faces[winner]?.cellId !== owner) continue;
+        const winner = block ? raster.owner[pixel] : guideOwner[pixel];
+        if (typeof owner === 'number' ? winner !== owner
+          : (block ? scene.faces[winner]?.blockId : guideScene.faces[winner]?.cellId) !== owner) continue;
         const rx = x + .5 - a.x, ry = y + .5 - a.y;
         const t = length2 ? Math.min(1, Math.max(0, (rx * dx + ry * dy) / length2)) : 0;
         if (dashed && (t * length) % (9 * dpr) > 5 * dpr) continue;
         if ((rx - t * dx) ** 2 + (ry - t * dy) ** 2 > radius ** 2) continue;
         raster.rgba.set(color, pixel * 4);
+        if (guideScene !== scene && winner >= 0) raster.rgba[pixel * 4 + 3] = 255;
       }
     }
   };
@@ -80,10 +85,11 @@ export function drawElevation(ctx: CanvasRenderingContext2D, scene: Scene, frame
     paintDiagnostics(raster, scene.faces.map(face => cellNumbers.get(face.cellId ?? '') ?? -1), diagnostics, dpr);
   }
   if (guides || cyan || owners || selected !== undefined || hovered !== undefined) {
-    const cells = new Map(scene.cells.map(cell => [addressId(cell.address), cell]));
-    const shared = new Set(owners ? scene.cells.flatMap(cell => edges(scene.topology, cell.address)
+    if (guideScene !== scene) guideOwner = rasterize(guideScene, frame, 'oblique', project).owner;
+    const cells = new Map(guideScene.cells.map(cell => [addressId(cell.address), cell]));
+    const shared = new Set(owners ? guideScene.cells.flatMap(cell => edges(scene.topology, cell.address)
       .filter(edge => cells.has(addressId(edge.neighbor))).map(edge => edge.id)) : []);
-    scene.faces.forEach((face, index) => {
+    guideScene.faces.forEach((face, index) => {
       if (face.kind === 'water') return;
       const selectedTop = face.kind === 'top' && face.cellId === selected;
       const hoveredTop = face.kind === 'top' && face.cellId === hovered;
@@ -100,42 +106,38 @@ export function drawElevation(ctx: CanvasRenderingContext2D, scene: Scene, frame
         if (cyan || (guides && face.kind === 'top')) {
           ink(index, point, point, (cyan ? 1.65 : 2.4) * dpr, cyan ? diagnosticInk.geometry : cornerInk);
         }
-        if (artwork) {
-          for (const sampler of 'cellId' in artwork ? [artwork] : artwork.values()) {
-            const overlay = sampler.meshOverlay;
-            if (!overlay) continue;
-            const cell = scene.cells.find(({ address }) => addressId(address) === sampler.cellId);
-            if (!cell) continue;
-            const origin = framePoint(anchor(scene.topology, cell), frame, 'oblique', project);
-            const scale = frame.pixelsPerUnit / overlay.frame.pixelsPerUnit;
-            const verticalScale = scale * frame.height / (ctx.canvas.clientHeight * dpr);
-            const viewPoint = (p: Point) => ({
-              x: origin.x + (p.x - overlay.frame.origin.x) * scale,
-              y: origin.y + (p.y - overlay.frame.origin.y) * verticalScale,
-            });
-            const points = overlay.vertices.map(viewPoint);
-            for (const [a, b] of overlay.edges) ink(sampler.cellId, points[a], points[b], .47 * dpr, [112, 218, 228]);
-            for (const index of overlay.pins) {
-              const point = points[index];
-              ink(sampler.cellId, point, point, 3 * dpr, [255, 192, 106]);
-            }
-            const material = overlay.material.map(viewPoint);
-            for (const [i, point] of material.entries()) {
-              ink(sampler.cellId, material[i - 1] ?? point, point, 1 * dpr, [232, 161, 220]);
-            }
-          }
-        }
+
       }
       const cell = face.cellId && cells.get(face.cellId);
       if (guides && face.kind === 'top' && cell) {
         const { x, y } = framePoint(anchor(scene.topology, cell), frame, 'oblique', project);
         const px = Math.floor(x), py = Math.floor(y);
         if (px < 0 || px >= frame.width || py < 0 || py >= frame.height ||
-            raster.owner[py * frame.width + px] !== index) return;
+            guideOwner[py * frame.width + px] !== index) return;
         ink(index, { x: x - 5 * dpr, y }, { x: x + 5 * dpr, y }, .65 * dpr, outlineInk);
         ink(index, { x, y: y - 5 * dpr }, { x, y: y + 5 * dpr }, .65 * dpr, outlineInk);
       }
     });
+  }
+  if (artwork) for (const [id, sampler] of ('cellId' in artwork ? [[artwork.cellId, artwork] as const] : artwork.entries())) {
+    const overlay = sampler.meshOverlay;
+    if (!overlay) continue;
+    const cell = scene.cells.find(({ address }) => addressId(address) === sampler.cellId);
+    const world = overlay.blockOrigin ?? (cell && anchor(scene.topology, cell));
+    if (!world) continue;
+    const origin = framePoint(world, frame, 'oblique', project);
+    const scale = frame.pixelsPerUnit / overlay.frame.pixelsPerUnit;
+    const verticalScale = scale * frame.height / (ctx.canvas.clientHeight * dpr);
+    const at = (p: Point) => ({
+      x: origin.x + (p.x - overlay.frame.origin.x) * scale,
+      y: origin.y + (p.y - overlay.frame.origin.y) * verticalScale,
+    });
+    const line = (a: Point, b: Point, radius: number, color: Ink) => ink(id, a, b, radius * dpr, color, false, Boolean(overlay.blockOrigin));
+    const points = overlay.vertices.map(at);
+    for (const [a, b] of overlay.edges) line(points[a], points[b], .47, [112, 218, 228]);
+    for (const i of overlay.pins) line(points[i], points[i], 3, [255, 192, 106]);
+    const material = overlay.material.map(at);
+    for (const [i, point] of material.entries()) line(material[i - 1] ?? point, point, 1, [232, 161, 220]);
   }
   if (raster.filled) {
     for (let i = 0; i < raster.filled.length; i++) {

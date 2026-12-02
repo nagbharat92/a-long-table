@@ -173,6 +173,7 @@ export function createArtworkProjection(
   mapSource?: (x: number, y: number) => Point | undefined,
   padding?: TextureCoverage,
   materialTrace: readonly Point[] = [],
+  beveled = false,
 ): ArtworkProjection | undefined {
   if (reference.scene.topology !== terrain.topology) return undefined;
   const cell = terrain.cells.find(candidate => addressId(candidate.address) === cellId);
@@ -204,10 +205,11 @@ export function createArtworkProjection(
 
   const origin = anchor(terrain.topology, cell);
   const keyFor = surfaceKeys(terrain.topology, cell.address);
-  const current = canonicalCoverage(terrain, frame, cell.address, origin);
-  const candidates = [
-    ...reference.isolated.surfaces.values(), ...reference.captured.occluders, ...current.occluders,
-  ];
+  // The destination depth pass resolves the rounded neighbours. Their sharp
+  // counterparts would mask newly exposed paint along a bevel or a step.
+  const current = beveled ? undefined : canonicalCoverage(terrain, frame, cell.address, origin);
+  const candidates = [...reference.isolated.surfaces.values(), ...reference.captured.occluders];
+  const referenceSurfaces = [...reference.isolated.surfaces];
 
   function allows(key: number | undefined, localZ: number, px: number, py: number, depth: number) {
     if (key === undefined) return false;
@@ -218,13 +220,34 @@ export function createArtworkProjection(
     for (const surface of candidates) {
       if (surface !== isolated && surface.depthAt(px, py) > depth + DEPTH_TOLERANCE) return false;
     }
+    if (current?.occluders.some(surface => surface.depthAt(px, py) > depth + DEPTH_TOLERANCE)) return false;
     return true;
+  }
+
+  // Follow the fixed artwork ray back to the authored sharp shell. The same ray
+  // crosses bevel strip boundaries and meets the unmodified roof and wall mapping.
+  function destination(face: Face, wx: number, wy: number, wz: number) {
+    const z = wz - origin.z;
+    const point = project({ x: wx - origin.x, y: wy - origin.y, z });
+    const px = point.x * frame.pixelsPerUnit + frame.origin.x, py = point.y * frame.pixelsPerUnit + frame.origin.y;
+    let key = keyFor(face);
+    let { depth } = point;
+    const onBevel = beveled && face.kind === 'bevel';
+    if (onBevel) {
+      key = undefined;
+      depth = -Infinity;
+      for (const [candidate, surface] of referenceSurfaces) {
+        const hit = surface.depthAt(px, py);
+        if (hit > depth + DEPTH_TOLERANCE) { depth = hit; key = candidate; }
+      }
+    }
+    return { key, px, py, allowed: allows(key, z, px, py, depth) };
   }
   const nearest = padding?.enabled && padding.distance > 0
     ? createEdgePadding(padding.distance, frame.width, frame.height, (key, x, y) => {
       const depth = reference.isolated.surfaces.get(key)?.depthAt(x, y) ?? -Infinity;
-      const currentDepth = current.surfaces.get(key)?.depthAt(x, y) ?? -Infinity;
-      if (!Number.isFinite(depth) || Math.abs(currentDepth - depth) > DEPTH_TOLERANCE ||
+      if (!Number.isFinite(depth) || (current &&
+          Math.abs((current.surfaces.get(key)?.depthAt(x, y) ?? -Infinity) - depth) > DEPTH_TOLERANCE) ||
         !allows(key, 0, x, y, depth)) return -1;
       const source = pixelOffset(x, y);
       return source >= 0 && rgba[source + 3] >= 250 ? source : -1;
@@ -232,12 +255,8 @@ export function createArtworkProjection(
     : undefined;
   const compatible = nearest && paddingMaterialGuard(rgba, width, materialTrace);
   function read(face: Face, wx: number, wy: number, wz: number, inspect: boolean) {
-    if (face.cellId !== cellId || (face.kind !== 'top' && face.kind !== 'side')) return -1;
-    const key = keyFor(face);
-    const localZ = wz - origin.z;
-    const point = project({ x: wx - origin.x, y: wy - origin.y, z: localZ });
-    const px = point.x * frame.pixelsPerUnit + frame.origin.x, py = point.y * frame.pixelsPerUnit + frame.origin.y;
-    const allowed = allows(key, localZ, px, py, point.depth);
+    if (face.cellId !== cellId || (face.kind !== 'top' && face.kind !== 'side' && !(beveled && face.kind === 'bevel'))) return -1;
+    const { px, py, allowed } = destination(face, wx, wy, wz);
     if (!inspect) return allowed ? pixelOffset(px, py) : -1;
     const source = pixelOffset(px, py);
     return (allowed ? 256 : 0) | (source < 0 ? 0 : rgba[source + 3]);
@@ -246,15 +265,11 @@ export function createArtworkProjection(
     cellId, rgba,
     sample: (face, x, y, z) => read(face, x, y, z, false),
     samplePadding: nearest && padding ? (face, wx, wy, wz, foreground) => {
-      if (face.cellId !== cellId || (face.kind !== 'top' && face.kind !== 'side')) return -1;
-      const key = keyFor(face);
-      if (key === undefined) return -1;
-      const z = wz - origin.z;
-      const point = project({ x: wx - origin.x, y: wy - origin.y, z });
-      const px = point.x * frame.pixelsPerUnit + frame.origin.x, py = point.y * frame.pixelsPerUnit + frame.origin.y;
+      if (face.cellId !== cellId || (face.kind !== 'top' && face.kind !== 'side' && !(beveled && face.kind === 'bevel'))) return -1;
+      const { key, px, py, allowed } = destination(face, wx, wy, wz);
+      if (key === undefined || !allowed) return -1;
       const surface = reference.isolated.surfaces.get(key);
-      if (!surface || surface.edgeDistance(px, py) > padding.distance ||
-        !allows(key, z, px, py, point.depth)) return -1;
+      if (!surface || surface.edgeDistance(px, py) > padding.distance) return -1;
       return nearest(key, px, py, foreground !== undefined && compatible
         ? source => compatible(foreground, source) : undefined);
     } : undefined,

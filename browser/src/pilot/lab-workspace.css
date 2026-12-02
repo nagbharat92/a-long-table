@@ -4,7 +4,6 @@
 .pilot.p-has-lab-workspace > .p-panel { display: none; }
 
 .p-lab-workspace {
-  --lab-canvas: #191b1e;
   --lab-surface: #24262a;
   --lab-well: #1c1e22;
   --lab-control: #34373d;
@@ -123,7 +122,30 @@
   background: transparent;
   color: var(--game-muted);
 }
-.p-lab-control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.p-lab-workspace .p-lab-modes > .p-lab-icon-tab {
+  flex-direction: column;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px 2px;
+  font-size: 11px;
+}
+.p-lab-icon-tab > span { min-width: 0; overflow-wrap: anywhere; }
+.p-lab-icon-tab > svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.p-lab-control-row {
+  --lab-action-gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lab-action-gap);
+}
 .p-lab-inspector-mode {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -209,6 +231,17 @@
   text-align: center;
   text-decoration: none;
   box-shadow: none;
+}
+.p-lab-inspector-mode > :is(.p-button, .p-lab-file),
+.p-lab-inspector-mode .p-section > :is(.p-button, .p-lab-file),
+.p-lab-inspector-mode .p-lab-control-row {
+  width: 100%;
+}
+.p-lab-inspector-mode .p-lab-control-row { align-items: stretch; }
+.p-lab-inspector-mode .p-lab-control-row > :is(.p-button, .p-lab-file) {
+  flex: 1 1 calc((100% - var(--lab-action-gap)) / 2);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .p-lab-workspace :is(.p-button, .p-lab-toolbar-trigger, .p-lab-file):hover:not(:disabled) {
   background: var(--lab-control-hover);

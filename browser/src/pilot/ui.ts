@@ -114,29 +114,14 @@ export interface PilotShell {
   status(text: string): void;
 }
 
-export function createShell(route: string, signal: AbortSignal): PilotShell {
-  const root = el('main', 'pilot');
+export function createShell(route: string, signal: AbortSignal, { stageOnly = false } = {}): PilotShell {
+  const root = el('main', stageOnly ? 'pilot p-stage-only' : 'pilot');
   root.dataset.route = route;
   root.dataset.skin = 'ink';
   const stage = el('div', 'p-stage');
   stage.setAttribute('aria-label', `${route} scene`);
-  const panel = el('aside', 'p-panel');
-  panel.setAttribute('aria-label', 'Study controls');
-  const header = el('div', 'p-panel-header');
-  const navigation = el('nav', 'p-route-nav');
-  navigation.setAttribute('aria-label', 'Project');
-  if (route !== 'home') {
-    const home = el('a', 'p-route-link', 'Home');
-    home.href = '#/';
-    navigation.append(home);
-  }
-  navigation.append(el('span', 'p-project-label', route === 'home' ? 'Browser edition' : 'a long table'));
   const subject = el('div', 'p-subject');
   const primary = el('div', 'p-primary-controls');
-  const scroll = el('div', 'p-panel-scroll');
-  scroll.tabIndex = 0;
-  scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Editing and tools');
   const sessionControls = el('div', 'p-session-controls');
   const tray = el('div', 'p-tray');
   tray.hidden = true;
@@ -159,6 +144,27 @@ export function createShell(route: string, signal: AbortSignal): PilotShell {
     },
     status(text) { if (live.textContent !== text) live.textContent = text; },
   };
+  if (stageOnly) {
+    previewControls.hidden = true;
+    stage.append(error);
+    root.append(stage, previewControls, live);
+    return shell;
+  }
+  const panel = el('aside', 'p-panel');
+  panel.setAttribute('aria-label', 'Study controls');
+  const header = el('div', 'p-panel-header');
+  const navigation = el('nav', 'p-route-nav');
+  navigation.setAttribute('aria-label', 'Project');
+  if (route !== 'home') {
+    const home = el('a', 'p-route-link', 'Home');
+    home.href = '#/';
+    navigation.append(home);
+  }
+  navigation.append(el('span', 'p-project-label', route === 'home' ? 'Browser edition' : 'a long table'));
+  const scroll = el('div', 'p-panel-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', 'Editing and tools');
   const settings = el('details', 'p-settings');
   settings.append(el('summary', '', 'Preview settings'));
   const notes = el('p', 'p-muted', 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { arrangementWater, buildElevatedArrangement, Point } from '../../src/geometry-lab/geometry';
-import { advancedCorrections, artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections } from './geometry-test-helpers';
+import { advancedCorrections, applyTerrainSetToAll, artworkChoice, chooseTerrainArtwork, downloadGeometryReference, geometryImport,
+  openAdvancedCorrections, openGeometryDisclosure, terrainRole, terrainRoleNames, terrainSetSelect, tintGeometryReference } from './geometry-test-helpers';
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
@@ -18,7 +19,7 @@ type LabState = {
   screen: { anchors: Point[]; scale: number };
   guides: boolean;
   reframing: boolean;
-  composition: { assignments: Record<string, string>; selected?: string };
+  composition: { assignments: Record<string, string>; selected?: string; selectedSet: string };
 };
 const labels = ['Geometry boundaries', 'Artwork boundaries', 'Clipping masks', 'Surface ownership'] as const;
 const snapshot = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as LabState);
@@ -70,7 +71,8 @@ async function sceneState(page: Page) {
   const { topology, arrangement, terrain, showWater, waterFaces, selectedTile, yaw, elevation, view,
     screen, guides, reframing, composition } = await snapshot(page);
   return { topology, arrangement, terrain, showWater, waterFaces, selectedTile, yaw, elevation, view,
-    screen, guides, reframing, assignments: composition.assignments, selectedArtwork: composition.selected };
+    screen, guides, reframing, assignments: composition.assignments, selectedArtwork: composition.selected,
+    selectedSet: composition.selectedSet };
 }
 
 test('isolates Texturing diagnostics and shares their paint with Composition but not Geometry', async ({ page }) => {
@@ -78,7 +80,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await ui.clickTile(0);
   await ui.tab('Texturing').click();
   // Use the canonical export, not registration heuristics on the hand-painted grass assets.
-  const png = await downloadGeometryReference(page);
+  const png = await tintGeometryReference(page, await downloadGeometryReference(page));
   const name = 'canonical-reference.png';
 
   await ui.tab('Geometry').click();
@@ -91,16 +93,18 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
 
   await ui.tab('Composition').click();
-  const clay = await ui.frame();
+  const sharpClay = await ui.frame();
   await geometryImport(page, 'Composition').setInputFiles({ name, mimeType: 'image/png', buffer: png });
-  const artwork = artworkOption(page, 'Composition', name, 'Ready');
-  await expect(artwork).toHaveAttribute('aria-selected', 'true');
+  const artwork = artworkChoice(page, 'Composition', name, 'Ready');
+  await expect(artwork).toHaveAttribute('aria-pressed', 'true');
+  await chooseTerrainArtwork(page, { Top: name });
   await ui.clickTile(0);
   await ui.clickTile(1);
 
   await ui.tab('Geometry').click();
   const geometryFrame = await ui.frame();
   await ui.tab('Texturing').click();
+  await openAdvancedCorrections(page);
   const texturingFrame = await ui.frame();
   await expect(ui.summary).toHaveText('Edge diagnostics');
   await expect(ui.disclosure).toHaveJSProperty('open', false);
@@ -114,7 +118,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   expect(before.waterFaces).toHaveLength(1);
   expect(before.screen.scale).toBeLessThan(fittedScale);
   expect(before.selectedArtwork).toBeTruthy();
-  expect(Object.values(before.assignments)).toEqual([before.selectedArtwork, before.selectedArtwork]);
+  expect(Object.values(before.assignments)).toEqual([before.selectedSet, before.selectedSet]);
 
   const inComposition = async <T>(read: () => Promise<T>) => {
     await ui.tab('Composition').click();
@@ -148,7 +152,7 @@ test('isolates Texturing diagnostics and shares their paint with Composition but
   await ui.opacity.press('Home');
   await expect(ui.opacity).toHaveValue('0');
   const noArtwork = await inComposition(ui.frame);
-  expect(noArtwork).toBe(clay);
+  expect(noArtwork).toBe(sharpClay);
   expect(noArtwork).not.toBe(normal);
   const [dryTop] = before.screen.anchors;
   const clayTop = await inComposition(() => ui.sample([dryTop]));
@@ -228,7 +232,21 @@ test.describe('inspector with classic scrollbars', () => {
       // Give Chromium a measurable scrollbar on hosts that default to transient overlay scrollbars.
       await page.addStyleTag({ content: '.p-lab-inspector *::-webkit-scrollbar { width: 15px; }' });
       for (const mode of ['Geometry', 'Texturing', 'Composition']) {
-        await ui.tab(mode).click();
+        const tab = ui.tab(mode);
+        await tab.click();
+        await expect(tab.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+        const tabFit = await tab.evaluate((node, label) => {
+          const icon = node.querySelector('svg')!.getBoundingClientRect();
+          const caption = [...node.children].find(child => child.textContent === label)!;
+          const range = document.createRange();
+          range.selectNodeContents(caption);
+          const text = range.getBoundingClientRect();
+          const tab = node.getBoundingClientRect();
+          const fits = (rect: DOMRect) => rect.width > 0 && rect.height > 0
+            && rect.left >= tab.left && rect.right <= tab.right && rect.top >= tab.top && rect.bottom <= tab.bottom;
+          return { iconFits: fits(icon), labelFits: fits(text), iconAboveLabel: icon.bottom <= text.top };
+        }, mode);
+        expect(tabFit, `${mode} tab content fits`).toEqual({ iconFits: true, labelFits: true, iconAboveLabel: true });
         if (mode === 'Texturing') {
           await openAdvancedCorrections(page);
           await ui.summary.click();
@@ -268,6 +286,37 @@ test.describe('inspector with classic scrollbars', () => {
         expect(layout.pageOverflow, `${mode} page overflow`).toBeLessThanOrEqual(0);
         expect(layout.panelOverflow, `${mode} panel overflow`).toBe(0);
         expect(layout.contentOutOfBounds, `${mode} content bounds`).toBe(false);
+        const importer = panel.locator('.p-lab-file').filter({ hasText: 'Import PNGs' });
+        if (mode === 'Geometry') {
+          await expect(panel.getByRole('button', { name: 'Reset elevations', exact: true })).toBeVisible();
+        }
+        if (mode === 'Composition') {
+          await expect(importer).toBeVisible();
+          await expect(applyTerrainSetToAll(page)).toBeDisabled();
+          const controls = [terrainSetSelect(page), ...terrainRoleNames.map(role => terrainRole(page, role).locator('..'))];
+          const boxes = await Promise.all(controls.map(async control => {
+            await expect(control).toBeVisible();
+            return (await control.boundingBox())!;
+          }));
+          for (const box of boxes.slice(1)) {
+            expect(box.x).toBeCloseTo(boxes[0].x, 0);
+            expect(box.width).toBeCloseTo(boxes[0].width, 0);
+          }
+        } else {
+          const action = mode === 'Texturing' ? importer : panel.getByRole('button', { name: 'Reset elevations', exact: true });
+          const alignment = await action.evaluate(element => {
+            const panel = element.closest('.p-lab-inspector-mode')!;
+            const rect = element.getBoundingClientRect();
+            const panelRect = panel.getBoundingClientRect();
+            const style = getComputedStyle(panel);
+            const left = panelRect.left + panel.clientLeft + parseFloat(style.paddingLeft);
+            const right = left + panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            return { left: rect.left - left, right: rect.right - right, text: getComputedStyle(element).textAlign };
+          });
+          expect(Math.abs(alignment.left)).toBeLessThanOrEqual(1);
+          expect(Math.abs(alignment.right)).toBeLessThanOrEqual(1);
+          expect(alignment.text).toBe('center');
+        }
         if (mode === 'Texturing') {
           expect(layout.verticalOverflow).toBeGreaterThan(0);
           expect(layout.scrollbarWidth).toBeGreaterThanOrEqual(15);

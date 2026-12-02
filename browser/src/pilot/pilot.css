@@ -8,6 +8,7 @@
   --game-active: #e7cc7c;
   --game-error: #ffc0a3;
   --game-stage: #b8cfce;
+  --lab-canvas: #191b1e;
   font-family: "Trebuchet MS", "Avenir Next", sans-serif;
   font-synthesis: none;
   color: var(--game-paper);
@@ -29,6 +30,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 100dvh; overflow: hidden;
   font-size: 15px; line-height: 1.4; background: var(--game-stage); color: var(--game-paper);
 }
+.pilot.p-stage-only {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--lab-canvas);
+}
+.p-stage-only .p-loading { top: 50%; background: none; }
+.p-stage-only > .p-stage > .p-error { margin: 16px; }
 .p-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .p-stage > canvas { display: block; }
 .p-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--game-ink); border-left: 1px solid var(--game-edge); }

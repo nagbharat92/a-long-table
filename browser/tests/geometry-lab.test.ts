@@ -112,7 +112,7 @@ describe.each(['square', 'hex'] as const)('%s geometry', topology => {
     expect(zBounds(wall(faces(4, 1, 1.5))[0])).toEqual([.25, 1]);
     expect(zBounds(faces(4, 1, 0).faces.find(face => face.kind === 'side' && face.edgeId !== shared.id)!)[0]).toBe(0);
     expect(faces(0, 0, 0).faces.every(face => face.kind === 'top')).toBe(true);
-    for (const invalid of [-9, 9, 1.5]) expect(() => faces(invalid, 0)).toThrow(RangeError);
+    for (const invalid of [-17, 25, 1.5]) expect(() => faces(invalid, 0)).toThrow(RangeError);
   });
 
   it('adapts the shared foundation and makes independent zero-height water only over submerged cells', () => {
@@ -149,9 +149,9 @@ describe.each(['square', 'hex'] as const)('%s geometry', topology => {
     expect(raised.cells.map(cell => anchor(topology, cell))).toEqual(flat.tiles.map(tile => ({ ...tile.anchor, z: 2 })));
   });
 
-  it.each(arrangements)('joins the $label arrangement without overlapping tops or emitting internal walls', ({ value }) => {
+  it.each(arrangements.filter(({ value }) => topology === 'square' || value !== 'island'))('joins the $label arrangement without overlapping tops or emitting internal walls', ({ value }) => {
     const square = topology === 'square';
-    const expected = { single: [1, 0], pair: [2, 1], junction: square ? [4, 4] : [3, 3], cluster: square ? [9, 12] : [7, 12] };
+    const expected = { single: [1, 0], pair: [2, 1], junction: square ? [4, 4] : [3, 3], cluster: square ? [9, 12] : [7, 12], island: [32, 51] };
     const [count, shared] = expected[value];
     const flat = buildFlatArrangement(topology, value, 0);
     const extruded = buildFlatArrangement(topology, value, .75);
@@ -209,7 +209,7 @@ describe.each(['square', 'hex'] as const)('%s geometry', topology => {
       expect(tile.base).toEqual(tile.top.vertices.map(p => ({ ...p, z: -depth })).reverse());
       expect(tile.volume).toBeCloseTo(6.25 * depth, 12);
     }
-    for (const invalid of [-0.25, 1.75, NaN]) expect(() => buildPrimitive(topology, invalid)).toThrow(RangeError);
+    for (const invalid of [-0.25, 2.75, NaN]) expect(() => buildPrimitive(topology, invalid)).toThrow(RangeError);
   });
 
   it('has a regular positive-winding ring of area 6.25 about the exact canonical center', () => {

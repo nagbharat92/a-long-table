@@ -1,3 +1,5 @@
+import { islandColumns } from './island-preset';
+
 export type Topology = 'square' | 'hex';
 export type Address = { i: number; j: number }; // Hex: axial q, r.
 export type Point = { x: number; y: number };
@@ -5,11 +7,14 @@ export type Vertex = Point & { z: number };
 export type Cell = { address: Address; level: number; material: 'clay' | 'light' | 'dark'; characters?: number };
 export type Face = {
   id: string;
-  kind: 'top' | 'side' | 'water' | 'character';
+  kind: 'top' | 'bottom' | 'side' | 'bevel' | 'water' | 'character';
   vertices: readonly Vertex[];
   cellId?: string;
   edgeId?: string;
   material?: Cell['material'];
+  clayNormals?: readonly Vertex[];
+  blockId?: string;
+  cutInsets?: readonly [number, number];
 };
 export type Scene = { topology: Topology; cells: readonly Cell[]; faces: readonly Face[]; water: boolean };
 type Edge = { id: string; start: Point; end: Point; neighbor: Address };
@@ -19,8 +24,8 @@ type Check = { label: string; pass: boolean; detail: string };
 export const TOLERANCE = 1e-9;
 export const FOUNDATION_LEVEL = -6;
 export const ELEVATION_STEP = 0.25;
-export const MIN_LAB_ELEVATION_LEVEL = -8;
-export const MAX_LAB_ELEVATION_LEVEL = 8;
+export const MIN_LAB_ELEVATION_LEVEL = -16;
+export const MAX_LAB_ELEVATION_LEVEL = 24;
 export const CHARACTER_HEIGHT = 1;
 export const SEA_LEVEL = 0;
 export const SQUARE_SIDE = 2.5;
@@ -139,7 +144,7 @@ export function signedArea(points: readonly Point[]): number {
   return points.slice(1, -1).reduce((sum, p, k) => sum + cross(points[0], p, points[k + 2]) / 2, 0);
 }
 
-export const MAX_EXTRUSION = 1.5;
+export const MAX_EXTRUSION = 2.5;
 
 function checkExtrusion(extrusion: number) {
   if (!Number.isFinite(extrusion) || extrusion < 0 || extrusion > MAX_EXTRUSION) {
@@ -183,6 +188,7 @@ export const arrangements = [
   { value: 'pair', label: 'Pair' },
   { value: 'junction', label: 'Junction' },
   { value: 'cluster', label: 'Cluster' },
+  { value: 'island', label: 'Island' },
 ] as const;
 export type Arrangement = typeof arrangements[number]['value'];
 const latticeOrigin = { i: 0, j: 0 };
@@ -199,7 +205,13 @@ function arrangementAddresses(topology: Topology, arrangement: Arrangement): Add
     case 'cluster': return topology === 'hex'
       ? [latticeOrigin, ...neighbors.hex.map((_, edge) => across(edge))]
       : [-1, 0, 1].flatMap(j => [-1, 0, 1].map(i => ({ i, j })));
+    case 'island': return islandColumns.map(({ address }) => address);
   }
+}
+
+export function arrangementElevations(arrangement: Arrangement): Map<string, number> {
+  return new Map(arrangement === 'island' ? islandColumns.map(({ address, elevation }) =>
+    [addressId(address), elevation / ELEVATION_STEP]) : []);
 }
 
 export function buildFlatArrangement(topology: Topology, arrangement: Arrangement, extrusion: number) {
@@ -218,7 +230,7 @@ export function buildFlatArrangement(topology: Topology, arrangement: Arrangemen
     return { address, anchor: origin, top: topFace(topology, cell, origin) };
   });
 
-  // All four fixed arrangements have one exterior loop, with no holes or point-only joins.
+  // Fixed arrangements have one exterior loop, with no holes or point-only joins.
   const byStart = new Map(exterior.map(edge => [pointId(edge.start), edge]));
   const rim: Point[] = [];
   let current = exterior[0];

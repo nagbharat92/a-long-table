@@ -1,13 +1,13 @@
-import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { LandmarkRegistration } from '../../src/geometry-lab/landmark-registration';
 import type { Point } from '../../src/geometry-lab/geometry';
-import { artworkOption, downloadGeometryReference, geometryImport, openAdvancedCorrections } from './geometry-test-helpers';
+import { artworkChoice, chooseTerrainArtwork, downloadGeometryReference, geometryImport, geometrySnapshot, openAdvancedCorrections,
+  tintGeometryReference } from './geometry-test-helpers';
 
 type Lab = { screen: { anchors: Point[] }; texturing: {
   landmarkRegistration?: LandmarkRegistration; landmarks?: readonly Point[];
 } };
-const state = (page: Page) => page.evaluate(() => window.__pilot?.snapshot() as Lab);
+const state = (page: Page) => geometrySnapshot<Lab>(page);
 const record = async (page: Page) => (await state(page)).texturing.landmarkRegistration!;
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -25,19 +25,20 @@ test('annotates and traces a library asset without changing its existing project
   await tab(page, 'Composition').click();
   await geometryImport(page, 'Composition').setInputFiles(['first.png', 'second.png'].map(name =>
     ({ name, buffer: png, mimeType: 'image/png' })));
-  const first = artworkOption(page, 'Composition', 'first.png', 'Ready');
-  const second = artworkOption(page, 'Composition', 'second.png', 'Ready');
-  await expect(first).toHaveAttribute('aria-selected', 'true');
-  await button(page, 'Open in Texturing').click();
+  const first = artworkChoice(page, 'Composition', 'first.png', 'Ready');
+  const second = artworkChoice(page, 'Composition', 'second.png', 'Ready');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, 'Texturing').click();
   await openAdvancedCorrections(page);
   // Structural annotations drive the mesh, but should not alter the independent existing projection.
   await button(page, 'Existing projection').click();
   await tab(page, 'Composition').click();
+  await chooseTerrainArtwork(page, { Top: 'first.png' });
   await place();
   await scene.hover({ position: { x: 2, y: 2 } });
   const pixels = () => scene.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
   const original = await pixels();
-  await button(page, 'Open in Texturing').click();
+  await tab(page, 'Texturing').click();
   await openAdvancedCorrections(page);
   const correction = (await state(page)).texturing.landmarks;
   await expect(button(page, 'Register artwork landmarks')).toBeHidden();
@@ -101,12 +102,12 @@ test('annotates and traces a library asset without changing its existing project
   await tab(page, 'Composition').click();
   expect(await pixels()).toBe(original);
   await second.click();
-  await button(page, 'Open in Texturing').click();
+  await tab(page, 'Texturing').click();
   await openRegistration(page);
   expect(await record(page)).toEqual(initial);
   await tab(page, 'Composition').click();
   await first.click();
-  await button(page, 'Open in Texturing').click();
+  await tab(page, 'Texturing').click();
   expect(await record(page)).toEqual(changed);
   expect((await state(page)).texturing.landmarks).toEqual(correction);
   await button(page, 'Reset registration landmarks').click();
@@ -120,10 +121,10 @@ test('annotates all regular hex top corners without enabling hex deformation', a
   const scene = page.getByRole('img', { name: 'Reference geometry', exact: true });
   await scene.click({ position: (await state(page)).screen.anchors[0] });
   await tab(page, 'Texturing').click();
-  await geometryImport(page, 'Texturing').setInputFiles(fileURLToPath(
-    new URL('../../src/world-art-lab/grass/grass-01.png', import.meta.url),
-  ));
-  await expect(artworkOption(page, 'Texturing', 'grass-01.png', 'Needs review')).toHaveAttribute('aria-selected', 'true');
+  const png = await tintGeometryReference(page, await downloadGeometryReference(page), 'transparent', .5);
+  const name = 'translucent-hex.png';
+  await geometryImport(page, 'Texturing').setInputFiles({ name, mimeType: 'image/png', buffer: png });
+  await expect(artworkChoice(page, 'Texturing', name, 'Needs review')).toHaveAttribute('aria-pressed', 'true');
   await openAdvancedCorrections(page);
   await expect(button(page, 'Corrected')).toBeDisabled();
   await disclosure(page).click();

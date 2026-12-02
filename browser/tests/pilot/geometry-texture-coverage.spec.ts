@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { artworkOption, downloadGeometryReference, geometryImport, geometryPanel, openAdvancedCorrections } from './geometry-test-helpers';
+import { artworkChoice, artworkLibrary, chooseTerrainArtwork, downloadGeometryReference, geometryImport, geometrySnapshot, openAdvancedCorrections,
+  openGeometryDisclosure, terrainRole, type TerrainCompositionSnapshot, waitForFullGeometry } from './geometry-test-helpers';
+
+type ScreenState = { screen: { anchors: { x: number; y: number }[] } };
 
 test('marks only padded fragments and carries per-artwork settings into Composition', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -8,8 +11,12 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const toggle = (name: string) => page.getByRole('checkbox', { name, exact: true });
   const canvas = page.getByRole('img', { name: 'Reference geometry', exact: true });
-  const place = async () => canvas.click({ position: await page.evaluate(() =>
-    (window.__pilot?.snapshot() as { screen: { anchors: { x: number; y: number }[] } }).screen.anchors[0]) });
+  const place = async () => canvas.click({ position: (await geometrySnapshot<ScreenState>(page)).screen.anchors[0] });
+  // Keep the authored edges visible so the bevel cannot cover the intentional padding gap.
+  await openGeometryDisclosure(page, 'Bevel');
+  for (const name of ['Bevel width', 'Bottom bevel width', 'Vertical bevel width']) {
+    await page.getByRole('slider', { name, exact: true }).press('Home');
+  }
   await place();
   await tab('Texturing').click();
   const source = await downloadGeometryReference(page);
@@ -20,10 +27,7 @@ test('marks only padded fragments and carries per-artwork settings into Composit
       fixture.width = art.width;
       fixture.height = art.height;
       const ctx = fixture.getContext('2d')!;
-      ctx.drawImage(art, 0, 0);
-      // Move paint two reference pixels inward without altering the underlying geometry.
-      ctx.clearRect(0, 0, fixture.width, fixture.height);
-      ctx.drawImage(art, 2, 0);
+      ctx.drawImage(art, 6, 0);
       return fixture.toDataURL('image/png').split(',')[1];
     } finally { art.close(); }
   }, [...source]);
@@ -31,9 +35,9 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   await geometryImport(page, 'Texturing').setInputFiles({
     name: 'edge-test.png', mimeType: 'image/png', buffer: Buffer.from(inset, 'base64'),
   });
-  const insetArtwork = page.getByRole('option', { name: /^edge-test\.png (Ready|Needs review)$/ });
-  await expect(insetArtwork).toHaveAttribute('aria-selected', 'true');
-  // Use the unwarped projection to expose the intentional gap in this shifted fixture.
+  const insetArtwork = artworkLibrary(page, 'Texturing').getByRole('button', { name: /^edge-test\.png (Ready|Needs review)$/ });
+  await expect(insetArtwork).toHaveAttribute('aria-pressed', 'true');
+  // Use the unwarped projection to expose the intentional gap in this fixture.
   await button('Existing projection').click();
   await button('Registered').click();
   await toggle('Show geometry guides').uncheck();
@@ -61,28 +65,31 @@ test('marks only padded fragments and carries per-artwork settings into Composit
   expect(await mint()).toBeGreaterThan(100);
   await distance.press('Home');
   await expect(filled).toBeDisabled();
+  await waitForFullGeometry(page);
   expect(await mint()).toBe(0);
   await distance.press('End');
+  await waitForFullGeometry(page);
   expect(await mint()).toBeGreaterThan(100);
   await padding.uncheck();
   expect(await mint()).toBe(0);
 
   await tab('Composition').click();
   await geometryImport(page, 'Composition').setInputFiles({ name: 'library.png', mimeType: 'image/png', buffer: source });
-  await artworkOption(page, 'Composition', 'library.png', 'Ready').click();
+  await artworkChoice(page, 'Composition', 'library.png', 'Ready').click();
+  await chooseTerrainArtwork(page, { Top: 'library.png' });
   await place();
-  await button('Open in Texturing').click();
+  await tab('Texturing').click();
   await openAdvancedCorrections(page);
   await expect(padding).toBeChecked();
   await distance.press('ArrowLeft');
   await filled.check();
   await tab('Composition').click();
-  await button('Open in Texturing').click();
+  await tab('Texturing').click();
   await expect(distance).toHaveValue('11');
   await expect(filled).toBeChecked();
   await insetArtwork.click();
   await expect(padding).not.toBeChecked();
-  await artworkOption(page, 'Texturing', 'library.png', 'Ready').click();
+  await artworkChoice(page, 'Texturing', 'library.png', 'Ready').click();
   await expect(padding).toBeChecked();
   await expect(distance).toHaveValue('11');
   await expect(filled).toBeChecked();
@@ -93,8 +100,7 @@ test('prepares artwork below the 5% uncovered limit and keeps a larger gap in re
   await page.goto('./#/geometry-lab?shape=square');
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   const place = async () => page.getByRole('img', { name: 'Reference geometry', exact: true }).click({
-    position: await page.evaluate(() =>
-      (window.__pilot?.snapshot() as { screen: { anchors: { x: number; y: number }[] } }).screen.anchors[0]),
+    position: (await geometrySnapshot<ScreenState>(page)).screen.anchors[0],
   });
   await place();
   await tab('Texturing').click();
@@ -133,22 +139,22 @@ test('prepares artwork below the 5% uncovered limit and keeps a larger gap in re
   await geometryImport(page, 'Texturing').setInputFiles(fixtures.map(({ png }, i) => ({
     name: names[i], mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
   })));
-  const small = artworkOption(page, 'Texturing', names[0], 'Ready');
-  await expect(small).toHaveAttribute('aria-selected', 'true');
+  const small = artworkChoice(page, 'Texturing', names[0], 'Ready');
+  await expect(small).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Continuous mesh', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  const large = artworkOption(page, 'Texturing', names[1], 'Needs review');
+  const large = artworkChoice(page, 'Texturing', names[1], 'Needs review');
   await expect(large).toHaveAccessibleDescription(/uncovered or translucent artwork coverage/i);
   await large.click();
   await expect(page.getByRole('button', { name: 'Existing projection', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await tab('Composition').click();
-  const composition = geometryPanel(page, 'Composition');
-  const assignments = () => page.evaluate(() =>
-    (window.__pilot?.snapshot() as { composition: { assignments: Record<string, string> } }).composition.assignments);
-  await expect(artworkOption(page, 'Composition', names[1], 'Needs review')).toHaveAttribute('aria-selected', 'true');
+  const composition = async () => (await geometrySnapshot<{ composition: TerrainCompositionSnapshot }>(page)).composition;
+  await expect(artworkChoice(page, 'Composition', names[1], 'Needs review')).toHaveAttribute('aria-pressed', 'true');
+  await expect(terrainRole(page, 'Top').getByRole('option', { name: names[1], exact: true })).toHaveCount(0);
   await place();
-  expect(await assignments()).toEqual({});
-  await expect(composition.getByText('The selected artwork cannot be applied to tiles.', { exact: true })).toBeVisible();
-  await artworkOption(page, 'Composition', names[0], 'Ready').click();
+  expect((await composition()).assignments).toEqual({});
+  await chooseTerrainArtwork(page, { Top: names[0] });
   await place();
-  await expect(composition.getByRole('status')).toHaveText('Applied small-gap.png.');
+  const applied = await composition();
+  expect(applied.assignments).toEqual({ '0,0': applied.selectedSet });
+  expect(applied.layerAssignments).toEqual({ '0,0': { 0: applied.entries.find(entry => entry.name === names[0])!.id } });
 });

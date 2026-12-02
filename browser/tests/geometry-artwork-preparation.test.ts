@@ -78,14 +78,16 @@ describe('Geometry Lab automatic artwork preparation', () => {
     expect(study.preparation).toBeUndefined();
   });
 
-  it('leaves hex artwork unwarped but offers canonical structural landmarks for manual editing', () => {
-    const { study } = fixture('hex');
+  it('accepts aligned hex artwork as Registered without automatic deformation and rejects missing coverage', () => {
+    const { study, rgba } = fixture('hex');
     prepareArtwork(study, makeReferenceGeometry('hex', .5));
 
-    expect(study.preparation).toMatchObject({ status: 'review', detail: expect.stringMatching(/square/) });
+    expect(study.preparation).toEqual({ status: 'ready' });
     expect(study.deformation.method).toBe('existing');
     expect(study.style).toBe('registered');
     expect(study.landmarkRegistration?.targets.filter(t => t.kind === 'top')).toHaveLength(6);
+    rgba.fill(0);
+    expect(validatePreparedArtwork(study)).toMatchObject({ status: 'review', detail: expect.stringMatching(/does not cover/) });
   });
 
   it('revalidates edited landmarks without replacing coarse quality or changing the comparison view', () => {
