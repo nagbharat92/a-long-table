@@ -25,23 +25,7 @@ export function createIslandCoastalSlope(
   const height = Math.ceil((world.height * world.tileSize + padding * 2) / spacing) + 1;
   if (width * height > 2048 * 2048) throw new RangeError('Coastal slopes exceed the bounded field budget.');
   let reaches: Float32Array | undefined;
-  function reachAt(x: number, y: number): number {
-    if (!reaches) {
-      reaches = new Float32Array(width * height);
-      for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
-        const px = column * spacing - padding, py = row * spacing - padding;
-        const sample = shore.sample(px, py);
-        const influence = coast ? islandCoastInfluence(coast, px, py) : 0;
-        const variation = broad.GetNoise(px % 1048576, py % 1048576);
-        reaches[row * width + column] = 100 + sample.beachWeight * 8 + influence * 4 + variation * 8;
-      }
-    }
-    const gx = (x + padding) / spacing, gy = (y + padding) / spacing;
-    const column = Math.floor(gx), row = Math.floor(gy), tx = gx - column, ty = gy - row;
-    const i = row * width + column;
-    return (reaches[i] * (1 - tx) + reaches[i + 1] * tx) * (1 - ty)
-      + (reaches[i + width] * (1 - tx) + reaches[i + width + 1] * tx) * ty;
-  }
+  let shelves: Float32Array | undefined;
   return {
     sample(x, y) {
       if (![x, y].every(Number.isFinite)) throw new RangeError('Coastal slope coordinates must be finite.');
@@ -50,9 +34,27 @@ export function createIslandCoastalSlope(
       if (!Number.isFinite(distance)) throw new RangeError('Coastal slopes require a finite coast distance or open water.');
       if (distance <= 0) return 0;
       if (distance >= 120) return WATER_MAX_DEPTH;
-      const t = Math.max(0, Math.min(1, distance / reachAt(x, y)));
-      // A shallow inner grade and long outer descent avoid stacking two steep eased colour ramps.
-      return WATER_MAX_DEPTH * t * t;
+      if (!reaches || !shelves) {
+        reaches = new Float32Array(width * height);
+        shelves = new Float32Array(width * height);
+        for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+          const px = column * spacing - padding, py = row * spacing - padding;
+          const sample = shore.sample(px, py);
+          const influence = coast ? islandCoastInfluence(coast, px, py) : 0;
+          const variation = broad.GetNoise(px % 1048576, py % 1048576);
+          const index = row * width + column;
+          reaches[index] = 100 + sample.beachWeight * 8 + influence * 4 + variation * 8;
+          shelves[index] = sample.beachWeight * (0.58 + influence * 0.1);
+        }
+      }
+      const gx = (x + padding) / spacing, gy = (y + padding) / spacing;
+      const column = Math.floor(gx), row = Math.floor(gy), tx = gx - column, ty = gy - row;
+      const i = row * width + column, w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      const reach = reaches[i] * w00 + reaches[i + 1] * w10 + reaches[i + width] * w01 + reaches[i + width + 1] * w11;
+      const shelf = shelves[i] * w00 + shelves[i + 1] * w10 + shelves[i + width] * w01 + shelves[i + width + 1] * w11;
+      const t = Math.max(0, Math.min(1, distance / reach));
+      // Sandy beaches hold a broader turquoise lagoon shelf before joining the outer descent.
+      return WATER_MAX_DEPTH * t * t * (1 - shelf * (1 - t));
     },
   };
 }

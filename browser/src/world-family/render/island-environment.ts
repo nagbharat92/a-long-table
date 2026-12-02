@@ -11,13 +11,13 @@ import { islandLevelPalette } from './island-level-palette';
 import { createIslandOcean } from './island-ocean';
 import { createIslandSun, DEFAULT_SUN, type SunSettings } from './island-sun';
 import { createSunlitOcean } from './island-sun-water';
-import { waterBedTransmission, waterTintedBed, WATER_COLOR_REACH, WATER_MAX_DEPTH } from './island-water-color';
+import { waterBedTransmission, waterRampTintMix, waterTintedBed, WATER_COLOR_REACH, WATER_MAX_DEPTH } from './island-water-color';
 import { DEFAULT_WATER_SETTINGS, validateWaterSettings, type WaterSettings } from './island-water-settings';
 import { projectedWaterColor } from './island-water-projection';
 import { waterBedOpticalDepth } from './island-water-optics';
 import { createIslandWaterDepth, type IslandWaterDepth } from './island-water-depth';
 import { createIslandCoastalSlope } from './island-coastal-slope';
-import { coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterRefractionNormal, waterViewDirection } from './island-water-surface';
+import { coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterCausticLight, waterRefractionNormal, waterViewDirection } from './island-water-surface';
 import { createWaterRefraction } from './island-water-refraction';
 import { compositeWaterFoam, WATER_FOAM_COLOR } from './island-water-foam';
 import { BEACH_WASH_MAX_HEIGHT, beachWaveGradient, sampleBeachWash } from './island-beach-wash';
@@ -236,6 +236,7 @@ export function createIslandEnvironment(
             const coast = (distance > -8 && distance < WATER_COLOR_REACH) || (solid && profile)
               ? shore.sample(point.x, point.y) : undefined;
             if (solid && !dry) {
+              groundHeights[count] = z;
               submergedMask[index] = 1;
               submergedPixels++;
               const bed = raster.submerged?.[index] === 1;
@@ -264,6 +265,17 @@ export function createIslandEnvironment(
       const waterView = waterViewDirection(projection, camera?.yaw);
       const original = raster.pixels.slice();
       const refract = createWaterRefraction(raster, original, width, height, viewport.origin.y, projection, camera);
+      const tintBottom = (
+        bottom: SurfaceColor, water: SurfaceColor, x: number, y: number, seconds: number,
+        depth: number, visibility: number, bed: boolean, wState: IslandLayersInspection['water'],
+      ): SurfaceColor => {
+        const caustic = wState.surfaceResponse
+          ? waterCausticLight(x, y, seconds, depth, wState.lighting ? visibility / 255 : 1) : 1;
+        const tinted = waterTintedBed([bottom[0] * caustic, bottom[1] * caustic, bottom[2] * caustic], water, depth);
+        if (bed) return tinted;
+        const m = waterRampTintMix(depth);
+        return [bottom[0] + (tinted[0] - bottom[0]) * m, bottom[1] + (tinted[1] - bottom[1]) * m, bottom[2] + (tinted[2] - bottom[2]) * m];
+      };
       let foamPixels = 0;
       function animate(seconds: number): void {
         if (!Number.isFinite(seconds)) throw new Error('Water animation time must be finite.');
@@ -314,7 +326,11 @@ export function createIslandEnvironment(
               points[i * 2], points[i * 2 + 1], seconds, distances[i], coast?.beachWeight ?? 0,
               washVisible, waterSettings.waveEndSoftness), { refraction: wState.surfaceResponse })
             : [original[offset], original[offset + 1], original[offset + 2]];
-          if (raster.submerged?.[index]) bottom = waterTintedBed(bottom, [r, g, b]);
+          if (t > 0 && !dry) {
+            bottom = tintBottom(bottom, [r, g, b], points[i * 2], points[i * 2 + 1], seconds,
+              Math.max(0, ISLAND_WATER_HEIGHT - groundHeights[i]), oceanFrame.visibility[i],
+              raster.submerged?.[index] === 1, wState);
+          }
           const composite: SurfaceColor = [
             r * (1 - t) + bottom[0] * t,
             g * (1 - t) + bottom[1] * t,
@@ -413,7 +429,10 @@ export function createIslandEnvironment(
                 point.x, point.y, seconds, coast.distance, coast.beachWeight, true, waterSettings.waveEndSoftness),
               { refraction: wState.surfaceResponse, opticalDepth })
               : [original[pixel], original[pixel + 1], original[pixel + 2]];
-            if (bed) bottom = waterTintedBed(bottom, lit);
+            if (transmission > 0 && !beachWashMask[index]) {
+              bottom = tintBottom(bottom, lit, point.x, point.y, seconds, opticalDepth,
+                waveOcean.visibility[cursor], bed, wState);
+            }
             const composite: SurfaceColor = [
               lit[0] * (1 - transmission) + bottom[0] * transmission,
               lit[1] * (1 - transmission) + bottom[1] * transmission,

@@ -389,10 +389,16 @@ void main() {
   vec3 normal=coastalWaterNormalFromGradient(p,u_seconds,distance,beach,u_waterLayerD.x,vec2(0.0),u_waveEndSoftness);
 #endif
   vec3 bottom=land.rgb;
-  if (transmission > 0.0 && !dryWash)
+  if (transmission > 0.0 && !dryWash) {
     bottom=refractedBed(v_uv,land,z,surfaceHeight,distance,
       waterRefractionNormal(normal,p,u_seconds,distance,beach,u_waterLayerD.x,u_waveEndSoftness));
-  if (land.a > 0.0 && land.a < 0.65) bottom=waterTintedBed(bottom*255.0,lit*255.0)/255.0;
+    bool bed=land.a < 0.65;
+    float opticalDepth=bed ? waterBedOpticalDepth(surfaceHeight,z,u_waterView.z) : max(0.0,surfaceHeight-z);
+    float sunVis=mix(1.0,visibility/255.0,u_waterLayerD.y);
+    float caustic=mix(1.0,waterCausticLight(p,u_seconds,opticalDepth,sunVis),u_surfaceResponse);
+    vec3 tinted=waterTintedBed(bottom*255.0*caustic,lit*255.0,opticalDepth)/255.0;
+    bottom=bed ? tinted : mix(bottom,tinted,waterRampTintMix(opticalDepth));
+  }
   vec3 composite=mix(lit,bottom,clamp(transmission,0.0,1.0));
 #ifdef SHORE_MESH
   if (u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)

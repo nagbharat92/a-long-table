@@ -117,27 +117,25 @@ export function createIslandWaterDepth(
     const step = Math.max(0, Math.min(1, (steps[i] - 0.5) / BED_STEP_FEATHER));
     edges[i] = Math.min(t * t * (3 - 2 * t), step * step * (3 - 2 * step));
   }
-  const body = new Float32Array(coastalSlope ? 0 : count);
-  if (!coastalSlope) {
-    const horizontal = new Float32Array(count);
-    const diameter = BODY_RADIUS * 2 + 1;
-    for (let y = 0; y < height; y++) {
-      let sum = 0;
-      const value = (x: number) => values[y * width + Math.max(0, Math.min(width - 1, x))];
-      for (let x = -BODY_RADIUS; x <= BODY_RADIUS; x++) sum += value(x);
-      for (let x = 0; x < width; x++) {
-        horizontal[y * width + x] = Math.max(0, Math.min(WATER_MAX_DEPTH, sum / diameter));
-        sum += value(x + BODY_RADIUS + 1) - value(x - BODY_RADIUS);
-      }
-    }
+  const body = new Float32Array(count);
+  const horizontal = new Float32Array(count);
+  const diameter = BODY_RADIUS * 2 + 1;
+  for (let y = 0; y < height; y++) {
+    let sum = 0;
+    const value = (x: number) => values[y * width + Math.max(0, Math.min(width - 1, x))];
+    for (let x = -BODY_RADIUS; x <= BODY_RADIUS; x++) sum += value(x);
     for (let x = 0; x < width; x++) {
-      let sum = 0;
-      const value = (y: number) => horizontal[Math.max(0, Math.min(height - 1, y)) * width + x];
-      for (let y = -BODY_RADIUS; y <= BODY_RADIUS; y++) sum += value(y);
-      for (let y = 0; y < height; y++) {
-        body[y * width + x] = Math.max(0, Math.min(WATER_MAX_DEPTH, sum / diameter));
-        sum += value(y + BODY_RADIUS + 1) - value(y - BODY_RADIUS);
-      }
+      horizontal[y * width + x] = Math.max(0, Math.min(WATER_MAX_DEPTH, sum / diameter));
+      sum += value(x + BODY_RADIUS + 1) - value(x - BODY_RADIUS);
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    let sum = 0;
+    const value = (y: number) => horizontal[Math.max(0, Math.min(height - 1, y)) * width + x];
+    for (let y = -BODY_RADIUS; y <= BODY_RADIUS; y++) sum += value(y);
+    for (let y = 0; y < height; y++) {
+      body[y * width + x] = Math.max(0, Math.min(WATER_MAX_DEPTH, sum / diameter));
+      sum += value(y + BODY_RADIUS + 1) - value(y - BODY_RADIUS);
     }
   }
   function sample(field: Float32Array, outside: number, x: number, y: number): number {

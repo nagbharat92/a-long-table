@@ -23,20 +23,20 @@ describe('terrain-led base water', () => {
   });
 
   it('retains shallow bottom detail and gradually obscures deeper shelves without changing dry wash', () => {
-    expect(waterBedTransmission(0, true)).toBe(0.85);
-    expect(waterBedTransmission(0.75, true)).toBeGreaterThan(0.75);
-    expect(waterBedTransmission(0.75, true)).toBeLessThan(0.8);
-    expect(waterBedTransmission(2, true)).toBeGreaterThan(0.5);
-    expect(waterBedTransmission(2, true)).toBeLessThan(0.6);
-    expect(waterBedTransmission(3.5, true)).toBeGreaterThan(0.2);
-    expect(waterBedTransmission(3.5, true)).toBeLessThan(0.25);
+    expect(waterBedTransmission(0, true)).toBe(0.78);
+    expect(waterBedTransmission(0.75, true)).toBeGreaterThan(0.6);
+    expect(waterBedTransmission(0.75, true)).toBeLessThan(0.7);
+    expect(waterBedTransmission(2, true)).toBeGreaterThan(0.45);
+    expect(waterBedTransmission(2, true)).toBeLessThan(0.55);
+    expect(waterBedTransmission(3.5, true)).toBeGreaterThan(0.16);
+    expect(waterBedTransmission(3.5, true)).toBeLessThan(0.24);
     expect(waterBedTransmission(4.75, true)).toBeGreaterThan(0);
     expect(waterBedTransmission(4.75, true)).toBeLessThan(0.04);
     let previous = waterBedTransmission(0, true);
     for (let depth = 0; depth <= 8; depth += 0.125) {
       const transmission = waterBedTransmission(depth, true);
       expect(transmission).toBeLessThanOrEqual(previous);
-      expect(previous - transmission).toBeLessThan(0.075);
+      expect(previous - transmission).toBeLessThan(0.06);
       previous = transmission;
     }
     expect(waterBedTransmission(5.5, true)).toBe(0);
@@ -146,21 +146,26 @@ describe('terrain-led base water', () => {
     expect(invalid).toEqual(before);
   });
 
-  it('tints real bottom luminance with water hue while retaining readable texture contrast', () => {
+  it('shifts shallow sand toward luminous seafoam-aqua rather than brown mud, then cools with depth', () => {
     const water: SurfaceColor = [54, 191, 193];
-    const bright = waterTintedBed([162, 153, 111], water);
-    const dark = waterTintedBed([144, 136, 98], water);
-    expect(bright[1] - dark[1]).toBeGreaterThan(30);
-    for (const color of [bright, dark, waterTintedBed([0, 0, 0], water)]) {
-      expect(color[0] / color[1]).toBeCloseTo(water[0] / water[1], 8);
-      expect(color[1] / color[2]).toBeCloseTo(water[1] / water[2], 8);
-      expect(color.every(value => value >= 0 && value <= 255)).toBe(true);
-    }
-    expect(waterTintedBed([140, 140, 140], water)).toEqual(water);
-    const grain = waterTintedBed([173, 163, 121], water);
-    expect(grain[1] - bright[1]).toBeGreaterThan(20);
-    waterTintedBed([255, 255, 255], [200, 200, 200])
-      .forEach(channel => expect(channel).toBeCloseTo(255, 10));
+    const sand: SurfaceColor = [162, 153, 111];
+    const rock: SurfaceColor = [95, 110, 130];
+    const shallow = waterTintedBed(sand, water, 0.75);
+    const middle = waterTintedBed(sand, water, 3.5);
+    const cool = waterTintedBed(rock, water, 0.75);
+    expect(shallow[1]).toBeGreaterThan(shallow[2]);
+    expect(shallow[2]).toBeGreaterThan(shallow[0]);
+    expect(shallow[0]).toBeGreaterThan(water[0] + 25);
+    expect(shallow[1]).toBeGreaterThan(water[1] + 15);
+    expect(shallow[0]).toBeGreaterThan(cool[0] + 40);
+    expect(middle[0]).toBeLessThan(shallow[0]);
+    expect(middle[0] - water[0]).toBeLessThan(shallow[0] - water[0]);
+    const bright = waterTintedBed(sand, water, 0.75);
+    const dark = waterTintedBed([124, 118, 86], water, 0.75);
+    expect(bright[1] - dark[1]).toBeGreaterThan(15);
+    expect(bright.every(value => value >= 0 && value <= 255)).toBe(true);
+    for (const depth of [NaN, Infinity, -Infinity, -1])
+      expect(() => waterTintedBed(sand, water, depth)).toThrow('finite and nonnegative');
   });
 
   it('shares the encoded GPU palette, tinted bottom and distinct seabed/dry-wash transmission', () => {
@@ -171,11 +176,13 @@ describe('terrain-led base water', () => {
     expect(WATER_BODY_GLSL).not.toMatch(/floor|pow|dFdx|dFdy|fwidth|extension/);
     expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.22-max(0.0,depth-0.75)*0.1)');
     expect(WATER_BODY_GLSL).toContain('*0.55*(1.0-smoothstep(0.75,3.5,depth))');
-    expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.12)*0.85*(1.0-smoothstep(0.75,5.5,depth))');
+    expect(WATER_BODY_GLSL).toContain('exp(-max(0.0,depth)*0.17)*0.78*(1.0-smoothstep(1.5,5.5,depth))');
     expect(WATER_BODY_GLSL).toContain('vec3 waterTintedBed');
+    expect(WATER_BODY_GLSL).toContain('vec3(0.65,0.45,0.62)');
     for (let depth = 0; depth <= 16; depth += 0.125) for (const bed of [true, false]) {
-      const t = Math.max(0, Math.min(1, (depth - 0.75) / ((bed ? 5.5 : 3.5) - 0.75)));
-      const expected = (bed ? Math.exp(-depth * 0.12) * 0.85
+      const start = bed ? 1.5 : 0.75, end = bed ? 5.5 : 3.5;
+      const t = Math.max(0, Math.min(1, (depth - start) / (end - start)));
+      const expected = (bed ? Math.exp(-depth * 0.17) * 0.78
         : Math.exp(-depth * 0.22 - Math.max(0, depth - 0.75) * 0.1) * 0.55)
         * (1 - t * t * (3 - 2 * t));
       expect(waterBedTransmission(depth, bed)).toBe(expected);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createIslandSun, DEFAULT_SUN } from './render/island-sun';
-import { coastalWaterNormal, coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterRefractionNormal, waterSurfaceNormal, waterViewDirection } from './render/island-water-surface';
+import { coastalWaterNormal, coastalWaterNormalFromGradient, createWaterSurfaceResponse, waterCausticLight, waterRefractionNormal, waterSurfaceNormal, waterViewDirection } from './render/island-water-surface';
 import { beachWaveGradient, shoreWaveWeight } from './render/island-beach-wash';
 import type { SurfaceColor } from './render/island-surface';
 
@@ -21,7 +21,8 @@ describe('gentle water surface response', () => {
     for (const wash of [false, true]) {
       const offshore = coastalWaterNormal(13, 27, 1.2, 18, 1, wash);
       const refracting = waterRefractionNormal(offshore, 13, 27, 1.2, 18, 1, wash);
-      for (const axis of ['x', 'y', 'z'] as const) expect(refracting[axis]).toBeCloseTo(offshore[axis], 12);
+      expect(Math.hypot(refracting.x - offshore.x, refracting.y - offshore.y)).toBeGreaterThan(0.01);
+      expect(Math.hypot(refracting.x, refracting.y, refracting.z)).toBeCloseTo(1, 12);
     }
     expect(() => waterRefractionNormal({ x: 0, y: 0, z: 0 }, 0, 0, 0, 3, 1, true)).toThrow('upward');
   });
@@ -101,6 +102,25 @@ describe('gentle water surface response', () => {
       expect(b).toEqual(a);
       expect(waterSurfaceNormal(x, y, -0.001).x).toBeCloseTo(a.x, 3);
     }
+  });
+
+  it('keeps shallow caustics terraced, moving, bounded and faded from deep or shadowed water', () => {
+    const values = new Set<number>();
+    let brightest = 0;
+    for (let y = 0; y < 32; y += 2) for (let x = 0; x < 32; x += 2) {
+      const value = waterCausticLight(x, y, 1.5, 0.75);
+      expect(value).toBeGreaterThanOrEqual(0.97);
+      expect(value).toBeLessThanOrEqual(1.13);
+      brightest = Math.max(brightest, value);
+      values.add(Number(value.toFixed(4)));
+    }
+    expect(values.size).toBeGreaterThan(2);
+    expect(brightest).toBeGreaterThan(1.06);
+    expect(waterCausticLight(13, 27, 1.5, 0.75)).not.toBe(waterCausticLight(13, 27, 4.5, 0.75));
+    expect(waterCausticLight(13, 27, 1.5, 5.5)).toBe(1);
+    expect(waterCausticLight(13, 27, 1.5, 0.75, 0)).toBe(1);
+    expect(waterCausticLight(13, 27, 2561.5, 0.75)).toBeCloseTo(waterCausticLight(13, 27, 1.5, 0.75), 12);
+    expect(() => waterCausticLight(0, 0, 0, -1)).toThrow('nonnegative');
   });
 
   it.each(['current', 'oblique'] as const)('uses the %s projection eye direction rotated into world space', projection => {

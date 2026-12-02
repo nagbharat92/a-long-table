@@ -7,7 +7,7 @@ import { shadeShoreWater } from '../../../src/world-family/render/island-shore-w
 import { waterBedTransmission, waterTintedBed, WATER_MAX_DEPTH } from '../../../src/world-family/render/island-water-color';
 import { projectedWaterColor, WATER_PROJECTED_PALETTE_STEPS } from '../../../src/world-family/render/island-water-projection';
 import { DEFAULT_SUN } from '../../../src/world-family/render/island-sun';
-import { createWaterSurfaceResponse } from '../../../src/world-family/render/island-water-surface';
+import { createWaterSurfaceResponse, waterCausticLight } from '../../../src/world-family/render/island-water-surface';
 import type { IslandShoreSample } from '../../../src/world-family/render/island-shore-field';
 import { createDefaultLayersInspection } from '../../../src/world-family/render/landform-diagnostics';
 
@@ -83,7 +83,9 @@ function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, dept
               points[i * 2], points[i * 2 + 1], seconds, base.waterSettings, true) }).color;
         const color = frame.shade(i, water);
         const transmission = depth >= 0 ? waterBedTransmission(depth, true) : 0;
-        const bottom = waterTintedBed([160, 150, 90], color);
+        const opticalDepth = depth >= 0 ? depth : WATER_MAX_DEPTH;
+        const caustic = waterCausticLight(points[i * 2], points[i * 2 + 1], seconds, opticalDepth);
+        const bottom = waterTintedBed([160 * caustic, 150 * caustic, 90 * caustic], color, opticalDepth);
         const composite = color.map((v, channel) => v * (1 - transmission) + bottom[channel] * transmission);
         const expected = response([composite[0], composite[1], composite[2]], points[i * 2], points[i * 2 + 1], seconds, transmission, 1);
         for (let channel = 0; channel < 3; channel++) {
@@ -92,7 +94,9 @@ function compare(seed: number, projection: Exclude<LandProjection, 'plan'>, dept
           maximum = Math.max(maximum, error);
         }
       }
-      const gain = waterTintedBed([160, 150, 90], [100, 100, 100])[0] / 100;
+      const opticalDepth = depth >= 0 ? depth : WATER_MAX_DEPTH;
+      const gain = (waterTintedBed([160, 150, 90], [200, 200, 200], opticalDepth)[1]
+        - waterTintedBed([160, 150, 90], [100, 100, 100], opticalDepth)[1]) / 100;
       const transmission = depth >= 0 ? waterBedTransmission(depth, true) : 0;
       const paletteErrorLimit = Math.ceil(5 * (1 + transmission * (gain - 1)));
       return { samples: indices.length, mean: total / (indices.length * 3), maximum, paletteErrorLimit };
