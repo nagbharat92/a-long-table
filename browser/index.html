@@ -1,22 +1,14 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <script>
-      (() => {
-        const param = new URLSearchParams(window.location.search).get("scoutTheme");
-        const theme =
-          param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-        document.documentElement.setAttribute("data-theme", theme);
-      })();
-    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f7f4ef" />
-    <link rel="icon" type="image/png" href="/assets/rabbit.png" />
-    <title>a long table</title>
+    <title>Open a long table</title>
+    <script>
+      window.location.replace('http://localhost:5185/' + window.location.search + window.location.hash);
+    </script>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <p>This development entry has been retired. <a href="http://localhost:5185/">Open a long table</a>.</p>
   </body>
 </html>

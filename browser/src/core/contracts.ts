@@ -10,9 +10,10 @@ export interface Rectangle extends Point {
 
 export type TerrainKind = 'deep' | 'shallow' | 'sand' | 'grass';
 export type DestinationId = 'play' | 'island' | 'character' | 'foraging' | 'navigation';
-export type CharacterMode = 'idle' | 'hop' | 'shallows';
+export type CharacterMode = 'idle' | 'hop' | 'shallows' | 'walk';
 
 export interface Ramp {
+  surface?: 'sand';
   rect: Rectangle;
   upperLevel: number;
   lowerLevel: number;
@@ -47,6 +48,12 @@ export interface CharacterState {
   animationTime: number;
   motionWeight: number;
   facing: number;
+  facingDirection: -1 | 1;
+  hop: {
+    phase: number;
+    speed: number;
+    active: boolean;
+  };
 }
 
 export interface CharacterPose {

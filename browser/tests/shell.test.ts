@@ -1,20 +1,18 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { destinations, destinationById } from '../src/destinations';
 
-describe('destination registry', () => {
-  it('includes the game and every requested explorer exactly once', () => {
-    expect(destinations.map((destination) => destination.id)).toEqual([
-      'play', 'island', 'character', 'foraging', 'navigation',
-    ]);
-    expect(new Set(destinations.map((destination) => destination.id)).size).toBe(5);
-    expect(destinations.every((destination) => destination.title && destination.description && destination.detail)).toBe(true);
-  });
-
-  it('keeps experimental terrain separate from approved gameplay', () => {
-    expect(destinationById('play')?.experimental).toBe(false);
-    expect(destinationById('island')?.experimental).toBe(true);
-    expect(destinationById('not-real')).toBeUndefined();
+describe('retired standalone shell', () => {
+  it('does not retain UI implementation or frozen deployments', () => {
+    for (const path of [
+      'src/main.ts', 'src/debug.ts', 'src/destinations.ts',
+      'src/character-creation.ts', 'src/character-customization.ts',
+      'src/island-landform.ts', 'src/island-versions.ts', 'src/island-versions.css',
+      'src/landform-study.ts', 'src/landform-study.css', 'src/styles.css',
+      'public/versions', 'public/previews', 'tests/capture-previews.mjs',
+      'playwright.config.ts', 'playwright.production.config.ts', 'vite.config.ts',
+    ]) {
+      expect(existsSync(new URL(`../${path}`, import.meta.url)), path).toBe(false);
+    }
   });
 });
 

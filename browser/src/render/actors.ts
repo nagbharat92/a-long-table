@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import type { BushPhase, BushState, CharacterState } from '../core/contracts';
-import { characterPose } from '../core/game';
-
-export const SOURCE_PIXEL_SCALE = 12 / 29;
-export const RABBIT_TEXTURE = 'rabbit';
-export const BLINK_TEXTURE = 'rabbit-blink';
+import { sampleCharacterMotion } from '../core/character-motion';
+import type { RabbitMotionPose } from '../core/character-motion';
+import { isWalkPose } from '../core/character-walk';
+import { RabbitMotionDrawing } from './rabbit-motion';
+import type { CharacterArtwork } from '../core/character-definition';
+import type { CharacterRigState } from '../core/character-rig';
 
 const CONTOUR = [
   [-6, -2], [-7, -4], [-7, -6], [-5, -6], [-5, -9], [-2, -9],
@@ -57,16 +58,18 @@ export function createBushTextures(scene: Phaser.Scene): void {
 }
 
 export class ActorDrawing {
-  private readonly rabbit: Phaser.GameObjects.Image;
+  private rabbit: RabbitMotionDrawing;
+  private characterVisible = true;
+  private setup?: CharacterRigState;
   private readonly shadow: Phaser.GameObjects.Graphics;
   private readonly selection: Phaser.GameObjects.Graphics;
   private readonly marker: Phaser.GameObjects.Graphics;
   private readonly route: Phaser.GameObjects.Graphics;
+  private readonly walkGround: Phaser.GameObjects.Graphics;
   private readonly markerPoints = [
     new Phaser.Math.Vector2(), new Phaser.Math.Vector2(),
     new Phaser.Math.Vector2(), new Phaser.Math.Vector2(),
   ];
-  private blinking = false;
   private selected = false;
   private readonly bushes = new Map<string, {
     image: Phaser.GameObjects.Image;
@@ -83,9 +86,27 @@ export class ActorDrawing {
     this.shadow = scene.add.graphics();
     this.selection = scene.add.graphics()
       .lineStyle(0.5, 0xffe6a0, 0.7).strokeCircle(0, 0, 3).setVisible(false);
-    this.rabbit = scene.add.image(0, 0, RABBIT_TEXTURE).setOrigin(0.5, 1);
+    this.rabbit = new RabbitMotionDrawing(scene);
     this.marker = scene.add.graphics();
     this.route = scene.add.graphics().setDepth(-100);
+    this.walkGround = scene.add.graphics();
+  }
+
+  setCharacterVisible(visible: boolean): void {
+    this.characterVisible = visible;
+    this.rabbit.setVisible(visible);
+    this.shadow.setVisible(visible);
+    this.walkGround.setVisible(visible);
+  }
+
+  setCharacterArtwork(artwork: CharacterArtwork): void {
+    this.rabbit.destroy();
+    this.rabbit = new RabbitMotionDrawing(this.scene, artwork);
+    this.rabbit.setVisible(this.characterVisible);
+  }
+
+  setCharacterSetup(setup: CharacterRigState): void {
+    this.setup = structuredClone(setup);
   }
 
   replaceBushes(states: BushState[]): void {
@@ -114,7 +135,7 @@ export class ActorDrawing {
     }
   }
 
-  render(character: CharacterState, bushes: BushState[], zoom: number): void {
+  render(character: CharacterState, bushes: BushState[], zoom: number, motion?: RabbitMotionPose): void {
     for (const bush of bushes) {
       const drawing = this.bushes.get(bush.id);
       if (!drawing) continue;
@@ -144,16 +165,20 @@ export class ActorDrawing {
         drawing.progress = progress;
       }
     }
-    const pose = characterPose(character);
+    const pose = motion ?? sampleCharacterMotion(character, this.setup);
     const { x, y } = character.position;
-    const lift = pose.hop / 2;
-    if (pose.blink !== this.blinking) {
-      this.rabbit.setTexture(pose.blink ? BLINK_TEXTURE : RABBIT_TEXTURE);
-      this.blinking = pose.blink;
+    this.walkGround.clear();
+    if (this.characterLab && isWalkPose(pose)) {
+      const scale = 12 / 29, facing = -pose.facingDirection;
+      this.walkGround.setDepth(y - 0.05).lineStyle(0.35 * scale, 0x657764, 0.35);
+      this.walkGround.lineBetween(x - 16 * scale, y + 0.3 * scale, x + 16 * scale, y + 0.3 * scale);
+      for (let index = -6; index <= 6; index++) {
+        const px = x + facing * (index * 3 + pose.walk.distance % 3) * scale;
+        this.walkGround.lineBetween(px, y + 0.3 * scale, px, y + 0.8 * scale);
+      }
     }
-    this.rabbit.setPosition(x, y - pose.hop).setDepth(y + 0.001)
-      .setScale(SOURCE_PIXEL_SCALE * pose.scaleX, SOURCE_PIXEL_SCALE * pose.scaleY)
-      .setRotation(pose.rotation);
+    const lift = pose.hop / 2;
+    this.rabbit.render(pose, character.position, y + 0.001);
     this.shadow.clear().setPosition(x, y).setDepth(y - 0.03)
       .fillStyle(0x1f3629, 0.27 - lift * 0.09)
       .fillEllipse(0, 0.2, 4.7 * (1 - lift * 0.18), 4.7 * (0.36 - lift * 0.04));
@@ -205,5 +230,6 @@ export class ActorDrawing {
     this.selection.destroy();
     this.marker.destroy();
     this.route.destroy();
+    this.walkGround.destroy();
   }
 }

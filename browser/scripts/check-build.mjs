@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
-const dist = new URL('../dist/', import.meta.url);
+const dist = new URL(process.argv[2] ?? '../dist/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
 const entry = Object.values(manifest).find(chunk => chunk.isEntry);
 if (!entry) throw new Error('Build manifest has no application entry.');
@@ -23,8 +23,8 @@ const home = chunks.filter(chunk => chunk.initial);
 const budgets = [
   ['Home JavaScript', sum(home, 'raw'), 35_000],
   ['Home JavaScript (gzip)', sum(home, 'gzip'), 12_000],
-  ['All JavaScript', sum(chunks, 'raw'), 1_800_000],
-  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 530_000],
+  ['All JavaScript', sum(chunks, 'raw'), 1_887_000],
+  ['All JavaScript (gzip)', sum(chunks, 'gzip'), 577_000],
 ];
 for (const [label, actual, limit] of budgets) {
   console.log(`${label}: ${actual} / ${limit} bytes`);

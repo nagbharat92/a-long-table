@@ -7,16 +7,15 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5185 --strictPort",
-    "build": "npm run fixtures:check && tsc --noEmit && vite build && node scripts/check-build.mjs",
-    "preview": "vite preview --host 127.0.0.1 --port 5186 --strictPort",
+    "dev": "node scripts/retired-preview.mjs",
+    "build": "npm --prefix ../../a-long-table/browser run build",
+    "preview": "node scripts/retired-preview.mjs",
     "test": "vitest run",
-    "test:browser": "playwright test",
-    "test:production": "npm run build && playwright test --config playwright.production.config.ts",
+    "test:browser": "npm --prefix ../../a-long-table/browser run test:browser",
+    "test:production": "npm --prefix ../../a-long-table/browser run test:production",
     "check": "npm run test:production && npm test && npm run test:browser",
     "fixtures:pack": "node scripts/pack-references.mjs",
-    "fixtures:check": "node scripts/pack-references.mjs --check",
-    "capture:previews": "node tests/capture-previews.mjs"
+    "fixtures:check": "node scripts/pack-references.mjs --check"
   },
   "dependencies": {
     "easystarjs": "0.4.4",
