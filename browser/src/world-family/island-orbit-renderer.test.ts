@@ -118,6 +118,21 @@ function fixture() {
 const viewport = { width: 80,height: 60,origin: { x: 40,y: 20 } };
 
 describe('cached island GPU presentation',() => {
+  it('animates clouds using uniforms without CPU surface samples, uploads or new draws', () => {
+    const f = fixture();
+    Object.assign(f.environment, { cloudsEnabled: true, cloudSeconds: 0 });
+    const renderer = createIslandOrbitRenderer(f.canvas, f.island, f.environment)!;
+    renderer.prepare('oblique', viewport, {}, 0);
+    const before = f.counts();
+    Object.assign(f.environment, { cloudSeconds: 30 });
+    renderer.draw({ yaw: 0.37, center: { x: 4, y: 4 } }, 0);
+    expect(f.counts()).toEqual({ ...before, draws: before.draws + 2 });
+    expect(f.uniforms.get('u_cloudSeconds')).toEqual([30]);
+    expect(f.uniforms.get('u_seconds')).toEqual([0]);
+    expect(f.uniforms.get('u_clouds')).toEqual([1]);
+    renderer.destroy();
+    expect(f.live.size).toBe(0);
+  });
   it('draws beach geometry with the shared clock, without per-frame uploads or CPU sampling', () => {
     const f = fixture();
     Object.assign(f.environment, { shoreMesh: { vertices: new Float32Array([

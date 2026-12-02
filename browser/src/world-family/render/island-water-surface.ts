@@ -84,13 +84,13 @@ export function createWaterSurfaceResponse(sun: IslandSun, projection: LandProje
   const light = sun.direction, settings = sun.settings;
   const half = normalize(light.x + view.x, light.y + view.y, light.z + view.z);
   return (color: SurfaceColor, x: number, y: number, seconds: number, transmission: number, visibility: number,
-    strength = 1, localNormal?: { x: number; y: number; z: number }): SurfaceColor => {
+    strength = 1, localNormal?: { x: number; y: number; z: number }, cloudTransmission = 1): SurfaceColor => {
     const wave = localNormal ?? waterSurfaceNormal(x, y, seconds);
     const normal = normalize(wave.x * strength, wave.y * strength, 1 + (wave.z - 1) * strength);
     const nv = clamp(normal.x * view.x + normal.y * view.y + normal.z * view.z);
     const nl = Math.max(0, normal.x * light.x + normal.y * light.y + normal.z * light.z);
     const nh = Math.max(0, normal.x * half.x + normal.y * half.y + normal.z * half.z);
-    const direct = settings.intensity * (1 - settings.shadowStrength * (1 - clamp(visibility)));
+    const direct = settings.intensity * (1 - settings.shadowStrength * (1 - clamp(visibility))) * cloudTransmission;
     const time = ((seconds % 2560) + 2560) % 2560;
     const group = smooth(0.1, 0.8, Math.sin(x * 0.023 + y * 0.031 - time * TAU / 160)
       * Math.sin(x * 0.037 - y * 0.019 - time * TAU / 256));

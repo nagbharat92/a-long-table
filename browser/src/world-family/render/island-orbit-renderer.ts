@@ -22,6 +22,8 @@ import { BEACH_WASH_GLSL, BEACH_WASH_MAX_HEIGHT, BEACH_WAVE_OFFSHORE } from './i
 import { SHORE_MESH_STRIDE } from './island-shore-mesh';
 import { ROCK_CONTACT_GLSL } from './island-shore-water';
 import { WATER_FOAM_COLOR } from './island-water-foam';
+import { CLOUD_SHADOW_GLSL } from './island-cloud-shadows';
+import { CLOUD_LIGHTING_GLSL } from './island-cloud-lighting';
 
 export interface IslandOrbitRenderer {
   /** Reuses world-space bakes until geometry, sunlight, or diagnostics change. */
@@ -38,7 +40,7 @@ interface Program {
   attributes: Record<string, number>;
   uniforms: Record<string, WebGLUniformLocation>;
 }
-interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; count: number; width: number; height: number }
+interface Batch { buffer: WebGLBuffer; texture: WebGLTexture; ambient?: WebGLTexture; count: number; width: number; height: number }
 interface Face {
   triangle: LandTriangle;
   a: LandVertex;
@@ -92,28 +94,40 @@ attribute vec4 a_bounds;
 varying vec2 v_uv;
 varying vec3 v_barycentric;
 varying vec4 v_bounds;
+varying vec3 v_position;
 ${projectionGLSL}
 void main() {
   gl_Position = projectIslandVertex(a_position);
   v_uv = a_uv;
   v_barycentric = a_barycentric;
   v_bounds = a_bounds;
+  v_position = a_position;
 }`;
 const surfaceShader = `
 precision highp float;
 uniform sampler2D u_texture;
 uniform float u_wireframe;
+uniform sampler2D u_ambient;
+uniform float u_clouds;
+uniform float u_cloudSeconds;
+uniform float u_cloudSeed;
+uniform vec3 u_sunDirection;
 varying vec2 v_uv;
 varying vec3 v_barycentric;
+varying vec3 v_position;
+${CLOUD_SHADOW_GLSL}
+${CLOUD_LIGHTING_GLSL}
 #ifdef DETAIL_FILTER
 uniform vec2 u_texel;
 uniform float u_minification;
 varying vec4 v_bounds;
 vec3 faceSample(vec2 uv) { return texture2D(u_texture,clamp(uv,v_bounds.xy,v_bounds.zw)).rgb; }
+vec3 ambientSample(vec2 uv) { return texture2D(u_ambient,clamp(uv,v_bounds.xy,v_bounds.zw)).rgb; }
 #endif
 void main() {
   vec4 surface = texture2D(u_texture, v_uv);
   vec3 color = surface.rgb;
+  vec3 ambient = u_clouds > 0.5 ? texture2D(u_ambient,v_uv).rgb : color;
 #ifdef DETAIL_FILTER
   vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
   vec2 x = dx/u_texel, y = dy/u_texel;
@@ -125,8 +139,15 @@ void main() {
     vec3 filtered = (faceSample(v_uv-a-b)+faceSample(v_uv+a-b)
       +faceSample(v_uv-a+b)+faceSample(v_uv+a+b))*0.25;
     color = mix(color,filtered,clamp(footprint-1.0,0.0,1.0));
+    if (u_clouds > 0.5) {
+      vec3 filteredAmbient=(ambientSample(v_uv-a-b)+ambientSample(v_uv+a-b)
+        +ambientSample(v_uv-a+b)+ambientSample(v_uv+a+b))*0.25;
+      ambient=mix(ambient,filteredAmbient,clamp(footprint-1.0,0.0,1.0));
+    }
   }
 #endif
+  if (u_clouds > 0.5)
+    color=cloudLighting(color,ambient,cloudTransmission(v_position,u_sunDirection,u_cloudSeconds,u_cloudSeed));
   if (u_wireframe > 0.5 && min(min(v_barycentric.x,v_barycentric.y),v_barycentric.z) < 0.025)
     color = vec3(25.0,38.0,42.0)/255.0;
   gl_FragColor = vec4(color, surface.a);
@@ -191,6 +212,9 @@ uniform float u_surfaceResponse;
 uniform vec3 u_waterView;
 uniform vec3 u_sunDirection;
 uniform vec4 u_surfaceLight;
+uniform float u_clouds;
+uniform float u_cloudSeconds;
+uniform float u_cloudSeed;
 #ifdef SHORE_MESH
 varying vec3 v_position;
 varying vec4 v_shore;
@@ -210,6 +234,8 @@ ${WATER_SURFACE_GLSL}
 ${WATER_REFRACTION_GLSL}
 ${BEACH_WASH_GLSL}
 ${ROCK_CONTACT_GLSL}
+${CLOUD_SHADOW_GLSL}
+${CLOUD_LIGHTING_GLSL}
 float groundHeight(vec2 uv) {
   float depth=(0.5-texture2D(u_depth,uv).r)*2.0*u_range;
   float screenY=(1.0-uv.y)*u_size.y-u_origin.y;
@@ -246,7 +272,14 @@ vec3 refractedBed(vec2 uv, vec4 land, float ground, float surfaceHeight, float d
     +filteredBedPixel(pixel-vec2(0.0,radius),land,ground,surfaceHeight)
     +filteredBedPixel(pixel+vec2(0.0,radius),land,ground,surfaceHeight));
 }
-vec3 litWaterColor(vec3 color, float visibility) {
+vec3 litWaterColor(vec3 color, float visibility, float cloud) {
+  if (u_clouds > 0.5 && u_waterLayerD.y > 0.5) {
+    float direct=u_surfaceLight.x*max(0.0,u_sunDirection.z)
+      *(1.0-u_surfaceLight.w*(1.0-visibility/255.0))*cloud;
+    vec3 lighting=direct*vec3(1.0+u_surfaceLight.z*0.12,1.0-u_surfaceLight.z*0.04,1.0-u_surfaceLight.z*0.22)
+      +u_surfaceLight.y*vec3(0.92,0.98,1.08);
+    return cloudEncode(clamp(cloudDecode(clamp(color,0.0,255.0)/255.0)*lighting,0.0,1.0));
+  }
   return u_waterLayerD.y > 0.5 ? vec3(
     texture2D(u_light,vec2((color.r+0.5)/256.0,(visibility+0.5)/256.0)).r,
     texture2D(u_light,vec2((color.g+0.5)/256.0,(visibility+0.5)/256.0)).g,
@@ -368,7 +401,10 @@ void main() {
   // CPU sunlight transfer table.
   float visibility=all(greaterThanEqual(shadowUv,vec2(0.0))) && all(lessThanEqual(shadowUv,vec2(1.0)))
     ? floor(texture2D(u_ocean,shadowUv).a*255.0+0.5) : 255.0;
-  vec3 lit=litWaterColor(color,visibility);
+  float cloud=u_clouds > 0.5 ? cloudTransmission(vec3(p,surfaceHeight),u_sunDirection,u_cloudSeconds,u_cloudSeed) : 1.0;
+  vec4 surfaceLight=u_surfaceLight;
+  surfaceLight.x*=cloud;
+  vec3 lit=litWaterColor(color,visibility,cloud);
   float transmission=0.0;
   if (land.a > 0.0) {
     bool bed=land.a < 0.65;
@@ -397,9 +433,9 @@ void main() {
 #ifdef SHORE_MESH
   if (u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
-      u_surfaceLight,transmission,visibility/255.0,normal)/255.0;
+      surfaceLight,transmission,visibility/255.0,normal)/255.0;
   if (foam > 0.0)
-    composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility),foam);
+    composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
   // A displaced water surface replaces flat water; wash coverage is only for dry sand.
   float opacity=(dryWash ? max(wash.x,foam) : 1.0)*smoothstep(0.01,0.12,surfaceHeight-u_waterHeight);
   if (opacity <= 0.0) discard;
@@ -407,10 +443,10 @@ void main() {
 #else
   if (u_surfaceResponse > 0.5 && u_waterLayerD.y > 0.5)
     composite=waterSurfaceResponseNormal(composite*255.0,p,u_seconds,u_waterView,u_sunDirection,
-      u_surfaceLight,transmission,visibility/255.0,normal)/255.0;
+      surfaceLight,transmission,visibility/255.0,normal)/255.0;
   if (dryWash) composite=land.rgb*(1.0-wash.z*0.18);
   else if (foam > 0.0)
-    composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility),foam);
+    composite=mix(composite,litWaterColor(vec3(${WATER_FOAM_COLOR.map(value => value.toFixed(1)).join(',')}),visibility,cloud),foam);
   gl_FragColor=vec4(composite,1.0);
 #endif
 }`;
@@ -520,6 +556,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
   };
   const releaseBatch = (batch: Batch): void => {
     context.deleteTexture(batch.texture); textures.delete(batch.texture);
+    if (batch.ambient) { context.deleteTexture(batch.ambient); textures.delete(batch.ambient); }
     context.deleteBuffer(batch.buffer); buffers.delete(batch.buffer);
   };
   const onLost = (event: Event): void => {
@@ -543,6 +580,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
       (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define DETAIL_FILTER\n' : '')+surfaceShader,
       ['a_position','a_uv','a_barycentric',...(derivatives ? ['a_bounds'] : [])],
       ['u_size','u_origin','u_center','u_rotation','u_projection','u_range','u_texture','u_wireframe',
+        'u_ambient','u_clouds','u_cloudSeconds','u_cloudSeed','u_sunDirection',
         ...(derivatives ? ['u_texel','u_minification'] : [])]);
     programs.push(geometry);
     const water = program(context, screenVertexShader, waterShader, ['a_position'],
@@ -550,6 +588,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         'u_waterMin','u_waterSpan','u_shadowMin','u_shadowSpan','u_projection','u_range','u_seconds','u_inspect',
         'u_waterHeight','u_patches','u_waves','u_waterLayerA','u_waterLayerB','u_waterLayerC','u_waterLayerD',
         'u_surfaceResponse','u_waterView','u_sunDirection','u_surfaceLight','u_waveEndSoftness',
+        'u_clouds','u_cloudSeconds','u_cloudSeed',
         'u_waterShallow','u_waterMiddle','u_waterDeep','u_waterDepth','u_waterNoise']);
     programs.push(water);
     const shoreWater = program(context, shoreVertexShader,
@@ -634,6 +673,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           if (!faces.length) continue;
           const height = faces.reduce((height,face) => Math.max(height,face.y+face.height),1);
           const pixels = new Uint8Array(ATLAS_SIZE*height*4);
+          const ambient = environment.cloudsEnabled ? new Uint8Array(pixels.length) : undefined;
           // Alpha is a submerged-shelf marker until the final opaque water composite.
           const vertices = new Float32Array(faces.length*3*VERTEX_STRIDE);
           let cursor = 0;
@@ -663,6 +703,13 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
                   : defaultShade(face.triangle,point);
                 const offset = ((face.y+y)*ATLAS_SIZE+face.x+x)*4;
                 pixels[offset] = color[0]; pixels[offset+1] = color[1]; pixels[offset+2] = color[2];
+                if (ambient) {
+                  const sky = canShadeLayer
+                    ? environment.surface.shadeLayer(face.triangle,point,layerState,diagnostics,resolution,0)
+                    : projection === 'plan' || diagnostics.checker || diagnostics.regions || diagnostics.groundMask
+                      ? color : environment.surface.shade(face.triangle,point,0);
+                  ambient.set([sky[0],sky[1],sky[2],255],offset);
+                }
                 const material = washSurface ? environment.surface.material(point.x,point.y) : undefined;
                 pixels[offset+3] = face.triangle.submerged && !seabedOverlay ? (face.triangle.plane === 'top' ? 128 : 64)
                   : washSurface && (material === 'wet-sand' || material === 'dry-sand') ? 192 : 255;
@@ -682,7 +729,9 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           }
           const image = texture();
           upload(image,ATLAS_SIZE,height,pixels);
-          next.push({ buffer: buffer(vertices),texture: image,count: faces.length*3,width: ATLAS_SIZE,height });
+          const skyImage = ambient ? texture() : undefined;
+          if (skyImage) upload(skyImage,ATLAS_SIZE,height,ambient!);
+          next.push({ buffer: buffer(vertices),texture: image,ambient: skyImage,count: faces.length*3,width: ATLAS_SIZE,height });
         }
       } catch (error) {
         next.forEach(releaseBatch);
@@ -784,7 +833,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           if (context.checkFramebufferStatus(context.FRAMEBUFFER) !== context.FRAMEBUFFER_COMPLETE) throw new Error('Island GPU framebuffer is unsupported.');
           context.bindFramebuffer(context.FRAMEBUFFER,null);
         }
-        const signature = `${projection}:${Boolean(diagnostics.checker)}:${Boolean(diagnostics.regions)}:${Boolean(diagnostics.groundMask)}:${Boolean(diagnostics.wireframe)}:${layersSignature(diagnostics.layers)}`;
+        const signature = `${projection}:${Boolean(environment.cloudsEnabled)}:${Boolean(diagnostics.checker)}:${Boolean(diagnostics.regions)}:${Boolean(diagnostics.groundMask)}:${Boolean(diagnostics.wireframe)}:${layersSignature(diagnostics.layers)}`;
         environment.setLayers(diagnostics.layers);
         const changed = environment.sun !== bakedSun || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater;
         if (!shoreBuffer || island.triangles !== bakedTriangles || island.beach.underwaterTriangles !== bakedUnderwater) bakeShore();
@@ -812,6 +861,15 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
           ),
         );
         const anyWireframe = Boolean(diagnostics.wireframe || anyLayerWireframe);
+        const cloudEnabled = Boolean(environment.cloudsEnabled && projection !== 'plan' && !diagnostics.checker
+          && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe && !hasActiveMeshInspection(diagnostics.layers));
+        const bindClouds = (u: Program['uniforms']): void => {
+          gl.uniform1f(u.u_clouds,Number(cloudEnabled));
+          gl.uniform1f(u.u_cloudSeconds,environment.cloudSeconds ?? 0);
+          gl.uniform1f(u.u_cloudSeed,island.world.seed);
+        };
+        canvas.dataset.cloudShadows = cloudEnabled ? 'world-space-banded' : 'off';
+        canvas.dataset.cloudTime = String(environment.cloudSeconds ?? 0);
         const projectionNumber = projection === 'current' ? 0 : projection === 'oblique' ? 1 : 2;
         const cosine = Math.cos(camera.yaw), sine = Math.sin(camera.yaw);
         gl.viewport(0,0,view.width,view.height);
@@ -831,6 +889,9 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         gl.uniform1f(u.u_projection,projectionNumber); gl.uniform1f(u.u_range,range);
         gl.uniform1f(u.u_wireframe,Number(anyWireframe));
         gl.uniform1i(u.u_texture,0);
+        gl.uniform1i(u.u_ambient,1);
+        gl.uniform3f(u.u_sunDirection,environment.sun.direction.x,environment.sun.direction.y,environment.sun.direction.z);
+        bindClouds(u);
         if (derivatives) gl.uniform1f(u.u_minification,Number(projection !== 'plan' && !diagnostics.checker && !diagnostics.regions && !diagnostics.groundMask && !anyWireframe && !hasActiveMeshInspection(diagnostics.layers)));
         const drawBatch = (batch: Batch): void => {
           gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
@@ -841,6 +902,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
             gl.vertexAttribPointer(location,size,gl.FLOAT,false,VERTEX_STRIDE*4,offset*4);
           }
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+          gl.activeTexture(gl.TEXTURE0+1); gl.bindTexture(gl.TEXTURE_2D,batch.ambient ?? batch.texture);
           if (derivatives) gl.uniform2f(u.u_texel,1/batch.width,1/batch.height);
           gl.drawArrays(gl.TRIANGLES,0,batch.count);
         };
@@ -854,6 +916,7 @@ export function createIslandOrbitRenderer(canvas: HTMLCanvasElement, island: Isl
         const position = water.attributes.a_position;
         gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         const bindWater = (w: Program['uniforms']): void => {
+          bindClouds(w);
           for (const [index,name,image] of [
             [0,'u_scene',scene],[1,'u_depth',depth],[2,'u_ocean',ocean],
             [3,'u_coast',coast],[4,'u_detail',detail],[5,'u_light',light],[6,'u_patches',patches],[7,'u_waves',waves],

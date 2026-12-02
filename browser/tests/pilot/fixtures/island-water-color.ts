@@ -341,7 +341,7 @@ function softenedShelfEdges(projection: Exclude<LandProjection, 'plan'>) {
     }));
     const environment = createIslandEnvironment(island, { ...DEFAULT_SUN, mapSize: 512 });
     environment.surface.shade = () => [210, 180, 90];
-    environment.surface.shadeLayer = environment.surface.shade;
+    environment.surface.shadeLayer = (triangle, point) => environment.surface.shade(triangle, point);
     const canvas = document.createElement('canvas'), renderer = createIslandOrbitRenderer(canvas, island, environment);
     if (!renderer) throw new Error('Shelf edge fixture requires WebGL depth textures.');
     const gl = canvas.getContext('webgl')!, layers = createDefaultLayersInspection();
@@ -397,7 +397,7 @@ function compareRefraction(projection: Exclude<LandProjection, 'plan'>, depth = 
   const shade: typeof environment.surface.shade = (triangle, point) => !triangle.submerged ? [250, 12, 230]
     : (Math.floor(point.x / 24) + Math.floor(point.y / 24)) % 2 ? [80, 140, 110] : [190, 170, 100];
   environment.surface.shade = shade;
-  environment.surface.shadeLayer = shade;
+  environment.surface.shadeLayer = (triangle, point) => shade(triangle, point);
   const canvas = document.createElement('canvas'), renderer = createIslandOrbitRenderer(canvas, island, environment);
   if (!renderer) throw new Error('Refraction fixture requires WebGL depth textures.');
   const gl = canvas.getContext('webgl')!;
@@ -438,7 +438,8 @@ function compareRefraction(projection: Exclude<LandProjection, 'plan'>, depth = 
         const offset = gpuOffset(y * width + x);
         return [rawGpu[offset], rawGpu[offset + 1], rawGpu[offset + 2]];
       };
-      environment.surface.shade = environment.surface.shadeLayer = sameInput;
+      environment.surface.shade = sameInput;
+      environment.surface.shadeLayer = (triangle, point) => sameInput(triangle, point);
       let cpu: ReturnType<typeof environment.render>;
       try {
         cpu = environment.render(projection, viewport, undefined, { layers }, camera);
