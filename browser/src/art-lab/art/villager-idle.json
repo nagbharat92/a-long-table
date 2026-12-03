@@ -1,0 +1,8 @@
+{
+  "id": "villager",
+  "label": "Villager",
+  "state": "idle",
+  "headY": 79,
+  "anchors": [[271, 623], [276, 628], [265.5, 610], [270.5, 623]],
+  "registration": { "frame": 1, "crownY": 79, "chin": [352, 317] }
+}

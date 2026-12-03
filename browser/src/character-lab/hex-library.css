@@ -1,0 +1,16 @@
+.lab-hex-lineup [aria-pressed="true"], .lab-mountain-variants [aria-pressed="true"] { border-color: var(--game-active); }
+.lab-mountain-variants .lab-unit canvas { width: min(100%, 164px); }
+@media (max-width: 700px) {
+  .lab-film.lab-hex-library { inset-block-end: 78px; }
+  .lab-hex-lineup {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(100px, 1fr);
+    grid-template-columns: none;
+    overflow-x: auto;
+    height: max-content;
+    padding: 4px;
+    margin: -4px;
+  }
+}
+.lab-tile-recipe-controls:not([hidden]) { display: grid; gap: 8px; }
+.lab-tile-recipe-controls .lab-field { display: grid; gap: 4px; }

@@ -1,0 +1,12 @@
+.world-sprite {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.world-sprite-image,
+.world-sprite-shadow {
+  position: absolute;
+  display: block;
+  height: auto;
+}
+.world-sprite-shadow { left: 0; }

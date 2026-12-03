@@ -1,0 +1,18 @@
+.p-tile-inspector {
+  --pixel-frame-corner: 8px;
+  box-sizing: border-box;
+  width: min(250px, 100%);
+  max-height: min(420px, 65dvh);
+  overflow: auto;
+  padding: 12px;
+  color: var(--p-text, #f8f2df);
+  background: #171c2d;
+  font: inherit;
+}
+.p-tile-inspector-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.p-tile-inspector h3 { margin: 3px 0 0; font-size: 15px; }
+.p-tile-inspector dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 13px; }
+.p-tile-inspector dt { color: #b7bed1; }
+.p-tile-inspector dd { margin: 0; overflow-wrap: anywhere; }
+.p-tile-inspector-related { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.p-tile-inspector-related:empty { display: none; }

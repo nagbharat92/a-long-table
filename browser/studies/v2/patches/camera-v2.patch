@@ -1,0 +1,1458 @@
+diff --git a/src/pilot/retained-study.ts b/src/pilot/retained-study.ts
+index 04d9598..1a8d70a 100644
+--- a/src/pilot/retained-study.ts
++++ b/src/pilot/retained-study.ts
+@@ -5,6 +5,7 @@ import type { ViewportCamera } from './viewport-camera';
+ export type StudyCamera = ViewportCamera & { view: number };
+ export interface StudyViewController extends PilotController {
+   generateStudyIsland(seed: number): void;
++  transitionStudyIsland?(seed: number): Promise<boolean>;
+   applySharedParameters(parameters: URLSearchParams): void;
+   setStudyVisible(visible: boolean): void;
+   studyCamera(): StudyCamera;
+@@ -27,11 +28,13 @@ export async function mountRetainedStudy(
+     host: HTMLElement;
+     element: HTMLDivElement;
+     layout: typeof choices<'single' | 'grid'>;
++    singleOnly?: boolean;
+   },
+   ui?: { seedForm: typeof studySeedForm; feedback: () => StudyFeedback },
+ ): Promise<StudyViewController> {
+   let latest = new URLSearchParams(parameters);
+-  let grid = latest.get('studyView') === 'grid';
++  const singleOnly = toolbar?.singleOnly === true;
++  let grid = !singleOnly && latest.get('studyView') === 'grid';
+   const first = Number(latest.get('seed') ?? 902479);
+   const stored = latest.get('studySeeds')?.split(',').map(Number);
+   const seeds = stored?.length === 4 && stored[0] === first && stored.every(seed => Number.isInteger(seed) && seed >= 0 && seed < 1000000)
+@@ -48,25 +51,25 @@ export async function mountRetainedStudy(
+   }
+   function persist(): void {
+     latest.set('seed', String(seeds[0]));
+-    latest.set('studySeeds', seeds.join(','));
++    if (singleOnly) latest.delete('studySeeds'); else latest.set('studySeeds', seeds.join(','));
+     if (grid) latest.set('studyView', 'grid'); else latest.delete('studyView');
+     history.replaceState(null, '', `${path}?${latest}`);
+   }
+-  const layout = (toolbar?.layout ?? choices)('Island layout', [
++  const layout = singleOnly ? undefined : (toolbar?.layout ?? choices)('Island layout', [
+     { value: 'single', label: 'One island' }, { value: 'grid', label: 'Four islands' },
+   ], grid ? 'grid' : 'single', value => { void switchLayout(value === 'grid'); }, shell.signal);
+   if (toolbar) {
+-    toolbar.element.prepend(layout.element);
++    if (layout) toolbar.element.prepend(layout.element);
+     shell.stage.after(toolbar.host);
+     shell.stage.classList.add('has-study-view-dock');
+-  } else {
++  } else if (layout) {
+     layout.element.classList.add('study-layout-choice');
+     shell.primary.append(layout.element);
+   }
+   const setSeedFormState = (ui?.seedForm ?? studySeedForm)(shell, seed => { void regenerate(seed); });
+   let dockCamera: (() => void) | undefined;
+   const session = createStudyGrid<StudyViewController>(shell, {
+-    count: 4, grid, label: index => `Island ${index + 1}`,
++    count: singleOnly ? 1 : 4, grid, label: index => `Island ${index + 1}`,
+     feedback: ui?.feedback,
+     async mount(target, index) {
+       const next = new URLSearchParams(latest);
+@@ -105,11 +108,11 @@ export async function mountRetainedStudy(
+   function setBusy(value: boolean): void {
+     busy = value;
+     setSeedFormState(value, grid, seeds[0]);
+-    layout.element.querySelectorAll('button').forEach(button => { button.disabled = value; });
++    layout?.element.querySelectorAll('button').forEach(button => { button.disabled = value; });
+     if (ui) shell.status(value ? 'Generating preview…' : '');
+   }
+   async function switchLayout(next: boolean): Promise<void> {
+-    if (busy || session.signal.aborted || next === grid) { layout.set(grid ? 'grid' : 'single'); return; }
++    if (busy || session.signal.aborted || next === grid) { layout?.set(grid ? 'grid' : 'single'); return; }
+     setBusy(true);
+     const saved = cameras[grid ? 'grid' : 'single'];
+     session.controllers.forEach((controller, index) => { saved[index] = controller.studyCamera(); });
+@@ -143,15 +146,21 @@ export async function mountRetainedStudy(
+           do { next = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000; } while (used.has(next));
+         }
+         used.add(next);
+-        session.state(index, 'loading');
+-        await paintStudyLoading();
++        const controller = session.controllers[index];
++        const animated = await controller.transitionStudyIsland?.(next);
+         if (session.signal.aborted) return;
+-        session.controllers[index].generateStudyIsland(next);
++        if (!animated) {
++          session.state(index, 'loading');
++          await paintStudyLoading();
++          if (session.signal.aborted) return;
++          controller.generateStudyIsland(next);
++        }
+         seeds[index] = next;
+         session.state(index, 'ready');
+       }
+       persist();
+     } catch (cause) {
++      if (session.signal.aborted) return;
+       if (activeIndex >= 0) session.state(activeIndex, 'error');
+       persist();
+       shell.showError(cause);
+diff --git a/src/shape-study/base-ui.ts b/src/shape-study/base-ui.ts
+index 618b9ac..959ab6a 100644
+--- a/src/shape-study/base-ui.ts
++++ b/src/shape-study/base-ui.ts
+@@ -6,7 +6,7 @@ import { bindLightSweep } from './ui-kit/light-sweep.js';
+ import type { PilotShell } from '../pilot/ui';
+ import type { StudyFeedback } from '../pilot/study';
+ 
+-export function prepareBaseUi(shell: PilotShell, shapes = true): HTMLElement {
++export function prepareBaseUi(shell: PilotShell, shapes = true, title = shell.root.dataset.route === 'lighting' ? 'Lighting' : 'Base shapes'): HTMLElement {
+   shell.root.classList.add('alt-ui');
+   if (shapes) shell.root.classList.add('alt-base');
+   if (!shapes || shell.root.classList.contains('has-study-side-panel') ||
+@@ -21,7 +21,7 @@ export function prepareBaseUi(shell: PilotShell, shapes = true): HTMLElement {
+     button.classList.replace('p-button', 'ui-button');
+     face(button, true);
+   };
+-  return loader(shell.root.dataset.route === 'lighting' ? 'Opening Lighting…' : 'Opening Base shapes…');
++  return loader(`Opening ${title}…`);
+ }
+ 
+ export function baseViewBar(bar: HTMLElement): void {
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 44aaa50..0dfbcc0 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -25,6 +25,19 @@ import { createWaterPlaneControls } from '../water-plane/controls';
+ import { createWaterMotion } from '../water-plane/motion';
+ import type { WaveSettings } from '../water-plane/wave-settings';
+ import type { SeaFogSettings, SeaFogView } from '../texture-study/lowlands/sea-fog';
++import { createFogTimingControls, DEFAULT_FOG_TIMING, fogArrivalProgress, fogClearProgress, persistFogTiming, readFogTiming } from './camera-v2/fog-timing';
++import { animateCameraFog, buildCameraIsland } from './camera-v2/camera-generation';
++import { cameraClipDurations, createCameraMotionControls, persistCameraMotion, readCameraMotion } from './camera-v2/camera-motion';
++import { createCameraLensControls, persistCameraLens, perspectiveLens, readCameraLens } from './camera-v2/camera-lens';
++import { centeredCameraPan, createCameraRotationGuide, createCameraViewportGuide,
++  rotationFitScale, rotationRestCenter, usableCameraViewport } from './camera-v2/camera-rotation-guide';
++import type { CameraV2Study } from './camera-v2/mount';
++import type { LandCamera } from '../world-family/core/landform-study';
++import { createCameraTimeline, fogBuildProgress, persistCameraTimeline, readCameraTimeline } from './camera-v2/camera-timeline';
++import { lightingV2ParameterKeys, readLightingV2, writeLightingV2 } from '../lighting-v2/settings';
++import { createLightingV2Panel } from './lighting-controls';
++import { renderLightingV2Terrain } from '../texture-study/lighting-terrain';
++import type { SeaFogFrame } from '../texture-study/lowlands/sea-fog';
+ 
+ const palette: LandPalette = {
+   water: [0, 0, 0],
+@@ -38,11 +51,14 @@ const labels = { base: 'Base shapes', uplands: 'Upland shapes' };
+ type LowlandsTerrain = typeof import('../texture-study/terrain-surface');
+ const lightingParameters = ['sunAzimuth', 'sunElevation', 'sunIntensity', 'skyFill', 'sunWarmth', 'shadowStrength', 'shadowMode', 'shadowSoftness'];
+ 
+-export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams, study: ShapeStudy | 'hud') {
++export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams, study: ShapeStudy | 'hud', camera?: CameraV2Study) {
+   const hudPreview = study === 'hud';
+   const layer = study === 'hud' ? 'base' : study;
+-  const lighting = shell.root.dataset.route === 'lighting';
+-  if (lighting) {
++  const cameraStudy = Boolean(camera);
++  const lighting = cameraStudy || shell.root.dataset.route === 'lighting';
++  if (cameraStudy) {
++    shell.primary.closest('.p-panel')?.setAttribute('aria-label', 'Side panel');
++  } else if (lighting) {
+     shell.root.querySelector('.p-project-label')?.remove();
+     shell.root.querySelector('.p-primary-controls')?.remove();
+     shell.root.querySelector('.p-settings')?.remove();
+@@ -61,7 +77,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   if (hudPreview) parameters.set('coastView', 'oblique');
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+-  for (const key of ['seed', 'view', 'studyView', 'studySeeds',
++  for (const key of cameraStudy ? ['seed', 'view', 'coastView', ...lightingV2ParameterKeys] : ['seed', 'view', 'studyView', 'studySeeds',
+     ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', 'bounceStrength', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+@@ -76,19 +92,29 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+     for (const field of allCoastFields) if (parameters.has(field.param)) parameters.set(field.param, String(settings[field.key]));
+   }
+   if (terrain) {
+-    const environment = lighting ? new URLSearchParams() : input;
++    const environment = lighting ? new URLSearchParams(camera?.environment) : input;
+     if (lighting) for (const name of ['waveMotion', 'cloudMotion']) {
+       const value = input.get(name);
+       if (value !== null) environment.set(name, value);
+     }
+     persistWaterPlane(parameters, waterPlaneFromParameters(environment));
+-    terrain.persistSeaFog(parameters, terrain.readSeaFog(environment));
++    const fog = cameraStudy ? new URLSearchParams(environment) : environment;
++    if (cameraStudy) for (const [key, value] of input) fog.set(key, value);
++    terrain.persistSeaFog(parameters, terrain.readSeaFog(fog));
+     terrain.persistWaves(parameters, terrain.readWaves(environment));
++    if (cameraStudy) {
++      persistFogTiming(parameters, readFogTiming(input));
++      persistCameraMotion(parameters, readCameraMotion(input));
++      persistCameraTimeline(parameters, readCameraTimeline(input));
++      persistCameraLens(parameters, readCameraLens(input));
++      if (input.get('rotationGuide') === '1') parameters.set('rotationGuide', '1');
++      if (input.get('viewportGuide') === '1') parameters.set('viewportGuide', '1');
++    }
+   }
+   if (hudPreview) shell.root.classList.add('p-world-family');
+-  else studyLayout(shell, lighting ? 'Lighting' : panelPreview ? 'Side panel' : labels[layer],
+-      lighting ? 'Tune the sun and sky over the Lowlands.' :
+-        layer === 'base' ? 'Shape the coastline and compare it with the original.' : 'Raised terrain only.');
++  else studyLayout(shell, camera?.title ?? (lighting ? 'Lighting' : panelPreview ? 'Side panel' : labels[layer]),
++    camera?.description ?? (lighting ? 'Tune the sun and sky over the Lowlands.' :
++      layer === 'base' ? 'Shape the coastline and compare it with the original.' : 'Raised terrain only.'));
+   const host = el('div', 'study-view-dock');
+   const bar = viewBar('View controls');
+   if (useKit) baseViewBar(bar);
+@@ -103,12 +129,12 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+       else eligibleViews.delete(target.stage);
+       windingCheckbox ??= checkbox;
+       if (windingCheckbox) windingCheckbox.disabled = eligibleViews.size === 0;
+-    } : undefined, terrain, lighting,
+-  ), { host, element: bar, layout: (...args) => {
++    } : undefined, terrain, lighting, camera,
++  ), { host, element: bar, singleOnly: cameraStudy, layout: (...args) => {
+     const layout = viewChoices(...args);
+     if (useKit) baseViewControls(layout.element);
+     return layout;
+-  } }, useKit ? { seedForm: lighting ? () => () => {} : baseSeedForm, feedback: baseFeedback } : undefined);
++  } }, useKit ? { seedForm: lighting && !cameraStudy ? () => () => {} : baseSeedForm, feedback: baseFeedback } : undefined);
+ }
+ 
+ async function mountView(
+@@ -116,7 +142,11 @@ async function mountView(
+   updateWindingAvailability?: (eligible: boolean, checkbox?: HTMLInputElement) => void,
+   terrain?: LowlandsTerrain,
+   lighting = false,
++  cameraSetup?: CameraV2Study,
+ ): Promise<StudyViewController> {
++  const cameraStudy = Boolean(cameraSetup);
++  let lightingSettings = cameraStudy ? readLightingV2(parameters, cameraSetup?.lighting) : undefined;
++  let lightingPanel: ReturnType<typeof createLightingV2Panel> | undefined;
+   const useKit = shell.root.classList.contains('alt-base');
+   let seed = Number(parameters.get('seed'));
+   let view = islandViewFromParameters(parameters);
+@@ -178,7 +208,7 @@ async function mountView(
+   const fogPass = () => seaFog?.mode === 'custom' ? 2 : seaFog?.mode === 'reference' ? 1 : undefined;
+   const generate = (value: number) => {
+     if (terrain) {
+-      const proposed = terrain.createTextureLowlands(value);
++      const proposed = cameraSetup?.terrain ? cameraSetup.terrain.generate(value) : terrain.createTextureLowlands(value);
+       return { triangles: proposed.triangles, proposed };
+     }
+     const island = generateIslandLandform(value);
+@@ -233,6 +263,7 @@ async function mountView(
+       try { drawProposal(); }
+       catch (error) {
+         contextLost = true;
++        stopFogPreview();
+         waterMotion?.stop();
+         shell.showError(error);
+       }
+@@ -251,7 +282,7 @@ async function mountView(
+     canvas.dataset.coast = 'current';
+     nextFrame.tabIndex = 0;
+     nextCanvas.setAttribute('role', 'img');
+-    nextCanvas.setAttribute('aria-label', lighting ? 'Lowlands lighting scene' : 'Proposed coastline');
++    nextCanvas.setAttribute('aria-label', cameraStudy ? 'Lowlands island' : lighting ? 'Lowlands lighting scene' : 'Proposed coastline');
+     nextCanvas.dataset.coast = 'proposed';
+     nextFrame.append(nextCanvas);
+     if (!lighting) nextFrame.append(proposedLabel);
+@@ -272,23 +303,79 @@ async function mountView(
+ 
+   function onLost() {
+     contextLost = true;
++    stopFogPreview();
++    generationJob?.abort(new Error('The coastline GPU context was lost.'));
+     waterMotion?.stop();
+     shell.showError(new Error('The coastline GPU context was lost. Reload to restore the study.'));
+   }
+-  let framing: { orbit: { center: ReturnType<typeof islandOrbitCenter>; yaw: number }; viewport: ReturnType<typeof islandOrbitViewport> } | undefined;
++  let framing: { orbit: LandCamera; viewport: ReturnType<typeof islandOrbitViewport> } | undefined;
+   let fogView: SeaFogView | undefined;
+   let fogControls: ReturnType<LowlandsTerrain['createSeaFogControls']> | undefined;
++  let fogPreview: SeaFogSettings | undefined;
++  let fogPreviewButton: HTMLButtonElement | undefined;
++  let fogPreviewFrame = 0;
++  let generationJob: AbortController | undefined;
++  let generationFog: SeaFogSettings | undefined;
++  let swapMask = 0;
++  let swapSeconds = 0;
++  let swapViewport: SeaFogFrame['swapViewport'];
++  let fogPanel: HTMLElement | undefined;
++  let fogTiming = cameraStudy ? readFogTiming(parameters) : DEFAULT_FOG_TIMING;
++  let fogTimingControls: ReturnType<typeof createFogTimingControls> | undefined;
++  let motion = cameraStudy ? readCameraMotion(parameters) : undefined;
++  let motionControls: ReturnType<typeof createCameraMotionControls> | undefined;
++  let clipStarts = readCameraTimeline(cameraStudy ? parameters : new URLSearchParams());
++  let cameraTimeline: ReturnType<typeof createCameraTimeline> | undefined;
++  let transitionZoom: number | undefined;
++  let transitionTilt: number | undefined;
++  let lens = cameraStudy ? readCameraLens(parameters) : undefined;
++  let lensControls: ReturnType<typeof createCameraLensControls> | undefined;
++  let rotationGuide: ReturnType<typeof createCameraRotationGuide> | undefined;
++  let rotationGuideControl: ReturnType<typeof checkbox> | undefined;
++  let showRotationGuide = parameters.get('rotationGuide') === '1';
++  let viewportGuide: ReturnType<typeof createCameraViewportGuide> | undefined;
++  let viewportGuideControl: ReturnType<typeof checkbox> | undefined;
++  let showViewportGuide = parameters.get('viewportGuide') === '1';
++  let usableViewport: ReturnType<typeof usableCameraViewport> | undefined;
++  function drawRotationGuide() {
++    if (!rotationGuide || !visible || !showRotationGuide || !framing || !terrain) {
++      rotationGuide?.show(false);
++      return;
++    }
++    rotationGuide.draw(triangles, framing.orbit, projection === 'plan', framing.viewport, fogView, terrain.COAST_BUFFER_SCALE);
++  }
++  function cameraLensPose(orbit: LandCamera, viewportWidth: number, tilt = transitionTilt ?? motion?.closeTilt ?? 0): LandCamera {
++    const oblique = projection === 'oblique';
++    return {
++      ...orbit,
++      tilt: oblique ? tilt : 0,
++      offset: oblique && lens ? { x: lens.x, y: lens.y } : undefined,
++      perspective: oblique && lens ? perspectiveLens(lens, viewportWidth) : undefined,
++    };
++  }
+   function drawProposal() {
+     const pass = fogPass();
+     if (!visible || !framing || !proposed || contextLost || (pass && !fogView)) return;
++    if (cameraStudy) {
++      framing.orbit = cameraLensPose(framing.orbit, framing.viewport.width);
++      cameraCanvas.dataset.tilt = String(framing.orbit.tilt);
++      cameraCanvas.dataset.lens = framing.orbit.perspective ? 'perspective' : 'orthographic';
++    }
+     const strait = windingChannel ? proposed.strait : undefined;
+     const light = sunEnabled ? sun : undefined;
+     if (lowlandsGpu) {
+       const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0 };
+       const waveFrame = waves && { ...waves, seconds: waterMotion?.waveSeconds() ?? 0,
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+-      lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+-        showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
++      const fog = generationFog ?? fogPreview ?? seaFog;
++      const fogFrame: SeaFogFrame | undefined = fogView && pass && fog
++        ? { view: fogView, pass, tuning: fog, swapMask, swapSeconds, swapViewport } : undefined;
++      if (lightingSettings) renderLightingV2Terrain(lowlandsGpu, {
++        frame: framing.viewport, camera: framing.orbit, plan: projection === 'plan', terrain: settings,
++        showSeabed, strait, beaches: showShore, water: waterFrame, fog: fogFrame, waves: waveFrame,
++      }, lightingSettings);
++      else lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
++        showSeabed, strait, showShore, waterFrame, fogFrame,
+         waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined, aoStrength * aoMultiplier / 100, bounceStrength / 100);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+@@ -304,11 +391,13 @@ async function mountView(
+     nextCanvas.dataset.inlets = String(proposed.inlets.length);
+     nextCanvas.dataset.coastCharacter = proposed.character;
+     nextCanvas.dataset.view = String(view);
++    drawRotationGuide();
+   }
+   function drawView() {
+     if (!framing) return;
+     const { viewport, orbit } = framing;
+     orbit.yaw = yaw;
++    lightingPanel?.updateView({ triangles, camera: orbit, oblique: projection === 'oblique' });
+     cameraCanvas.dataset.yaw = String(yaw);
+     cameraCanvas.dataset.turning = String(Boolean(turnFrame));
+     if (proposedGpu || lowlandsGpu) {
+@@ -331,7 +420,34 @@ async function mountView(
+       width: viewport.width * terrain.COAST_BUFFER_SCALE, height: viewport.height * terrain.COAST_BUFFER_SCALE,
+     } : cameraCanvas;
+     if (!reference.width) return;
+-    const scale = camera.layout(0, reference);
++    const manualScale = camera.layout(0, reference);
++    // The animation can go below Fit without changing the manual zoom limits.
++    const manualPan = camera.get();
++    const manualZoom = manualPan.zoom;
++    const framingScale = projection === 'oblique' && lens?.mode === 'orthographic' ? lens.framing / 100 : 1;
++    const zoomOffset = 1 + (lens?.zoomOffset ?? 0) / 100;
++    const zoom = transitionZoom ?? manualZoom;
++    const frame = { width: cameraFrame.clientWidth, height: cameraFrame.clientHeight };
++    let scale = framingScale * zoomOffset * (transitionZoom === undefined ? manualScale : manualScale * zoom / manualZoom);
++    let pan = manualPan;
++    if (cameraStudy) cameraCanvas.dataset.zoom = String(zoom);
++    if (cameraStudy && framing && terrain) {
++      usableViewport = usableCameraViewport(cameraFrame, options.navigation);
++      if (triangles.length) {
++        const plan = projection === 'plan';
++        const restingTilt = motion?.closeTilt ?? 0;
++        const restingPose = cameraLensPose(framing.orbit, framing.viewport.width, restingTilt);
++        const restingCenter = rotationRestCenter(triangles, restingPose, plan);
++        const fit = rotationFitScale(triangles, restingPose, plan, restingCenter,
++          usableViewport, terrain.COAST_BUFFER_SCALE, manualScale / manualZoom);
++        scale = fit * zoom * framingScale * zoomOffset;
++        const target = transitionTilt === undefined || transitionTilt === restingTilt
++          ? restingCenter : rotationRestCenter(triangles, cameraLensPose(framing.orbit, framing.viewport.width), plan);
++        pan = { ...manualPan, ...centeredCameraPan(target, framing.viewport,
++          frame, usableViewport, reference, terrain.COAST_BUFFER_SCALE, scale, manualPan) };
++      }
++      viewportGuide?.draw(showViewportGuide, usableViewport);
++    }
+     const width = `${reference.width * scale}px`, height = `${reference.height * scale}px`;
+     if (proposed && split) {
+       canvas.style.width = width;
+@@ -339,7 +455,6 @@ async function mountView(
+       canvas.style.transform = cameraCanvas.style.transform;
+     }
+     if (fog && terrain && viewport) {
+-      const frame = { width: cameraFrame.clientWidth, height: cameraFrame.clientHeight };
+       if (!frame.width || !frame.height) { fogView = undefined; return; }
+       const bounds = cameraFrame.getBoundingClientRect(), root = shell.root.getBoundingClientRect();
+       const style = getComputedStyle(cameraFrame);
+@@ -347,8 +462,9 @@ async function mountView(
+         x: parseFloat(style.getPropertyValue('--shape-bleed-right')) > 0 ? Math.max(0, root.right - bounds.right) : 0,
+         y: parseFloat(style.getPropertyValue('--shape-bleed-bottom')) > 0 ? Math.max(0, root.bottom - bounds.bottom) : 0,
+       };
+-      const fit = terrain.fitSeaFogView(reference, frame, camera.get(), scale, bleed);
++      const fit = terrain.fitSeaFogView(reference, frame, pan, scale, bleed);
+       fogView = fit.view;
++      swapViewport = [fit.left, fit.top, fit.scale];
+       cameraCanvas.style.left = `${fit.left}px`;
+       cameraCanvas.style.top = `${fit.top}px`;
+       cameraCanvas.style.transform = 'none';
+@@ -357,8 +473,11 @@ async function mountView(
+       if (redrawFog) drawProposal();
+     } else {
+       fogView = undefined;
++      swapViewport = undefined;
+       cameraCanvas.style.width = width;
+       cameraCanvas.style.height = height;
++      if (cameraStudy) cameraCanvas.style.transform = `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px)`;
++      if (redrawFog) drawRotationGuide();
+     }
+   }
+   function render() {
+@@ -438,10 +557,11 @@ async function mountView(
+     event.preventDefault();
+     turn(event.key === 'ArrowLeft' ? -1 : 1);
+   }, { signal: shell.signal });
+-  const projectionChoice = proposed && options.navigation && !lighting ? viewChoices('Coastline view', [
++  const projectionChoice = proposed && options.navigation && (!lighting || cameraStudy) ? viewChoices('Coastline view', [
+     { value: 'plan', label: 'Top-down' }, { value: 'oblique', label: 'Oblique' },
+   ], projection, value => {
+     projection = value === 'oblique' ? 'oblique' : 'plan';
++    syncMotionControls();
+     syncWaves();
+     render();
+     const next = new URLSearchParams(location.hash.split('?')[1]);
+@@ -476,7 +596,102 @@ async function mountView(
+     if (useKit) baseViewBar(local);
+     row.append(local);
+   }
+-  if (proposed && !options.embedded) {
++  function accordion(title: string, open = false) {
++    const details = useKit ? kitAccordion(title, { open }).root : el('details', 'base-coast-controls');
++    const body = el('div', 'p-world-stack');
++    if (!useKit) {
++      details.open = open;
++      details.append(el('summary', '', title));
++    }
++    details.append(body);
++    shell.toolsContent.append(details);
++    return body;
++  }
++  if (proposed && !options.embedded && cameraSetup?.cameraControls !== false && cameraStudy && terrain && seaFog) {
++    fogPreviewButton = kitButton('Play fog', { signal: shell.signal, onClick: toggleFogPreview });
++    fogControls = terrain.createSeaFogControls(seaFog, changeFog, shell.signal, fogPreviewButton);
++    fogTimingControls = createFogTimingControls(fogTiming, next => {
++      fogTiming = next;
++      syncMotionControls();
++      const url = new URLSearchParams(location.hash.split('?')[1]);
++      persistFogTiming(url, next);
++      options.change(url);
++    }, shell.signal);
++    fogPanel = accordion('Sea fog', true);
++    fogPanel.append(fogControls.root, fogTimingControls.root);
++    if (motion) {
++      cameraTimeline = createCameraTimeline(clipStarts, cameraClipDurations(motion, fogTiming), next => {
++        clipStarts = next;
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        persistCameraTimeline(url, next);
++        options.change(url);
++      }, shell.signal);
++      motionControls = createCameraMotionControls(motion, next => {
++        const closeChanged = motion?.closeTilt !== next.closeTilt;
++        motion = next;
++        syncMotionControls();
++        if (closeChanged && projection === 'oblique') drawProposal();
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        persistCameraMotion(url, next);
++        options.change(url);
++      }, shell.signal);
++      accordion('Camera motion').append(cameraTimeline.root, motionControls.root);
++      syncMotionControls();
++    }
++    if (lens) {
++      lensControls = createCameraLensControls(lens, next => {
++        try {
++          lens = next;
++          layout(false);
++          drawProposal();
++          const url = new URLSearchParams(location.hash.split('?')[1]);
++          persistCameraLens(url, next);
++          options.change(url);
++        } catch (error) { shell.showError(error); }
++      }, shell.signal);
++      rotationGuide = createCameraRotationGuide(cameraFrame, cameraCanvas);
++      rotationGuideControl = checkbox('Show rotation guide', { checked: showRotationGuide, signal: shell.signal, onChange(checked) {
++        showRotationGuide = checked;
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        if (checked) url.set('rotationGuide', '1'); else url.delete('rotationGuide');
++        options.change(url);
++        drawRotationGuide();
++      } });
++      viewportGuide = createCameraViewportGuide(cameraFrame);
++      viewportGuideControl = checkbox('Show viewport bounds', { checked: showViewportGuide, signal: shell.signal, onChange(checked) {
++        showViewportGuide = checked;
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        if (checked) url.set('viewportGuide', '1'); else url.delete('viewportGuide');
++        options.change(url);
++        viewportGuide?.draw(checked, usableViewport);
++      } });
++      accordion('Camera lens').append(lensControls.root, rotationGuideControl.root, viewportGuideControl.root);
++      syncMotionControls();
++    }
++    syncFogPreviewButton();
++    reducedMotion.addEventListener('change', () => {
++      if (stopFogPreview()) drawFogPreview();
++      syncFogPreviewButton();
++      syncMotionControls();
++    }, { signal: shell.signal });
++    document.addEventListener('visibilitychange', () => {
++      if (document.hidden && fogPreviewFrame && stopFogPreview()) drawFogPreview();
++    }, { signal: shell.signal });
++  }
++  if (proposed && !options.embedded && lightingSettings && cameraSetup?.lightingControls) {
++    lightingPanel = createLightingV2Panel({ signal: shell.signal, settings: lightingSettings, onChange(next) {
++      try {
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        writeLightingV2(url, next, cameraSetup.lighting);
++        lightingSettings = next;
++        lightingPanel?.update(next);
++        drawProposal();
++        options.change(url);
++      } catch (error) { shell.showError(error); }
++    } });
++    const lightingSection = accordion('Lighting');
++    lightingSection.append(lightingPanel.guide, lightingPanel.sessionControls, lightingPanel.controls);
++  } else if (proposed && !options.embedded && !cameraStudy) {
+     const viewTools = el('div', 'base-coast-view-tools');
+     const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { terrainShadows: lighting, uiKit: {
+       slider: (label, min, max, step, onInput) => kitSlider(label, { min, max, step, onInput, signal: shell.signal }).root,
+@@ -547,7 +762,7 @@ async function mountView(
+         options.change(url);
+       } catch (error) { shell.showError(error); }
+     }
+-    if (colorPreset) colorPreset.input.querySelector('option[value="custom"]')!.disabled = true;
++    if (colorPreset) colorPreset.input.querySelector<HTMLOptionElement>('option[value="custom"]')!.disabled = true;
+     if (skyControl) sunControls.content.querySelector('input[aria-label="Sun warmth"]')?.closest('label')?.after(skyControl.root);
+     function updateLightControls() {
+       if (shadowMode) {
+@@ -635,17 +850,6 @@ async function mountView(
+     if (shadowMode) viewTools.append(shadowMode.root);
+     updateLightControls();
+     shell.sessionControls.append(viewTools);
+-    function accordion(title: string, open = false) {
+-      const details = useKit ? kitAccordion(title, { open }).root : el('details', 'base-coast-controls');
+-      const body = el('div', 'p-world-stack');
+-      if (!useKit) {
+-        details.open = open;
+-        details.append(el('summary', '', title));
+-      }
+-      details.append(body);
+-      shell.toolsContent.append(details);
+-      return body;
+-    }
+     if (!lighting && terrain && seaFog) {
+       fogControls = terrain.createSeaFogControls(seaFog, changeFog, shell.signal);
+       accordion('Sea fog').append(fogControls.root);
+@@ -744,10 +948,83 @@ async function mountView(
+       options.change(url);
+     } catch (error) { shell.showError(error); }
+   }
++  function syncFogPreviewButton() {
++    const label = fogPreviewButton?.querySelector('.ui-button-label');
++    if (label) label.textContent = reducedMotion.matches
++      ? (fogPreview ? 'Hide fog peak' : 'Show fog peak')
++      : (fogPreview ? 'Stop fog' : 'Play fog');
++  }
++  function stopFogPreview() {
++    if (!fogPreview) return false;
++    cancelAnimationFrame(fogPreviewFrame);
++    fogPreviewFrame = 0;
++    fogPreview = undefined;
++    if (seaFog) fogControls?.setPreview(seaFog);
++    syncFogPreviewButton();
++    return true;
++  }
++  function drawFogPreview() {
++    try {
++      drawProposal();
++      return true;
++    } catch (error) {
++      stopFogPreview();
++      shell.showError(error);
++      return false;
++    }
++  }
++  function toggleFogPreview() {
++    if (stopFogPreview()) {
++      drawFogPreview();
++      return;
++    }
++    if (!terrain || seaFog?.mode !== 'custom' || contextLost || destroyed) return;
++    const base = { ...seaFog };
++    const peak = { haze: 100, reach: -300, mist: 100, cover: 75 };
++    const curve = fogTiming.curve;
++    const arrival = fogTiming.in * 100, retreat = fogTiming.out * 100, duration = arrival + retreat;
++    const driftReferenceMs = 1200;
++    const driftRate = 0.045 * Math.min(1, driftReferenceMs / duration);
++    function showFog(amount: number, drift = 0) {
++      const mix = (key: keyof typeof peak) => base[key] + (peak[key] - base[key]) * amount;
++      fogPreview = {
++        ...base, haze: mix('haze'), reach: mix('reach'), mist: mix('mist'), cover: mix('cover'),
++        hazeX: base.hazeX + drift, mistX: base.mistX + drift,
++        hazeY: base.hazeY + drift / 3, mistY: base.mistY + drift / 3,
++      };
++      fogControls?.setPreview(fogPreview);
++      return drawFogPreview();
++    }
++    if (!showFog(reducedMotion.matches ? 1 : 0)) return;
++    syncFogPreviewButton();
++    if (reducedMotion.matches) return;
++    const started = performance.now();
++    let shownPeak = false;
++    function frame(now: number) {
++      const elapsed = Math.max(0, now - started);
++      if (elapsed >= duration) {
++        stopFogPreview();
++        drawFogPreview();
++        return;
++      }
++      // Sample the exact apex once even when it falls between display frames.
++      const time = elapsed >= arrival && !shownPeak ? arrival : elapsed;
++      shownPeak ||= elapsed >= arrival;
++      const phase = time / arrival;
++      const amount = time <= arrival
++        ? fogArrivalProgress(phase)
++        : 1 - fogClearProgress(curve, (time - arrival) / retreat);
++      // Keep the banks drifting through the turn even when the island is obscured.
++      if (showFog(amount, driftRate * (time - arrival) * amount ** 6)) fogPreviewFrame = requestAnimationFrame(frame);
++    }
++    fogPreviewFrame = requestAnimationFrame(frame);
++  }
+   function changeFog(next: SeaFogSettings) {
+     if (!terrain) return;
++    if (stopFogPreview()) fogControls?.set(next);
+     const wasOn = Boolean(fogPass());
+     seaFog = next;
++    syncMotionControls();
+     try {
+       if (wasOn !== Boolean(fogPass())) render(); else drawProposal();
+       const url = new URLSearchParams(location.hash.split('?')[1]);
+@@ -755,14 +1032,123 @@ async function mountView(
+       options.change(url);
+     } catch (error) { shell.showError(error); }
+   }
++  function syncMotionControls() {
++    const disabled = Boolean(generationJob) || seaFog?.mode !== 'custom' || reducedMotion.matches;
++    motionControls?.setDisabled(disabled, projection === 'plan');
++    lensControls?.setDisabled(Boolean(generationJob), projection === 'plan');
++    if (cameraTimeline && motion) {
++      cameraTimeline.set(clipStarts, cameraClipDurations(motion, fogTiming));
++      cameraTimeline.setDisabled(disabled);
++    }
++  }
++  function installIsland(next: number, island: ReturnType<typeof generate>) {
++    finishTurn();
++    ({ triangles, proposed } = island);
++    upload();
++    seed = next;
++    hud.setSeed(seed);
++    generationCount++;
++    camera.fit();
++    render();
++    syncWindingAvailability();
++  }
++  async function transitionStudyIsland(next: number): Promise<boolean> {
++    if (!motion || seaFog?.mode !== 'custom' || contextLost || reducedMotion.matches || document.hidden) return false;
++    stopFogPreview();
++    const base = { ...seaFog };
++    const timing = fogTiming;
++    const initialZoom = camera.get().zoom, wideZoom = motion.wide / 100;
++    const { closeTilt, wideTilt } = motion;
++    const length = cameraClipDurations(motion, timing);
++    const ms = (seconds: number) => Math.round(seconds * 1000);
++    const fogIn = ms(length.fogInStart), fogOut = ms(length.fogOutStart);
++    const zoomOut = ms(length.zoomOutStart), zoomIn = ms(length.zoomInStart);
++    const fogStart = ms(clipStarts.fogInStart), zoomStart = ms(clipStarts.zoomOutStart);
++    const fogRevealStart = ms(clipStarts.fogOutStart), zoomRevealStart = ms(clipStarts.zoomInStart);
++    const approach = Math.max(zoomStart + zoomOut, fogStart + fogIn);
++    const reveal = Math.max(zoomRevealStart + zoomIn, fogRevealStart + fogOut);
++    const clipProgress = (elapsed: number, offset: number, duration: number) =>
++      Math.max(0, Math.min(1, (elapsed - offset) / duration));
++    const job = generationJob = new AbortController();
++    const signal = AbortSignal.any([shell.signal, job.signal]);
++    const start = performance.now();
++    let holdFrame = 0;
++    function show(amount: number, zoom = wideZoom, tilt = wideTilt) {
++      const mix = (key: 'haze' | 'reach' | 'mist' | 'cover', peak: number) => base[key] + (peak - base[key]) * amount;
++      generationFog = {
++        ...base, haze: mix('haze', 100), reach: mix('reach', -300), mist: mix('mist', 100), cover: mix('cover', 100),
++      };
++      const mask = Math.max(0, (amount - 0.80) / 0.20);
++      swapMask = amount === 1 ? 1 : mask * mask * (3 - 2 * mask);
++      swapSeconds = (performance.now() - start) / 1000;
++      transitionTilt = tilt;
++      if (transitionZoom !== zoom) {
++        transitionZoom = zoom;
++        layout(false);
++      }
++      drawProposal();
++    }
++    if (fogPanel) fogPanel.inert = true;
++    syncMotionControls();
++    try {
++      nextCanvas.dataset.fogTransition = 'pullback';
++      show(0, initialZoom, closeTilt);
++      const built = cameraSetup?.terrain ? cameraSetup.terrain.build(next, signal) : buildCameraIsland(next, signal);
++      const covered = animateCameraFog(approach, reducedMotion, signal, progress => {
++        const elapsed = progress * approach;
++        const pullback = fogArrivalProgress(clipProgress(elapsed, zoomStart, zoomOut));
++        const fog = fogBuildProgress(clipProgress(elapsed, fogStart, fogIn));
++        if (fog > 0 && nextCanvas.dataset.fogTransition === 'pullback') nextCanvas.dataset.fogTransition = 'covering';
++        show(fog, initialZoom + (wideZoom - initialZoom) * pullback, closeTilt + (wideTilt - closeTilt) * pullback);
++      })
++        .then(() => {
++          nextCanvas.dataset.fogTransition = 'covered';
++          // Keep the fog moving even while the worker is still building the island.
++          function drift() {
++            if (signal.aborted || reducedMotion.matches || document.hidden) return;
++            try { show(1); }
++            catch (error) { job.abort(error); return; }
++            holdFrame = requestAnimationFrame(drift);
++          }
++          holdFrame = requestAnimationFrame(drift);
++        });
++      const [island] = await Promise.all([built, covered]);
++      signal.throwIfAborted();
++      cancelAnimationFrame(holdFrame);
++      installIsland(next, { triangles: island.triangles, proposed: island });
++      nextCanvas.dataset.fogTransition = 'revealing';
++      await animateCameraFog(reveal, reducedMotion, signal, progress => {
++        const elapsed = progress * reveal;
++        const clearing = fogClearProgress(timing.curve, clipProgress(elapsed, fogRevealStart, fogOut));
++        const push = fogClearProgress(timing.curve, clipProgress(elapsed, zoomRevealStart, zoomIn));
++        show(1 - clearing, wideZoom + (1 - wideZoom) * push, wideTilt + (closeTilt - wideTilt) * push);
++        if (elapsed >= fogRevealStart + fogOut) delete nextCanvas.dataset.fogTransition;
++      });
++      return true;
++    } finally {
++      job.abort();
++      cancelAnimationFrame(holdFrame);
++      generationJob = undefined;
++      generationFog = undefined;
++      transitionZoom = undefined;
++      transitionTilt = undefined;
++      swapMask = swapSeconds = 0;
++      delete nextCanvas.dataset.fogTransition;
++      if (fogPanel) fogPanel.inert = false;
++      syncMotionControls();
++      if (!destroyed && !contextLost) layout();
++    }
++  }
+   try { render(); refreshWater(); }
+   catch (error) { currentGpu?.destroy(); proposedGpu?.destroy(); lowlandsGpu?.destroy(); throw error; }
+   syncWindingAvailability();
+   const observer = new ResizeObserver(() => layout());
+   observer.observe(cameraFrame);
++  if (cameraStudy && options.navigation) observer.observe(options.navigation);
+   function destroy() {
+     if (destroyed) return;
+     destroyed = true;
++    stopFogPreview();
+     waterMotion?.stop();
+     updateWindingAvailability?.(false);
+     cancelAnimationFrame(pending);
+@@ -776,26 +1162,25 @@ async function mountView(
+   return {
+     destroy,
+     generateStudyIsland(next) {
+-      finishTurn();
+-      ({ triangles, proposed } = generate(next));
+-      upload();
+-      seed = next;
+-      hud.setSeed(seed);
+-      generationCount++;
+-      camera.fit();
+-      render();
+-      syncWindingAvailability();
++      stopFogPreview();
++      installIsland(next, generate(next));
+     },
++    transitionStudyIsland: cameraStudy ? transitionStudyIsland : undefined,
+     applySharedParameters(next) {
+       if (!proposed) return;
+       const fogWasOn = Boolean(fogPass());
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+-      sun = readSun(next);
+-      if (lighting) skyCoolness = readSkyCoolness(next);
+-      if (lighting) {
+-        aoStrength = readPercent(next, 'aoStrength', 'AO strength');
+-        aoMultiplier = readAoMultiplier(next);
+-        bounceStrength = readPercent(next, 'bounceStrength', 'Bounce strength');
++      if (lightingSettings) {
++        lightingSettings = readLightingV2(next, cameraSetup?.lighting);
++        lightingPanel?.update(lightingSettings);
++      } else {
++        sun = readSun(next);
++        if (lighting) {
++          skyCoolness = readSkyCoolness(next);
++          aoStrength = readPercent(next, 'aoStrength', 'AO strength');
++          aoMultiplier = readAoMultiplier(next);
++          bounceStrength = readPercent(next, 'bounceStrength', 'Bounce strength');
++        }
+       }
+       sunEnabled = readToggle(next, 'coastSun');
+       castShadows = lighting && readCastShadows(next);
+@@ -805,20 +1190,49 @@ async function mountView(
+         water = waterPlaneFromParameters(next);
+         waves = terrain.readWaves(next);
+         seaFog = terrain.readSeaFog(next);
++        if (seaFog.mode !== 'custom') stopFogPreview();
+         fogControls?.set(seaFog);
++        if (fogPreview && seaFog.mode === 'custom') fogControls?.setPreview(fogPreview);
++        if (fogTimingControls) {
++          fogTiming = readFogTiming(next);
++          fogTimingControls.set(fogTiming);
++        }
++        if (motionControls) {
++          motion = readCameraMotion(next);
++          clipStarts = readCameraTimeline(next);
++          motionControls.set(motion);
++          syncMotionControls();
++        }
++        if (lensControls) {
++          lens = readCameraLens(next);
++          lensControls.set(lens);
++        }
++        if (rotationGuideControl) {
++          showRotationGuide = next.get('rotationGuide') === '1';
++          rotationGuideControl.input.checked = showRotationGuide;
++        }
++        if (viewportGuideControl) {
++          showViewportGuide = next.get('viewportGuide') === '1';
++          viewportGuideControl.input.checked = showViewportGuide;
++        }
+         refreshWater();
+       }
+       const nextProjection = readProjection(next);
+       const nextShow = next.get('shoreColors') !== '0';
+       const changed = projection !== nextProjection || showShore !== nextShow || fogWasOn !== Boolean(fogPass());
+       projection = nextProjection;
++      syncMotionControls();
+       syncWaves();
+       showShore = nextShow;
+       projectionChoice?.set(projection);
+-      if (changed || !visible) render(); else drawProposal();
++      if (changed || !visible) render();
++      else if (lens) { layout(false); drawProposal(); }
++      else drawProposal();
+     },
+     setStudyVisible(next) {
+       visible = next;
++      if (!visible) rotationGuide?.show(false);
++      if (!visible) viewportGuide?.draw(false);
+       waterMotion?.sync();
+       syncWindingAvailability();
+       if (!visible && turnFrame) { finishTurn(); dirty = true; }
+@@ -834,7 +1248,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength,
++      ...(lighting ? { ...(lightingSettings ?? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength }),
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/texture-study/lowlands/coast-gpu.ts b/src/texture-study/lowlands/coast-gpu.ts
+index 3fc9e2f..cc5c78e 100644
+--- a/src/texture-study/lowlands/coast-gpu.ts
++++ b/src/texture-study/lowlands/coast-gpu.ts
+@@ -1,4 +1,5 @@
+ import type { LandCamera } from '../../world-family/core/landform-study';
++import { obliquePitch, SURFACE_PITCH_GLSL } from './oblique-pitch';
+ import { DEFAULT_SUN, SUN_SKY_COLOR, sunLighting, type SunSettings } from '../../world-family/render/island-sun';
+ import { groundColorRgb, type GroundColorRgb } from '../settings';
+ import { BEACH_COLORS, DEFAULT_BEACH_SETTINGS, type BeachSettings } from '../beach-settings';
+@@ -132,6 +133,7 @@ uniform float cliffTaper, cliffLedge, sourceTile, beachWidth;
+ uniform vec2 edgeWarp;
+ uniform uint shoreSeed;
+ uniform vec2 minPoint, frameSize, origin, center, rotation;
++${SURFACE_PITCH_GLSL}
+ uniform vec3 groundColor, sunDirection, sunDirect, sunSky;
+ uniform vec3 beachPalette[${BEACH_COLORS.length}];
+ uniform bool plan, useContour, useSun, rockMaterialEnabled;
+@@ -291,15 +293,45 @@ vec2 unrotate(vec2 p) {
+   return vec2(rotation.x*p.x + rotation.y*p.y, -rotation.y*p.x + rotation.x*p.y);
+ }
+ void main() {
++  #if SEA_FOG == 2
++  if (fogSwap.x >= 1.0) {
++    color = vec4(swapFogTone()/255.0,1.0);
++    return;
++  }
++  #endif
+   #if SEA_FOG
+   vec2 raster = (vec2(gl_FragCoord.x,fogView.z-gl_FragCoord.y)*fogView.w+fogView.xy)/bufferScale;
+   vec2 screen = raster-origin;
+   #else
+   vec2 screen = vec2(gl_FragCoord.x,frameSize.y*bufferScale-gl_FragCoord.y)/bufferScale-origin;
+   #endif
+-  vec2 flatPoint = plan ? screen : vec2(screen.y+0.5*screen.x,screen.y-0.5*screen.x)/0.85;
++  if (!plan && cameraLens.y <= 0.0) {
++    screen += cameraOffset*vec2(0.85*sqrt(2.0),-length(vec2(sqrt(2.0)*cameraPitch.x,cameraPitch.y)));
++  }
++  float sum = (center.x+center.y)+(screen.y-0.425*(center.x+center.y))/cameraPitch.x;
++  vec2 flatPoint = plan ? screen : vec2(sum+screen.x/0.85,sum-screen.x/0.85)*0.5;
+   vec2 start = (center+unrotate(flatPoint-center)-minPoint)/grid;
+-  vec2 ray = unrotate(vec2(-1.0/0.85))/grid;
++  vec2 ray = unrotate(vec2(-cameraPitch.y/(2.0*cameraPitch.x)))/grid;
++  float horizon = 0.0;
++  if (!plan && cameraLens.y > 0.0) {
++    vec2 uv = (screen-obliqueCenter(center))/cameraLens.x;
++    vec2 axes = obliqueAxes();
++    float down = axes.x+uv.y*axes.y;
++    horizon = 1.0-smoothstep(0.0,0.07,down);
++    if (down <= 0.0) {
++      vec3 sky = vec3(153.0,181.0,186.0);
++      #if SEA_FOG == 2
++      if (fogSwap.x > 0.0) sky = mix(sky,swapFogTone(),fogSwap.x);
++      #endif
++      color = vec4(sky/255.0,1.0);
++      return;
++    }
++    vec2 inward = (vec2(-axes.y+uv.y*axes.x)+vec2(uv.x,-uv.x))/sqrt(2.0);
++    ray = unrotate(inward)/(max(0.025,down)*grid);
++    vec2 eyeOffset = vec2(cameraLens.y*axes.y-cameraOffset.y*axes.x)+vec2(cameraOffset.x,-cameraOffset.x);
++    vec2 eye = center+unrotate(eyeOffset/sqrt(2.0));
++    start = (eye-minPoint)/grid+ray*(cameraLens.y*axes.x+cameraOffset.y*axes.y);
++  }
+   ray = mix(ray,vec2(1e-7),lessThan(abs(ray),vec2(1e-7)));
+   #if SEA_FOG == 1
+   vec2 fogPoint = (plan ? start : start-ray*beachWaterline)*grid+minPoint;
+@@ -463,7 +495,7 @@ void main() {
+   vec2 inset = min(gl_FragCoord.xy,frameSize*bufferScale-gl_FragCoord.xy)/bufferScale;
+   #endif
+   float edge = smoothstep(0.0,42.0,min(inset.x,inset.y));
+-  vec3 view = plan ? vec3(0.0,0.0,1.0) : normalize(vec3(unrotate(vec2(1.0/0.85)),1.0));
++  vec3 view = plan ? vec3(0.0,0.0,1.0) : normalize(vec3(-ray*grid,1.0));
+   const vec3 up = vec3(0.0,0.0,1.0);
+   vec3 hit = vec3(hitPoint*grid+minPoint,landHit);
+   float swell = 0.0, cover = 0.0, foam = 0.0;
+@@ -565,10 +597,18 @@ void main() {
+   vec2 fogUp = view.xy/view.z;
+   vec3 fogAtSea = vec3(flatStart*grid+minPoint+fogUp*fogSeaZ,fogSeaZ);
+   tone = layeredSeaFogTone(tone,fogAtSea,fogUp,fogStopZ-fogSeaZ);
++  tone = mix(tone,vec3(153.0,181.0,186.0),horizon);
++  if (fogSwap.x > 0.0) tone = mix(tone,swapFogTone(),fogSwap.x);
+   #elif SEA_FOG == 1
+   if (submerged) tone = seaFogTone(tone,fogPoint);
+   else if (cover > 0.0) tone = mix(tone,seaFogTone(tone,fogPoint),cover);
++  tone = mix(tone,vec3(153.0,181.0,186.0),horizon);
++  #else
++  tone = mix(tone,vec3(153.0,181.0,186.0),horizon);
++  #endif
+   #endif
++  #if !OPTICS
++  tone = mix(tone,vec3(153.0,181.0,186.0),horizon);
+   #endif
+   color = vec4(tone/255.0,1.0);
+ }`;
+@@ -708,6 +748,9 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     ctx.uniform2f(uniform('center'), camera.center.x, camera.center.y);
+     ctx.uniform2f(uniform('origin'), frame.origin.x, frame.origin.y);
+     ctx.uniform2f(uniform('rotation'), Math.cos(camera.yaw), Math.sin(camera.yaw));
++    ctx.uniform2f(uniform('cameraPitch'), ...obliquePitch(camera.tilt));
++    ctx.uniform2f(uniform('cameraLens'), camera.perspective?.focal ?? 0, camera.perspective?.distance ?? 0);
++    ctx.uniform2f(uniform('cameraOffset'), camera.offset?.x ?? 0, camera.offset?.y ?? 0);
+     ctx.uniform1f(uniform('bufferScale'), scale);
+     ctx.uniform1f(uniform('waterZ'), waterZ);
+   }
+@@ -886,10 +929,13 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+     shadowWidth = w; shadowHeight = h;
+     canvas.dataset.shadowBakes = String(++shadowBakes);
+   }
+-  function bakeMirror(w: number, h: number, yaw: number, waterZ: number, relief: WebGLTexture,
++  function bakeMirror(w: number, h: number, camera: LandCamera, waterZ: number, relief: WebGLTexture,
+     settings: CoastSettings, beachWidth: number) {
+     const ctx = gl!;
+-    const key = `${terrainBakes}/${yaw}/${waterZ}/${settings.relief}/${beachWidth}`;
++    const { yaw, tilt = 0 } = camera;
++    const distance = camera.perspective?.distance ?? 0;
++    const x = distance ? camera.offset?.x ?? 0 : 0, y = distance ? camera.offset?.y ?? 0 : 0;
++    const key = `${terrainBakes}/${yaw}/${tilt}/${distance}/${x}/${y}/${waterZ}/${settings.relief}/${beachWidth}`;
+     if (mirrorKey === key) return;
+     const pass = mirrorProgram ??= program(heightTrace+MIRROR_FRAGMENT);
+     mirrorTexture ??= ctx.createTexture();
+@@ -902,7 +948,14 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       ctx.useProgram(pass);
+       const uniform = (name: string) => ctx.getUniformLocation(pass, name);
+       const c = Math.cos(yaw), s = Math.sin(yaw);
+-      ctx.uniform2f(uniform('mirrorRay'), -(c+s)/0.85, (s-c)/0.85);
++      const [ground, height] = obliquePitch(tilt);
++      const slope = height / (2 * ground);
++      ctx.uniform2f(uniform('mirrorRay'), -(c+s)*slope, (s-c)*slope);
++      const norm = Math.hypot(Math.SQRT2 * ground, height);
++      const lateral = (distance * height / norm - y * Math.SQRT2 * ground / norm) * Math.SQRT1_2;
++      const right = x * Math.SQRT1_2;
++      ctx.uniform3f(uniform('mirrorEye'), camera.center.x - min + (c+s)*lateral + (c-s)*right,
++        camera.center.y - min + (c-s)*lateral - (c+s)*right, (distance*Math.SQRT2*ground+y*height)/norm);
+       ctx.uniform1f(uniform('mirrorSea'), waterZ);
+       ctx.uniform1f(uniform('grid'), settings.grid);
+       ctx.uniform1f(uniform('reliefHeight'), settings.relief);
+@@ -1315,7 +1368,7 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       const wakeStrength = wetView && waves && interpolate ? waves.wake / 100 : 0;
+       if (wakeStrength && wetView) bakeWake(shelfWidth,shelfHeight,ISLAND_WATER_HEIGHT+wetView.height,
+         relief,settings,cliffActive,beachActive ? settings.beachWidth : 0,sandReach);
+-      if (reflect && wetView) bakeMirror(shelfWidth,shelfHeight,camera.yaw,ISLAND_WATER_HEIGHT+wetView.height,
++      if (reflect && wetView) bakeMirror(shelfWidth,shelfHeight,camera,ISLAND_WATER_HEIGHT+wetView.height,
+         relief,settings,beachActive ? settings.beachWidth : 0);
+       const drawWaves = wantSurf && surfSize && water ? waves : undefined;
+       if (drawWaves && water) drawSurf(frame, camera, settings, water, drawWaves, relief, beachActive ? settings.beachWidth : 0, fog);
+@@ -1346,8 +1399,17 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+         gl.uniform4f(gl.getUniformLocation(draw, 'fogGroup'), ...fogGroup);
+         gl.uniform1ui(gl.getUniformLocation(draw, 'fogSeed'), islandSeed >>> 0);
+         if (fog.pass === 2) {
+-          const { haze, reach, mist } = fog.tuning;
+-          gl.uniform3f(gl.getUniformLocation(draw, 'fogTuning'), haze / 100, mist / 100, (reach - 50) * 0.004);
++          const {
++            haze, reach, mist, cover, hazeX, hazeY, hazeHeight, hazeSpread, hazeThickness, hazeBank,
++            mistX, mistY, mistHeight, mistSpread, mistThickness, mistBank,
++          } = fog.tuning;
++          gl.uniform4f(gl.getUniformLocation(draw, 'fogTuning'), haze / 100, mist / 100, (reach - 50) * 0.004, cover / 100);
++          gl.uniform2f(gl.getUniformLocation(draw, 'fogSwap'), fog.swapMask ?? 0, fog.swapSeconds ?? 0);
++          if (fog.swapMask) gl.uniform3f(gl.getUniformLocation(draw, 'fogSwapViewport'), ...(fog.swapViewport ?? [0, 0, 1]));
++          gl.uniform4f(gl.getUniformLocation(draw, 'hazeShape'), hazeX, hazeY, hazeHeight, 100 / hazeSpread);
++          gl.uniform4f(gl.getUniformLocation(draw, 'mistShape'), mistX, mistY, mistHeight, 100 / mistSpread);
++          gl.uniform2f(gl.getUniformLocation(draw, 'fogThickness'), mistThickness / 100, hazeThickness / 100);
++          gl.uniform2f(gl.getUniformLocation(draw, 'fogBankShape'), mistBank / 100, hazeBank / 100);
+         }
+       }
+       bindInput(draw, 0, 'land', outline);
+@@ -1413,6 +1475,9 @@ export function createCoastGpu(canvas: HTMLCanvasElement, onLost: () => void, er
+       gl.uniform2f(gl.getUniformLocation(draw, 'origin'), frame.origin.x, frame.origin.y);
+       gl.uniform2f(gl.getUniformLocation(draw, 'center'), camera.center.x, camera.center.y);
+       gl.uniform2f(gl.getUniformLocation(draw, 'rotation'), Math.cos(camera.yaw), Math.sin(camera.yaw));
++      gl.uniform2f(gl.getUniformLocation(draw, 'cameraPitch'), ...obliquePitch(camera.tilt));
++      gl.uniform2f(gl.getUniformLocation(draw, 'cameraLens'), camera.perspective?.focal ?? 0, camera.perspective?.distance ?? 0);
++      gl.uniform2f(gl.getUniformLocation(draw, 'cameraOffset'), camera.offset?.x ?? 0, camera.offset?.y ?? 0);
+       gl.uniform1i(gl.getUniformLocation(draw, 'plan'), Number(plan));
+       gl.uniform3f(gl.getUniformLocation(draw, 'groundColor'), ...groundColor);
+       gl.uniform1i(gl.getUniformLocation(draw, 'useContour'), Number(interpolate));
+diff --git a/src/texture-study/lowlands/oblique-pitch.ts b/src/texture-study/lowlands/oblique-pitch.ts
+new file mode 100644
+index 0000000..af60387
+--- /dev/null
++++ b/src/texture-study/lowlands/oblique-pitch.ts
+@@ -0,0 +1,31 @@
++const ground = 0.425;
++
++export function obliquePitch(tilt = 0): readonly [ground: number, height: number] {
++  const radians = tilt * Math.PI / 180;
++  const c = Math.cos(radians), s = Math.sin(radians) * Math.SQRT1_2;
++  return [ground * c + s, c - 2 * ground * s];
++}
++
++export const SURFACE_PITCH_GLSL = `
++uniform vec2 cameraPitch;
++uniform vec2 cameraLens; // focal size in raster units and distance to the pivot
++uniform vec2 cameraOffset;
++vec2 obliqueAxes() {
++  return normalize(vec2(sqrt(2.0)*cameraPitch.x,cameraPitch.y));
++}
++vec2 obliqueCenter(vec2 pivot) {
++  return vec2(0.85*(pivot.x-pivot.y),0.425*(pivot.x+pivot.y));
++}
++vec3 projectOblique(vec2 p, float z, vec2 pivot) {
++  vec2 d = p-pivot;
++  vec2 screen = obliqueCenter(pivot);
++  if (cameraLens.y <= 0.0) {
++    screen += cameraOffset*vec2(-0.85*sqrt(2.0), length(vec2(sqrt(2.0)*cameraPitch.x,cameraPitch.y)));
++    return vec3(screen+vec2(0.85*(d.x-d.y),cameraPitch.x*(d.x+d.y)-cameraPitch.y*z),1.0);
++  }
++  vec2 axes = obliqueAxes();
++  float forward = (d.x+d.y)/sqrt(2.0);
++  float depth = cameraLens.y-dot(vec2(forward,z),axes.yx);
++  vec2 local = vec2((d.x-d.y)/sqrt(2.0)-cameraOffset.x,axes.x*forward-axes.y*z+cameraOffset.y);
++  return vec3(screen+cameraLens.x*local/depth,depth);
++}`;
+diff --git a/src/texture-study/lowlands/sea-fog.ts b/src/texture-study/lowlands/sea-fog.ts
+index 3209617..2c93060 100644
+--- a/src/texture-study/lowlands/sea-fog.ts
++++ b/src/texture-study/lowlands/sea-fog.ts
+@@ -1,18 +1,51 @@
++import { CAMERA_V2_SEA_FOG } from '../../shape-study/camera-v2/sea-fog-preset';
++
+ type Size = { width: number; height: number };
+ type Point = { x: number; y: number };
+ 
+ /** A window on the original projected pixel grid, with an integer stride for very large viewports. */
+ export type SeaFogView = Size & { x: number; y: number; stride: number };
+ export type SeaFogPass = 1 | 2;
+-const fogDefaults = { haze: 40, reach: 90, mist: 30 };
++const fogDefaults = { ...CAMERA_V2_SEA_FOG };
+ export type SeaFogSettings = typeof fogDefaults & { mode: 'off' | 'reference' | 'custom' };
+-export type SeaFogFrame = { pass: SeaFogPass; view: SeaFogView; tuning: typeof fogDefaults };
++export type SeaFogFrame = {
++  pass: SeaFogPass; view: SeaFogView; tuning: typeof fogDefaults;
++  swapMask?: number; swapSeconds?: number;
++  swapViewport?: readonly [left: number, top: number, cssPixelsPerTexel: number];
++};
++
++export type SeaFogField = readonly [
++  key: keyof typeof fogDefaults, label: string, parameter: string,
++  min: number, max: number, format: '%' | ' u' | 'bank',
++];
+ 
+ export const seaFogFields = [
+-  ['haze', 'Haze strength', 'seaFogHaze'],
+-  ['reach', 'Clear-water reach', 'seaFogReach'],
+-  ['mist', 'Low mist strength', 'seaFogMist'],
+-] as const;
++  ['haze', 'Haze strength', 'seaFogHaze', 0, 100, '%'],
++  ['reach', 'Clear-water reach', 'seaFogReach', -300, 100, '%'],
++  ['mist', 'Low mist strength', 'seaFogMist', 0, 100, '%'],
++  ['cover', 'Fog cover', 'seaFogCover', 0, 100, '%'],
++] satisfies readonly SeaFogField[];
++
++export const seaFogShapes = [
++  { label: 'Haze shape', strength: 'haze', fields: [
++    ['hazeX', 'Shift X', 'seaFogHazeX', -192, 192, ' u'],
++    ['hazeY', 'Shift Y', 'seaFogHazeY', -192, 192, ' u'],
++    ['hazeHeight', 'Height offset', 'seaFogHazeHeight', -48, 96, ' u'],
++    ['hazeThickness', 'Thickness', 'seaFogHazeThickness', 25, 300, '%'],
++    ['hazeSpread', 'Spread', 'seaFogHazeSpread', 50, 200, '%'],
++    ['hazeBank', 'Bank shape', 'seaFogHazeBank', -100, 100, 'bank'],
++  ] },
++  { label: 'Low mist shape', strength: 'mist', fields: [
++    ['mistX', 'Shift X', 'seaFogMistX', -192, 192, ' u'],
++    ['mistY', 'Shift Y', 'seaFogMistY', -192, 192, ' u'],
++    ['mistHeight', 'Height offset', 'seaFogMistHeight', -24, 96, ' u'],
++    ['mistThickness', 'Thickness', 'seaFogMistThickness', 25, 300, '%'],
++    ['mistSpread', 'Spread', 'seaFogMistSpread', 50, 200, '%'],
++    ['mistBank', 'Bank shape', 'seaFogMistBank', -100, 100, 'bank'],
++  ] },
++] satisfies readonly { label: string; strength: 'haze' | 'mist'; fields: readonly SeaFogField[] }[];
++
++const fogUrlFields = [...seaFogFields, ...seaFogShapes.flatMap<SeaFogField>(shape => shape.fields)];
+ 
+ export function readSeaFog(params: URLSearchParams): SeaFogSettings {
+   const flag = params.get('seaFog');
+@@ -27,11 +60,12 @@ export function readSeaFog(params: URLSearchParams): SeaFogSettings {
+     settings.haze = settings.mist = 100;
+     settings.reach = 50;
+   }
+-  for (const [key, , name] of seaFogFields) {
++  for (const [key, , name, min, max] of fogUrlFields) {
+     const raw = params.get(name);
+     if (raw === null) continue;
+     const value = Number(raw);
+-    if (!/^\d{1,3}$/.test(raw) || value > 100) throw new Error(`Invalid ${name}.`);
++    const format = min < 0 ? /^-?\d{1,3}$/ : /^\d{1,3}$/;
++    if (!format.test(raw) || value < min || value > max) throw new Error(`Invalid ${name}.`);
+     settings[key] = value;
+   }
+   return settings;
+@@ -40,7 +74,7 @@ export function readSeaFog(params: URLSearchParams): SeaFogSettings {
+ export function persistSeaFog(params: URLSearchParams, settings: SeaFogSettings) {
+   if (settings.mode === 'custom') params.delete('seaFog');
+   else params.set('seaFog', settings.mode);
+-  for (const [key, , name] of seaFogFields) {
++  for (const [key, , name] of fogUrlFields) {
+     if (settings[key] === fogDefaults[key]) params.delete(name);
+     else params.set(name, String(settings[key]));
+   }
+@@ -109,23 +143,69 @@ vec3 seaFogTone(vec3 scene, vec2 world) {
+ }`;
+ 
+ export const SEA_FOG_LAYERS_GLSL = `
+-uniform vec3 fogTuning;
+-const vec2 mistBand = vec2(0.25,6.75), veilBand = vec2(16.0,44.0);
++uniform vec4 fogTuning;
++uniform vec2 fogSwap;
++uniform vec3 fogSwapViewport;
++
++vec3 swapFogTone() {
++  // Undo the island canvas fit so replacing or refitting its terrain cannot move the cover.
++  vec2 viewport = fogSwapViewport.xy+vec2(gl_FragCoord.x,fogView.z-gl_FragCoord.y)*fogSwapViewport.z;
++  vec2 drift = viewport/vec2(155.0,94.0)+vec2(-fogSwap.y*0.19,-fogSwap.y*0.06);
++  return vec3(191.0,200.0,199.0)+4.0*clamp(noise(drift,731u),-0.5,0.5);
++}
++uniform vec4 hazeShape, mistShape; // XY shift, height offset, inverse spread
++uniform vec2 fogThickness, fogBankShape;
++
++float fogBankProfile(vec2 point, uint seed, float shape) {
++  vec2 wind = mat2(0.96,-0.28,0.28,0.96)*point;
++  wind.y += 24.0*noise(wind/vec2(152.0,98.0),seed+17u);
++  if (shape < 0.0) {
++    float mass = noise(wind/vec2(182.0,105.0),seed);
++    return mix(0.50,1.42,smoothstep(-0.45,0.34,mass));
++  }
++  float ribbon = noise(wind/vec2(116.0,34.0),seed);
++  float gaps = noise(wind/vec2(47.0,20.0),seed+43u);
++  return mix(0.06,1.65,smoothstep(-0.08,0.48,0.66*ribbon+0.34*gaps));
++}
+ 
+ float fogExtinction(vec2 world, bool upper) {
+   vec2 point = floor(world)+0.5;
++  vec4 shape = upper ? hazeShape : mistShape;
++  if (shape.w != 1.0 || any(notEqual(shape.xy,vec2(0.0)))) {
++    point = fogGroup.xy+(point-fogGroup.xy-shape.xy)*shape.w;
++  }
++  float cover = fogTuning.w;
++  float reach = mix(fogTuning.z,min(fogTuning.z,-1.0),cover*cover);
++  // Shrink the opening before adding enough fog depth to hide the whole scene.
++  float fill = smoothstep(0.48,1.0,cover);
++  fill *= fill*fill;
+   if (upper) {
+-    float veil = seaFogEnvelope(point,fogTuning.z);
+-    return 0.043*veil*sqrt(veil);
++    float veil = seaFogEnvelope(point,reach);
++    float normal = 0.043*veil*sqrt(veil);
++    if (fogBankShape.y != 0.0) {
++      vec2 local = point-fogGroup.xy;
++      float outside = length(local/fogGroup.zw)-1.0-reach;
++      float outline = smoothstep(0.05,0.96,outside);
++      float shaped = 0.043*outline*sqrt(outline)*fogBankProfile(local,fogSeed+1871u,fogBankShape.y);
++      normal = mix(normal,shaped,abs(fogBankShape.y));
++    }
++    if (fill <= 0.0) return normal;
++    float banks = noise((point-fogGroup.xy)/vec2(110.0,74.0),fogSeed+731u);
++    return mix(normal,0.32+0.12*banks,fill);
+   }
+-  float outside = length((point-fogGroup.xy)/fogGroup.zw)-1.0-fogTuning.z;
++  float outside = length((point-fogGroup.xy)/fogGroup.zw)-1.0-reach;
+   float room = smoothstep(-0.24,0.27,outside)*(1.0-smoothstep(0.55,1.19,outside));
+-  if (room <= 0.0) return 0.0;
++  if (room <= 0.0 && fill <= 0.0) return 0.0;
+   vec2 wind = mat2(0.96,-0.28,0.28,0.96)*(point-fogGroup.xy);
+   wind.y += 17.0*noise(wind/vec2(106.0,72.0),fogSeed+1543u);
+   float bank = 0.72*noise(wind/vec2(89.0,52.0),fogSeed+1531u)
+              +0.28*noise(wind/vec2(38.0,28.0),fogSeed+1597u);
+-  return 0.064*room*smoothstep(-0.19,0.48,bank);
++  float normal = smoothstep(-0.19,0.48,bank);
++  if (fogBankShape.x != 0.0) {
++    float shaped = 0.62*fogBankProfile(point-fogGroup.xy,fogSeed+2179u,fogBankShape.x);
++    normal = mix(normal,shaped,abs(fogBankShape.x));
++  }
++  return mix(0.064*room*normal,0.24+0.16*bank,fill);
+ }
+ 
+ float fogMass(float t) {
+@@ -144,7 +224,7 @@ float fogBandDepth(vec2 atSea, vec2 up, float hit, vec2 band, bool upper) {
+   return depth*(lower+higher);
+ }
+ 
+-float fogSunTransmission(vec3 atSea, vec2 up, float hit, float veilShare) {
++float fogSunTransmission(vec3 atSea, vec2 up, float hit, float veilShare, vec2 mistBand, vec2 veilBand) {
+   vec2 top = vec2(mistBand.y,veilBand.y);
+   vec2 span = max(vec2(0.0),top-max(vec2(mistBand.x,veilBand.x),hit));
+   vec2 center = top-0.5*span;
+@@ -158,7 +238,14 @@ float fogSunTransmission(vec3 atSea, vec2 up, float hit, float veilShare) {
+   return cloudTransmission(atSea+vec3(up*h,h),sunDirection,cloudSeconds,cloudSeed,penumbra);
+ }
+ 
++vec2 shapeFogBand(vec2 band, float height, float thickness) {
++  return vec2(band.x,band.x+(band.y-band.x)*thickness)+height;
++}
++
+ vec3 layeredSeaFogTone(vec3 scene, vec3 atSea, vec2 up, float hit) {
++  float deepen = smoothstep(0.32,1.0,fogTuning.w);
++  vec2 mistBand = shapeFogBand(vec2(0.25,mix(6.75,76.0,deepen)),mistShape.z,fogThickness.x);
++  vec2 veilBand = shapeFogBand(mix(vec2(16.0,44.0),vec2(6.0,108.0),deepen),hazeShape.z,fogThickness.y);
+   float distancePerHeight = length(vec3(up,1.0));
+   float low = 1.0-exp(-distancePerHeight*fogBandDepth(atSea.xy,up,hit,mistBand,false)*fogTuning.y);
+   float high = 1.0-exp(-distancePerHeight*fogBandDepth(atSea.xy,up,hit,veilBand,true)*fogTuning.x);
+@@ -172,7 +259,7 @@ vec3 layeredSeaFogTone(vec3 scene, vec3 atSea, vec2 up, float hit) {
+   if (cloudShadows) {
+     const vec3 luma = vec3(0.2126,0.7152,0.0722);
+     float sunShare = 0.30*dot(sunDirect,luma)/max(0.01,dot(sunDirect+sunSky,luma));
+-    if (sunShare > 0.0) color *= mix(1.0,fogSunTransmission(atSea,up,hit,veilShare),sunShare);
++    if (sunShare > 0.0) color *= mix(1.0,fogSunTransmission(atSea,up,hit,veilShare,mistBand,veilBand),sunShare);
+   }
+   return cloudEncode(mix(cloudDecode(clamp(scene/255.0,0.0,1.0)),color,amount))*255.0;
+ }`;
+diff --git a/src/texture-study/lowlands/shore-guides.ts b/src/texture-study/lowlands/shore-guides.ts
+index c307829..c9719bb 100644
+--- a/src/texture-study/lowlands/shore-guides.ts
++++ b/src/texture-study/lowlands/shore-guides.ts
+@@ -1,5 +1,6 @@
+ import type { createBeachFrontage } from './coast-beaches';
+ import { paintedSand, shorePoint, traceShore, walkShoreChains } from './shore-contour';
++import { SURFACE_PITCH_GLSL } from './oblique-pitch';
+ 
+ export type LaunchStation = { x: number; y: number; launchX: number; launchY: number; inland: number; support: number };
+ export type LaunchPath = { closed: boolean; stations: LaunchStation[] };
+@@ -296,9 +297,10 @@ uniform vec3 rasterView;
+ uniform float waterZ, bufferScale;
+ uniform bool plan;
+ layout(location=0) in vec4 edge;
++${SURFACE_PITCH_GLSL}
+ vec2 pixel(vec2 p) {
+   p = center+mat2(rotation.x,rotation.y,-rotation.y,rotation.x)*(p+minPoint-center);
+-  vec2 screen = plan ? p : vec2(0.85*(p.x-p.y),0.425*(p.x+p.y)-waterZ);
++  vec2 screen = plan ? p : projectOblique(p,waterZ,center).xy;
+   return ((screen+origin)*bufferScale-rasterView.xy)/rasterView.z;
+ }
+ void main() {
+diff --git a/src/texture-study/lowlands/shore-wave.ts b/src/texture-study/lowlands/shore-wave.ts
+index 23fccf6..3ffdc52 100644
+--- a/src/texture-study/lowlands/shore-wave.ts
++++ b/src/texture-study/lowlands/shore-wave.ts
+@@ -1,5 +1,6 @@
+ import { BEACH_WASH_PERIOD, BEACH_WASH_REACH, BEACH_WASH_RISE, BEACH_WAVE_OFFSHORE, beachWashGlsl } from '../../world-family/render/island-beach-wash';
+ import { WATER_FOAM_COLOR } from '../../world-family/render/island-water-foam';
++import { SURFACE_PITCH_GLSL } from './oblique-pitch';
+ 
+ const BEACH_GEOMETRY = `
+ uniform highp sampler2D surfField, surfAlt;
+@@ -42,14 +43,16 @@ uniform float waterZ, bufferScale;
+ layout(location=0) in vec2 point;
+ out vec3 local;
+ ${BEACH_GEOMETRY}
++${SURFACE_PITCH_GLSL}
+ void main() {
+   float h = surfLift(point);
+   local = vec3(point,h);
+   vec2 p = point+minPoint-center;
+   p = center+mat2(rotation.x,rotation.y,-rotation.y,rotation.x)*p;
+-  vec2 screen = vec2(0.85*(p.x-p.y),0.425*(p.x+p.y)-waterZ-h);
++  vec3 projection = projectOblique(p,waterZ+h,center);
++  vec2 screen = projection.xy;
+   vec2 canvas = ((screen+origin)*bufferScale-rasterView.xy)/rasterView.z;
+-  gl_Position = vec4(vec2(1.0,-1.0)*(2.0*canvas/resolution-1.0),1.0-h*${(2 / BEACH_WASH_RISE).toFixed(2)},1.0);
++  gl_Position = vec4(vec2(1.0,-1.0)*(2.0*canvas/resolution-1.0),1.0-h*${(2 / BEACH_WASH_RISE).toFixed(2)},1.0)*projection.z;
+ }
+ `;
+ 
+diff --git a/src/texture-study/lowlands/water-optics.ts b/src/texture-study/lowlands/water-optics.ts
+index 1df6acf..f4b274e 100644
+--- a/src/texture-study/lowlands/water-optics.ts
++++ b/src/texture-study/lowlands/water-optics.ts
+@@ -1,6 +1,7 @@
+ export const MIRROR_FRAGMENT = `
+ uniform float mirrorSea;
+ uniform vec2 mirrorRay;
++uniform vec3 mirrorEye; // positive height denotes a finite eye in the local terrain grid
+ out vec4 color;
+ 
+ void main() {
+@@ -9,7 +10,8 @@ void main() {
+   float reach = reliefHeight-startZ;
+   if (reach <= 0.0) return;
+   // Stretch the reflected height for the low-relief game camera, not the terrain.
+-  vec2 stepXY = mirrorRay*(2.65/grid);
++  vec2 ray = mirrorEye.z > 0.0 ? (gl_FragCoord.xy-mirrorEye.xy)/(mirrorEye.z-mirrorSea) : mirrorRay;
++  vec2 stepXY = ray*(2.65/grid);
+   vec2 start = gl_FragCoord.xy/grid+stepXY*(startZ-mirrorSea);
+   int steps = int(ceil(reach*(abs(stepXY.x)+abs(stepXY.y))))+3;
+   float entry = traceContour(land,start-0.5,stepXY,reach,0,steps);
+diff --git a/src/texture-study/sea-fog-controls.ts b/src/texture-study/sea-fog-controls.ts
+index 5982ee6..ddd9d67 100644
+--- a/src/texture-study/sea-fog-controls.ts
++++ b/src/texture-study/sea-fog-controls.ts
+@@ -1,7 +1,8 @@
+-import { button, element, group, setPressed, slider } from '../shape-study/ui-kit/ui-kit.js';
+-import { seaFogFields, type SeaFogSettings } from './lowlands/sea-fog';
++import { accordion, button, element, group, setPressed, slider } from '../shape-study/ui-kit/ui-kit.js';
++import { readSeaFog, seaFogFields, seaFogShapes, type SeaFogField, type SeaFogSettings } from './lowlands/sea-fog';
+ 
+-export function createSeaFogControls(initial: SeaFogSettings, change: (next: SeaFogSettings) => void, signal: AbortSignal) {
++export function createSeaFogControls(initial: SeaFogSettings, change: (next: SeaFogSettings) => void,
++  signal: AbortSignal, playback?: HTMLButtonElement) {
+   let settings = initial;
+   const root = element('div', 'sea-fog-controls');
+   const modes = group('Fog view');
+@@ -14,20 +15,43 @@ export function createSeaFogControls(initial: SeaFogSettings, change: (next: Sea
+     modes.append(control);
+     return { mode, control };
+   });
+-  const sliders = seaFogFields.map(([key, label]) => ({
+-    key,
+-    ...slider(label, {
+-      min: 0, max: 100, format: value => `${value}%`, signal,
+-      onInput: value => update({ ...settings, [key]: value }),
+-    }),
+-  }));
+-  root.append(modes, ...sliders.map(control => control.root));
++  const layerSlider = ([key, label, , min, max, style]: SeaFogField) => {
++    const format = (value: number) => style === 'bank'
++      ? (value === 0 ? 'Original' : `${value < 0 ? 'Banks' : 'Wisps'} ${Math.abs(value)}%`)
++      : `${value}${style}`;
++    const control = slider(label, {
++      min, max, format, signal, onInput: value => update({ ...settings, [key]: value }),
++    });
++    return { ...control, set(disabled: boolean, source = settings) {
++      const value = Math.round(source[key]);
++      control.input.disabled = disabled;
++      control.input.setAttribute('aria-valuetext', style === ' u' ? `${value} world units` : format(value));
++      control.setValue(value);
++    } };
++  };
++  const sliders = seaFogFields.map(layerSlider);
++  const shapes = seaFogShapes.map(({ label, strength, fields }) => {
++    const section = accordion(label);
++    const body = element('div', 'p-world-stack');
++    body.setAttribute('role', 'group');
++    body.setAttribute('aria-label', label);
++    const controls = fields.map(layerSlider);
++    body.append(...controls.map(control => control.root));
++    section.root.append(body);
++    return { ...section, strength, controls };
++  });
++  const actions = element('div', 'ui-group');
++  if (playback) actions.append(playback);
++  actions.append(button('Reset fog', { signal, onClick: () => update(readSeaFog(new URLSearchParams())) }));
++  root.append(modes, ...sliders.map(control => control.root), ...shapes.map(shape => shape.root), actions);
+   function set(next: SeaFogSettings) {
+     settings = next;
+     for (const { mode, control } of buttons) setPressed(control, mode === settings.mode);
+-    for (const { key, input, setValue } of sliders) {
+-      input.disabled = settings.mode !== 'custom';
+-      setValue(settings[key]);
++    const inactive = settings.mode !== 'custom';
++    if (playback) playback.disabled = inactive;
++    for (const control of sliders) control.set(inactive);
++    for (const { strength, controls } of shapes) {
++      for (const control of controls) control.set(inactive || settings[strength] === 0);
+     }
+   }
+   function update(next: SeaFogSettings) {
+@@ -35,5 +59,7 @@ export function createSeaFogControls(initial: SeaFogSettings, change: (next: Sea
+     change(next);
+   }
+   set(initial);
+-  return { root, set };
++  return { root, set, setPreview(next: SeaFogSettings) {
++    for (const control of sliders) control.set(settings.mode !== 'custom', next);
++  } };
+ }
+diff --git a/src/world-family/core/landform-study.ts b/src/world-family/core/landform-study.ts
+index fe62a8b..d65eb42 100644
+--- a/src/world-family/core/landform-study.ts
++++ b/src/world-family/core/landform-study.ts
+@@ -1,7 +1,13 @@
+ export interface LandPoint { x: number; y: number }
+ export interface LandVertex extends LandPoint { z: number }
+ export interface LandBoundarySegment { from: LandVertex; to: LandVertex }
+-export interface LandCamera { yaw: number; center: LandPoint }
++export interface LandCamera {
++  yaw: number;
++  center: LandPoint;
++  tilt?: number;
++  offset?: LandPoint;
++  perspective?: { focal: number; distance: number };
++}
+ export type LandProjection = 'current' | 'oblique' | 'plan';
+ export type LandPlane = 'top' | 'light' | 'middle' | 'dark';
+ export interface LandMass {

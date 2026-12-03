@@ -1,0 +1,477 @@
+diff --git a/src/pilot/retained-study.ts b/src/pilot/retained-study.ts
+index 04d9598..5ccd6df 100644
+--- a/src/pilot/retained-study.ts
++++ b/src/pilot/retained-study.ts
+@@ -26,12 +26,13 @@ export async function mountRetainedStudy(
+   toolbar?: {
+     host: HTMLElement;
+     element: HTMLDivElement;
++    singleOnly?: boolean;
+     layout: typeof choices<'single' | 'grid'>;
+   },
+   ui?: { seedForm: typeof studySeedForm; feedback: () => StudyFeedback },
+ ): Promise<StudyViewController> {
+   let latest = new URLSearchParams(parameters);
+-  let grid = latest.get('studyView') === 'grid';
++  let grid = !toolbar?.singleOnly && latest.get('studyView') === 'grid';
+   const first = Number(latest.get('seed') ?? 902479);
+   const stored = latest.get('studySeeds')?.split(',').map(Number);
+   const seeds = stored?.length === 4 && stored[0] === first && stored.every(seed => Number.isInteger(seed) && seed >= 0 && seed < 1000000)
+@@ -48,18 +49,18 @@ export async function mountRetainedStudy(
+   }
+   function persist(): void {
+     latest.set('seed', String(seeds[0]));
+-    latest.set('studySeeds', seeds.join(','));
++    if (toolbar?.singleOnly) latest.delete('studySeeds'); else latest.set('studySeeds', seeds.join(','));
+     if (grid) latest.set('studyView', 'grid'); else latest.delete('studyView');
+     history.replaceState(null, '', `${path}?${latest}`);
+   }
+-  const layout = (toolbar?.layout ?? choices)('Island layout', [
++  const layout = toolbar?.singleOnly ? undefined : (toolbar?.layout ?? choices)('Island layout', [
+     { value: 'single', label: 'One island' }, { value: 'grid', label: 'Four islands' },
+   ], grid ? 'grid' : 'single', value => { void switchLayout(value === 'grid'); }, shell.signal);
+   if (toolbar) {
+-    toolbar.element.prepend(layout.element);
++    if (layout) toolbar.element.prepend(layout.element);
+     shell.stage.after(toolbar.host);
+     shell.stage.classList.add('has-study-view-dock');
+-  } else {
++  } else if (layout) {
+     layout.element.classList.add('study-layout-choice');
+     shell.primary.append(layout.element);
+   }
+@@ -105,10 +106,11 @@ export async function mountRetainedStudy(
+   function setBusy(value: boolean): void {
+     busy = value;
+     setSeedFormState(value, grid, seeds[0]);
+-    layout.element.querySelectorAll('button').forEach(button => { button.disabled = value; });
++    layout?.element.querySelectorAll('button').forEach(button => { button.disabled = value; });
+     if (ui) shell.status(value ? 'Generating preview…' : '');
+   }
+   async function switchLayout(next: boolean): Promise<void> {
++    if (!layout) return;
+     if (busy || session.signal.aborted || next === grid) { layout.set(grid ? 'grid' : 'single'); return; }
+     setBusy(true);
+     const saved = cameras[grid ? 'grid' : 'single'];
+diff --git a/src/pilot/title.ts b/src/pilot/title.ts
+index 81543e7..18c5650 100644
+--- a/src/pilot/title.ts
++++ b/src/pilot/title.ts
+@@ -1,5 +1,6 @@
+ export function studyTitle(route: string, fallback?: string): string {
+   if (route === 'base') return 'Base shapes';
++  if (route === 'cloud-shapes') return 'Cloud shapes';
+   if (route === 'uplands') return 'Upland shapes';
+   if (route === 'uplands-material') return 'Cliff material';
+   return (route === 'home' ? 'a long table' : route === 'ui' ? 'UI Explorer' : route === 'bush-patch' ? 'Bush patch study' : fallback)
+diff --git a/src/shape-study/base-ui.ts b/src/shape-study/base-ui.ts
+index 618b9ac..299df49 100644
+--- a/src/shape-study/base-ui.ts
++++ b/src/shape-study/base-ui.ts
+@@ -10,7 +10,7 @@ export function prepareBaseUi(shell: PilotShell, shapes = true): HTMLElement {
+   shell.root.classList.add('alt-ui');
+   if (shapes) shell.root.classList.add('alt-base');
+   if (!shapes || shell.root.classList.contains('has-study-side-panel') ||
+-      ['base', 'lighting'].includes(shell.root.dataset.route ?? '')) {
++      ['base', 'lighting', 'cloud-shapes'].includes(shell.root.dataset.route ?? '')) {
+     shell.primary.closest('.p-panel')?.classList.add('pixel-frame', 'side-panel');
+   }
+   bindLightSweep(shell.root, shell.signal);
+@@ -21,7 +21,9 @@ export function prepareBaseUi(shell: PilotShell, shapes = true): HTMLElement {
+     button.classList.replace('p-button', 'ui-button');
+     face(button, true);
+   };
+-  return loader(shell.root.dataset.route === 'lighting' ? 'Opening Lighting…' : 'Opening Base shapes…');
++  const title = shell.root.dataset.route === 'cloud-shapes' ? 'Cloud shapes' :
++    shell.root.dataset.route === 'lighting' ? 'Lighting' : 'Base shapes';
++  return loader(`Opening ${title}…`);
+ }
+ 
+ export function baseViewBar(bar: HTMLElement): void {
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index e6ae305..5129293 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -25,6 +25,12 @@ import { createWaterPlaneControls } from '../water-plane/controls';
+ import { createWaterMotion } from '../water-plane/motion';
+ import type { WaveSettings } from '../water-plane/wave-settings';
+ import type { SeaFogSettings, SeaFogView } from '../texture-study/lowlands/sea-fog';
++import { CLOUD_SEED_COUNT, DEFAULT_CLOUD_NOISE, cloudNoiseFields, readCloudEdgeBreakup,
++  readCloudNoise, readCloudSeed, writeCloudNoise } from '../cloud-shapes/edge-breakup';
++import { createCloudThumbnail } from '../cloud-shapes/thumbnail';
++import '../cloud-shapes/panel.css';
++import { APPROVED_LIGHTING_V2 } from '../lighting-v2/settings';
++import { renderLightingV2Terrain } from '../texture-study/lighting-terrain';
+ 
+ const palette: LandPalette = {
+   water: [0, 0, 0],
+@@ -42,6 +48,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const hudPreview = study === 'hud';
+   const layer = study === 'hud' ? 'base' : study;
+   const lighting = shell.root.dataset.route === 'lighting';
++  const cloudStudy = shell.root.dataset.route === 'cloud-shapes';
+   if (lighting) {
+     shell.root.querySelector('.p-project-label')?.remove();
+     shell.root.querySelector('.p-primary-controls')?.remove();
+@@ -54,14 +61,14 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const parameters = new URLSearchParams();
+   const panelPreview = shell.root.dataset.route === 'ui';
+   const isBaseShapes = shell.root.dataset.route === 'base';
+-  const terrain = isBaseShapes || lighting ? await import('../texture-study/terrain-surface') : undefined;
++  const terrain = isBaseShapes || lighting || cloudStudy ? await import('../texture-study/terrain-surface') : undefined;
+   if (panelPreview) prepareBaseUi(shell);
+-  const useKit = isBaseShapes || panelPreview || lighting;
++  const useKit = isBaseShapes || panelPreview || lighting || cloudStudy;
+   if (panelPreview) parameters.set('component', hudPreview ? 'view-hud' : 'side-panel');
+   if (hudPreview) parameters.set('coastView', 'oblique');
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+-  for (const key of ['seed', 'view', 'studyView', 'studySeeds',
++  for (const key of cloudStudy ? ['seed', 'view', 'coastView'] : ['seed', 'view', 'studyView', 'studySeeds',
+     ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', 'bounceStrength', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...(isBaseShapes ? ['terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', 'bounceStrength'] : []),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+@@ -77,18 +84,33 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+     for (const field of allCoastFields) if (parameters.has(field.param)) parameters.set(field.param, String(settings[field.key]));
+   }
+   if (terrain) {
+-    const environment = lighting ? new URLSearchParams() : input;
++    const environment = lighting || cloudStudy ? new URLSearchParams() : input;
+     if (lighting) for (const name of ['waveMotion', 'cloudMotion']) {
+       const value = input.get(name);
+       if (value !== null) environment.set(name, value);
+     }
+-    persistWaterPlane(parameters, waterPlaneFromParameters(environment));
++    if (cloudStudy) {
++      parameters.set('cloudEdgeBreakup', readCloudEdgeBreakup(input) ? '1' : '0');
++      writeCloudNoise(parameters, readCloudNoise(input));
++      const cloudSeed = readCloudSeed(input);
++      if (cloudSeed !== undefined) parameters.set('cloudSeed', String(cloudSeed));
++      for (const name of ['cloudMotion', 'clouds', 'cloudReflections']) {
++        for (const value of input.getAll(name)) environment.append(name, value);
++      }
++      if (!environment.has('cloudMotion')) environment.set('cloudMotion', 'still');
++      environment.set('waveMotion', 'still');
++      environment.set('seaFog', 'custom');
++    }
++    const environmentWater = waterPlaneFromParameters(environment);
++    persistWaterPlane(parameters, environmentWater);
++    if (cloudStudy) parameters.set('cloudMotion', environmentWater.animate ? 'animated' : 'still');
+     terrain.persistSeaFog(parameters, terrain.readSeaFog(environment));
+     terrain.persistWaves(parameters, terrain.readWaves(environment));
+   }
+   if (hudPreview) shell.root.classList.add('p-world-family');
+-  else studyLayout(shell, lighting ? 'Lighting' : panelPreview ? 'Side panel' : labels[layer],
+-      lighting ? 'Tune the sun and sky over the Lowlands.' :
++  else studyLayout(shell, cloudStudy ? 'Cloud shapes' : lighting ? 'Lighting' : panelPreview ? 'Side panel' : labels[layer],
++      cloudStudy ? 'Compare the original clouds with rougher edges and small offshoots.' :
++        lighting ? 'Tune the sun and sky over the Lowlands.' :
+         layer === 'base' ? 'Shape the coastline and compare it with the original.' : 'Raised terrain only.');
+   const host = el('div', 'study-view-dock');
+   const bar = viewBar('View controls');
+@@ -105,7 +127,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+       windingCheckbox ??= checkbox;
+       if (windingCheckbox) windingCheckbox.disabled = eligibleViews.size === 0;
+     } : undefined, terrain, lighting,
+-  ), { host, element: bar, layout: (...args) => {
++  ), { host, element: bar, singleOnly: cloudStudy, layout: (...args) => {
+     const layout = viewChoices(...args);
+     if (useKit) baseViewControls(layout.element);
+     return layout;
+@@ -119,8 +141,15 @@ async function mountView(
+   lighting = false,
+ ): Promise<StudyViewController> {
+   const useKit = shell.root.classList.contains('alt-base');
++  const cloudStudy = shell.root.dataset.route === 'cloud-shapes';
++  let cloudEdgeBreakup = cloudStudy && readCloudEdgeBreakup(parameters);
++  let cloudNoise = readCloudNoise(parameters);
++  let cloudSeed = readCloudSeed(parameters);
+   const litEnvironment = Boolean(terrain);
+   let seed = Number(parameters.get('seed'));
++  const activeCloudSeed = () => cloudSeed ?? seed % CLOUD_SEED_COUNT;
++  let drawCloudSample: (() => void) | undefined;
++  let cloudRedraw = 0;
+   let view = islandViewFromParameters(parameters);
+   let yaw = view * QUARTER_TURN;
+   let turnFrame = 0;
+@@ -252,7 +281,7 @@ async function mountView(
+     canvas.dataset.coast = 'current';
+     nextFrame.tabIndex = 0;
+     nextCanvas.setAttribute('role', 'img');
+-    nextCanvas.setAttribute('aria-label', lighting ? 'Lowlands lighting scene' : 'Proposed coastline');
++    nextCanvas.setAttribute('aria-label', cloudStudy ? 'Cloud shadows over the island' : lighting ? 'Lowlands lighting scene' : 'Proposed coastline');
+     nextCanvas.dataset.coast = 'proposed';
+     nextFrame.append(nextCanvas);
+     comparison.append(frame, nextFrame);
+@@ -284,12 +313,21 @@ async function mountView(
+     const strait = windingChannel ? proposed.strait : undefined;
+     const light = sunEnabled ? sun : undefined;
+     if (lowlandsGpu) {
+-      const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0 };
++      const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0,
++        cloudEdgeBreakup, cloudNoise, cloudSeed };
+       const waveFrame = waves && { ...waves, seconds: waterMotion?.waveSeconds() ?? 0,
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+-      lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+-        showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame, castShadows, skyTint(skyCoolness), aoStrength * aoMultiplier / 100, bounceStrength / 100);
++      const fog = fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined;
++      if (cloudStudy) {
++        renderLightingV2Terrain(lowlandsGpu, {
++          frame: framing.viewport, camera: framing.orbit, plan: projection === 'plan', terrain: settings,
++          showSeabed, strait, beaches: showShore, water: waterFrame, fog, waves: waveFrame,
++        }, APPROVED_LIGHTING_V2);
++      } else {
++        lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
++          showSeabed, strait, showShore, waterFrame, fog,
++          waveFrame, castShadows, skyTint(skyCoolness), aoStrength * aoMultiplier / 100, bounceStrength / 100);
++      }
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -456,7 +494,7 @@ async function mountView(
+   const row = el('div', 'view-hud-row');
+   row.append(hud.controls);
+   let local: HTMLElement | undefined;
+-  if (proposed && !lighting) {
++  if (proposed && !lighting && !cloudStudy) {
+     local = viewBar('Local view controls');
+     local.classList.add('view-hud-local');
+     const control = viewIconButton('Split view', 'split', () => {
+@@ -477,7 +515,72 @@ async function mountView(
+     row.append(local);
+   }
+   const syncPanel: (() => void)[] = [];
+-  if (proposed && !options.embedded) {
++  if (cloudStudy && water) {
++    const pane = kitAccordion('Clouds', { open: true });
++    const controls = el('div', 'cloud-controls');
++    const sample = createCloudThumbnail(shell.signal, () => {
++      shell.showError(new Error('The cloud thumbnail lost its graphics context. Reload to restore it.'));
++    });
++    drawCloudSample = () => sample.draw(activeCloudSeed(), cloudEdgeBreakup, cloudNoise);
++    function updateCloud() {
++      const next = new URLSearchParams(location.hash.split('?')[1]);
++      next.set('cloudEdgeBreakup', cloudEdgeBreakup ? '1' : '0');
++      if (cloudSeed !== undefined) next.set('cloudSeed', String(cloudSeed));
++      writeCloudNoise(next, cloudNoise);
++      options.change(next);
++      if (!cloudRedraw) cloudRedraw = requestAnimationFrame(() => {
++        cloudRedraw = 0;
++        try {
++          drawCloudSample?.();
++          drawProposal();
++        } catch (error) { shell.showError(error); }
++      });
++    }
++    const generate = kitButton('Generate cloud', {
++      signal: shell.signal,
++      onClick() {
++        const offset = crypto.getRandomValues(new Uint32Array(1))[0] % (CLOUD_SEED_COUNT - 1) + 1;
++        cloudSeed = (activeCloudSeed() + offset) % CLOUD_SEED_COUNT;
++        updateCloud();
++      },
++    });
++    generate.classList.add('cloud-generate');
++    const fields = cloudNoiseFields.map(([key, , label, min, max]) => kitSlider(label, {
++      min, max, step: 1, value: cloudNoise[key], format: value => `${value}%`, signal: shell.signal,
++      disabled: !cloudEdgeBreakup,
++      onInput(value) {
++        cloudNoise = { ...cloudNoise, [key]: value };
++        updateCloud();
++      },
++    }));
++    const reset = kitButton('Reset noise', {
++      signal: shell.signal,
++      onClick() {
++        cloudNoise = DEFAULT_CLOUD_NOISE;
++        fields.forEach((field, i) => field.setValue(cloudNoise[cloudNoiseFields[i][0]]));
++        updateCloud();
++      },
++    });
++    reset.classList.add('cloud-noise-reset');
++    reset.disabled = !cloudEdgeBreakup;
++    const breakup = checkbox('Edge breakup', { checked: cloudEdgeBreakup });
++    breakup.input.addEventListener('change', () => {
++      cloudEdgeBreakup = breakup.input.checked;
++      fields.forEach(field => { field.input.disabled = !cloudEdgeBreakup; });
++      reset.disabled = !cloudEdgeBreakup;
++      updateCloud();
++    }, { signal: shell.signal });
++    waterControls = createWaterPlaneControls(water, shell.signal, changeWater, {
++      checkbox: (label, checked) => checkbox(label, { checked }),
++      range: (label, min, max, step, value, onInput) => kitSlider(label, {
++        min, max, step, value, onInput, signal: shell.signal,
++      }).root,
++    });
++    controls.append(sample.canvas, generate, breakup.root, ...fields.map(field => field.root), reset, ...waterControls.clouds);
++    pane.root.append(controls);
++    shell.toolsContent.append(pane.root);
++    drawCloudSample();
++  } else if (proposed && !options.embedded) {
+     const viewTools = el('div', 'base-coast-view-tools');
+     const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { terrainShadows: lighting, uiKit: {
+       slider: (label, min, max, step, onInput) => kitSlider(label, { min, max, step, onInput, signal: shell.signal }).root,
+@@ -752,6 +855,7 @@ async function mountView(
+       drawProposal();
+       const url = new URLSearchParams(location.hash.split('?')[1]);
+       persistWaterPlane(url, next);
++      if (cloudStudy) url.set('cloudMotion', next.animate ? 'animated' : 'still');
+       options.change(url);
+     } catch (error) { shell.showError(error); }
+   }
+@@ -821,6 +925,7 @@ async function mountView(
+     if (destroyed) return;
+     destroyed = true;
+     waterMotion?.stop();
++    cancelAnimationFrame(cloudRedraw);
+     updateWindingAvailability?.(false);
+     cancelAnimationFrame(pending);
+     finishTurn();
+@@ -830,6 +935,7 @@ async function mountView(
+     lowlandsGpu?.destroy();
+   }
+   shell.signal.addEventListener('abort', destroy, { once: true });
++  const activeLighting = cloudStudy ? APPROVED_LIGHTING_V2 : undefined;
+   return {
+     destroy,
+     generateStudyIsland(next) {
+@@ -837,6 +943,7 @@ async function mountView(
+       ({ triangles, proposed } = generate(next));
+       upload();
+       seed = next;
++      drawCloudSample?.();
+       hud.setSeed(seed);
+       generationCount++;
+       camera.fit();
+@@ -861,7 +968,10 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
++      ...(cloudStudy ? { cloudEdgeBreakup, cloudNoise, cloudSeed: activeCloudSeed(), projection,
++        cloudSeconds: waterMotion?.seconds() ?? 0 } : {}),
+       ...(litEnvironment ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength,
++        ...activeLighting,
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };
+diff --git a/src/water-plane/surface.ts b/src/water-plane/surface.ts
+index 1128448..b759fa6 100644
+--- a/src/water-plane/surface.ts
++++ b/src/water-plane/surface.ts
+@@ -1,6 +1,7 @@
+ import { CLOUD_LIGHTING_GLSL } from '../world-family/render/island-cloud-lighting';
+ import { CLOUD_REFLECTION_GLSL } from '../world-family/render/island-cloud-reflections';
+-import { CLOUD_SHADOW_GLSL } from '../world-family/render/island-cloud-shadows';
++import { cloudShadowShader } from '../world-family/render/island-cloud-shadows';
++import { bindCloudEdge, type CloudNoise } from '../cloud-shapes/edge-breakup';
+ 
+ export const WATER_HEIGHT_RANGE = { min: -3, max: 6, step: 0.25 } as const;
+ export const WATER_BAND_FIELDS = [
+@@ -16,7 +17,9 @@ const defaults = {
+   shadows: true, reflections: true, animate: true,
+ };
+ export type WaterPlaneSettings = typeof defaults;
+-export type WaterPlaneFrame = Readonly<WaterPlaneSettings> & { seconds: number };
++export type WaterPlaneFrame = Readonly<WaterPlaneSettings> & {
++  seconds: number; cloudEdgeBreakup?: boolean; cloudNoise?: CloudNoise; cloudSeed?: number;
++};
+ type RGB = readonly [number, number, number];
+ const parameters = [
+   ['plane', 'waterPlane'], ['height', 'waterPlaneHeight'], ['color', 'waterPlaneColor'], ['opacity', 'waterPlaneOpacity'],
+@@ -87,7 +90,8 @@ export function bindWaterPlane(gl: WebGL2RenderingContext, program: WebGLProgram
+   gl.uniform3f(uniform('waterFloor'), ...floor);
+   gl.uniform1f(uniform('waterOpacity'), water.opacity / 100);
+   gl.uniform1f(uniform('cloudSeconds'), water.seconds);
+-  gl.uniform1f(uniform('cloudSeed'), seed % 251);
++  gl.uniform1f(uniform('cloudSeed'), water.cloudSeed ?? seed % 251);
++  bindCloudEdge(gl, program, water.cloudEdgeBreakup ?? false, water.cloudNoise);
+   gl.uniform1f(uniform('cloudSkyFill'), skyFill);
+ }
+ 
+@@ -97,7 +101,7 @@ uniform vec3 waterTint, waterFloor, waterShallowTint, waterShelfTint;
+ uniform vec4 waterBands;
+ uniform float waterOpacity, waterHeightOffset, cloudSeconds, cloudSeed, cloudSkyFill;
+ 
+-${CLOUD_SHADOW_GLSL}
++${cloudShadowShader(true)}
+ ${CLOUD_LIGHTING_GLSL}
+ ${CLOUD_REFLECTION_GLSL}
+ const float waterColorBedDepth = 5.25;
+diff --git a/src/world-family/render/island-cloud-shadows.ts b/src/world-family/render/island-cloud-shadows.ts
+index 982d67c..5bf1e8b 100644
+--- a/src/world-family/render/island-cloud-shadows.ts
++++ b/src/world-family/render/island-cloud-shadows.ts
+@@ -1,3 +1,5 @@
++import { CLOUD_EDGE_BREAKUP_GLSL } from '../../cloud-shapes/edge-breakup';
++
+ type Point3 = { x: number; y: number; z: number };
+ 
+ // One unioned silhouette per cloud, drifting at (3, 1.5) world units/second.
+@@ -69,8 +71,10 @@ export function cloudTransmission(point: Point3, sunDirection: Point3, seconds:
+   return light;
+ }
+ 
+-/** GLSL ES 1.00-compatible; use highp floats and supply the CPU contract above. */
+-export const CLOUD_SHADOW_GLSL = /* glsl */ `
++/** The optional breakup is for the V2 coast shader, which already includes coast noise. */
++export function cloudShadowShader(withBreakup: boolean): string {
++  return /* glsl */ `
++${withBreakup ? CLOUD_EDGE_BREAKUP_GLSL : ''}
+ float cloudShadowHash(vec2 cell, float seed) {
+   vec2 p = mod(cell, 16.0);
+   float h = mod(p.x * 37.0 + seed * 17.0, 251.0);
+@@ -83,15 +87,8 @@ float cloudShadowEllipse(vec2 p, vec2 radius) {
+   return dot(q, q);
+ }
+ 
+-float cloudShadowTransmission(vec2 point, vec2 cell, float seed, float penumbra) {
+-  float a = cloudShadowHash(cell, seed);
+-  float b = cloudShadowHash(cell, mod(seed + 71.0, 251.0));
+-  float size = 0.75 + cloudShadowHash(cell, mod(seed + 113.0, 251.0)) * 0.55;
+-  float aspect = 0.85 + cloudShadowHash(cell, mod(seed + 151.0, 251.0)) * 0.3;
++float cloudLocalTransmission(vec2 p, vec2 cell, float seed, float penumbra) {
+   float fullness = 0.85 + cloudShadowHash(cell, mod(seed + 193.0, 251.0)) * 0.25;
+-  vec2 p = point - cell * 192.0 - (vec2(a, b) - 0.5) * 88.0;
+-  if (b < 0.5) p = p.yx;
+-  p /= vec2(size * aspect, size / aspect);
+   float d = cloudShadowEllipse(p, vec2(40.0, 29.0));
+   d = min(d, cloudShadowEllipse(p + vec2(40.0, 0.0) * fullness, vec2(26.0, 25.0)));
+   d = min(d, cloudShadowEllipse(p - vec2(40.0, 0.0) * fullness, vec2(26.0, 25.0)));
+@@ -99,12 +96,30 @@ float cloudShadowTransmission(vec2 point, vec2 cell, float seed, float penumbra)
+   d = min(d, cloudShadowEllipse(p + vec2(-15.0, 33.0) * fullness, vec2(30.0, 28.0)));
+   d = min(d, cloudShadowEllipse(p + vec2(23.0, -26.0) * fullness, vec2(26.0, 26.0)));
+   d = min(d, cloudShadowEllipse(p - vec2(20.0, 29.0) * fullness, vec2(28.0, 27.0)));
++  ${withBreakup ? `if (cloudEdgeBreakup) {
++    uvec2 tile = uvec2(mod(cell, 16.0));
++    uint key = uint(seed) * 389u + tile.x * 17u + tile.y * 2191u;
++    float opacity = cloudEdgeOpacity(p, (sqrt(d) - 1.0) * 30.0, key, penumbra);
++    if (opacity <= 0.0) return 1.0;
++    float shadow = 0.55 + cloudShadowHash(cell, mod(seed + 227.0, 251.0)) * 0.2;
++    return mix(1.0, shadow, opacity);
++  }` : ''}
+   float radius = 1.0 + penumbra;
+   if (d > radius * radius) return 1.0;
+   float shadow = 0.55 + cloudShadowHash(cell, mod(seed + 227.0, 251.0)) * 0.2;
+   return penumbra == 0.0 ? shadow : mix(shadow, 1.0, smoothstep(1.0 - penumbra, radius, sqrt(d)));
+ }
+ 
++float cloudShadowTransmission(vec2 point, vec2 cell, float seed, float penumbra) {
++  float a = cloudShadowHash(cell, seed);
++  float b = cloudShadowHash(cell, mod(seed + 71.0, 251.0));
++  float size = 0.75 + cloudShadowHash(cell, mod(seed + 113.0, 251.0)) * 0.55;
++  float aspect = 0.85 + cloudShadowHash(cell, mod(seed + 151.0, 251.0)) * 0.3;
++  vec2 p = point - cell * 192.0 - (vec2(a, b) - 0.5) * 88.0;
++  if (b < 0.5) p = p.yx;
++  return cloudLocalTransmission(p / vec2(size * aspect, size / aspect), cell, seed, penumbra);
++}
++
+ float cloudTransmission(vec3 point, vec3 sunDirection, float seconds, float seed, float penumbra) {
+   vec2 projected = floor(point.xy + (120.0 - point.z) * (sunDirection.xy / sunDirection.z));
+   float s = floor(mod(seed, 251.0));
+@@ -121,3 +136,5 @@ float cloudTransmission(vec3 point, vec3 sunDirection, float seconds, float seed
+   return cloudTransmission(point, sunDirection, seconds, seed, 0.0);
+ }
+ `;
++}
++export const CLOUD_SHADOW_GLSL = cloudShadowShader(false);

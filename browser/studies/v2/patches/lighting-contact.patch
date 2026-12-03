@@ -264,7 +264,7 @@ index 97bba0c..131a7e0 100644
        input.value = String(settings[key]);
 -      input.disabled = disabled || (key === 'shadowStrength' && castDisabled) || (key === 'softness' && settings.shadowMode === 'hard');
 +      input.disabled = disabled || (key === 'shadowStrength' && castDisabled)
-+        || (key === 'softness' && (castDisabled || settings.shadowMode === 'hard' || (options.terrainShadows && settings.shadowStrength === 0)));
++        || (key === 'softness' && (castDisabled || settings.shadowMode === 'hard' || (options.terrainShadows === true && settings.shadowStrength === 0)));
        const readout = readouts.get(key);
 -      if (readout) readout.value = key === 'shadowStrength' && options.castStrength ? `${Math.round(settings[key] * 100)}%`
 -        : `${settings[key]}${key === 'azimuth' || key === 'elevation' || (key === 'softness' && settings.shadowMode === 'contact') ? '°' : ''}`;

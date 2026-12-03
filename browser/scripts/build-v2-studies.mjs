@@ -9,10 +9,14 @@ const browser = fileURLToPath(new URL('../', import.meta.url));
 const project = resolve(browser, '..');
 const source = join(browser, 'studies/v2');
 const terrainOverlays = ['coastal', 'materials', 'study-panel', 'terrain'];
+const lightingOverlays = ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'];
 // Apply only the runtime source needed by each entry, with shared deltas kept once.
 const studies = {
-  terrain: terrainOverlays,
-  lighting: ['lighting', 'lighting-shadow', 'lighting-contact', 'lighting-cliff-shadow', 'lighting-color', 'lighting-ao', 'lighting-bounce'],
+  terrain: [...lightingOverlays, 'terrain-session'],
+  'base-shapes-v4': [...lightingOverlays, 'camera-v2', 'base-shapes-v4-graph'],
+  contours: [...lightingOverlays, 'terrain-session', 'contours-study'],
+  'cloud-shapes': [...lightingOverlays, 'terrain-session', 'cloud-shapes'],
+  lighting: [...lightingOverlays, 'lighting-panel'],
   textures: ['materials', 'study-navigation', 'study-title', 'textures'],
   benches: ['coastal', 'study-navigation', 'study-panel', 'benches'],
   style: ['study-navigation', 'study-panel', 'study-title', 'style'],
@@ -62,12 +66,34 @@ async function build(output, names) {
         const patches = overlays.map(overlay => join(source, 'patches', `${overlay}.patch`));
         command('git', ['apply', '--whitespace=nowarn', ...selectors, '--', ...patches], options);
       }
-      if (name === 'lighting') {
-        // Use the current Textures material directly without changing Base Shapes' comparison baseline.
+      if (studies[name].includes('lighting-bounce')) {
+        // Use the same Lighting and Textures sources as the Card Placement and Camera studies.
         apply(['viewport', ...terrainOverlays], cliffMaterialFiles.map(path => `--exclude=${path}`));
         apply(['textures'], cliffMaterialFiles.map(path => `--include=${path}`));
         for (const overlay of studies[name]) apply([overlay]);
-      } else apply(['viewport', ...studies[name]]);
+        cpSync(join(browser, 'src/lighting-v2'), join(root, 'src/lighting-v2'), { recursive: true });
+        copyFileSync(join(source, 'components/lighting-terrain.ts'), join(root, 'src/texture-study/lighting-terrain.ts'));
+        cpSync(join(source, 'components/lighting'), join(root, 'src/shape-study'), { recursive: true });
+        if (studies[name].includes('camera-v2')) {
+          cpSync(join(source, 'components/camera-v2'), join(root, 'src/shape-study/camera-v2'), { recursive: true });
+        }
+      } else {
+        apply(['viewport', ...studies[name]]);
+      }
+      if (name === 'contours' || name === 'base-shapes-v4') {
+        for (const file of ['base-elevation-shapes.ts', 'base-shape.ts', 'cliff-guides.ts', 'guide-field-gpu.ts', 'highlands.ts', 'lowland-relief.ts',
+          'erosion-2.ts', 'pre-erosion.ts', 'ridged-noise.ts', 'terrain-output.ts', 'topography.ts'])
+          copyFileSync(join(source, 'contours', file), join(root, 'src/texture-study/lowlands', file));
+        for (const file of ['node-editor.ts', 'node-editor.css', 'node-parameters.ts'])
+          copyFileSync(join(source, 'contours', file), join(root, 'src/shape-study', file));
+      }
+      if (name === 'base-shapes-v4') {
+        apply(['contours-study'], ['--include=src/pilot/view-hud.ts']);
+        cpSync(join(source, 'components/base-shapes-v4'), join(root, 'src/shape-study/base-shapes-v4'), { recursive: true });
+      }
+      if (name === 'cloud-shapes') {
+        cpSync(join(source, 'cloud-shapes'), join(root, 'src/cloud-shapes'), { recursive: true });
+      }
       copyFileSync(join(source, 'launch.ts'), join(root, 'src/launch-study.ts'));
       copyFileSync(join(source, 'entries', `${name}.ts`), join(root, 'src/main.ts'));
 

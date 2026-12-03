@@ -1,0 +1,13 @@
+{
+  "card": {
+    "waterTarget": { "terrain": "water", "adjacentTo": "beach" },
+    "landingTarget": { "terrain": "beach", "distanceFromBoat": 1 },
+    "offshoreDistance": 2
+  },
+  "spawnTiles": ["6,17"],
+  "hexCapacity": 3,
+  "baseMovement": 1,
+  "crew": [
+    { "name": "Warriors", "id": "warriors", "occupant": "blue-warriors" }
+  ]
+}

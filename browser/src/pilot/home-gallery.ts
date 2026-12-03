@@ -1,10 +1,10 @@
 import { el, type PilotController, type PilotShell } from './ui';
-import { demoGroups, homeDemos, launchHref, type Demo } from './demo-catalog';
+import { demoGroups, homeDemos, launchHref } from './demo-catalog';
 import './home-gallery.css';
 
-function thumbnail(demo: Demo): HTMLImageElement {
+function thumbnail(filename: string): HTMLImageElement {
   const image = el('img');
-  image.src = `${import.meta.env.BASE_URL}demo-thumbnails/${demo.image}.jpg`;
+  image.src = `${import.meta.env.BASE_URL}demo-thumbnails/${filename}.jpg`;
   image.alt = '';
   image.width = 808;
   image.height = 700;
@@ -42,7 +42,8 @@ export function mountHomeGallery(shell: PilotShell, parameters: URLSearchParams)
       link.setAttribute('aria-label', demo.title);
       const caption = el('div', 'p-home-caption');
       caption.append(el('h3', '', demo.title), el('p', 'p-muted', demo.description));
-      link.append(thumbnail(demo), caption);
+      if (demo.image) link.append(thumbnail(demo.image));
+      link.append(caption);
       item.append(link);
       if (demo.variations) {
         const variations = el('div', 'p-home-variations');

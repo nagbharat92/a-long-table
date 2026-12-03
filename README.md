@@ -1,20 +1,31 @@
 # a long table
 
-A small, systems-driven foraging game, built for the browser with Phaser, TypeScript and Vite.
+A browser game in development. [The Design Bible](design-bible/README.md) describes the intended game and new world architecture. The original, playable foraging prototype and the later Gameplay and art studies remain separate comparisons; see the [browser runbook](browser/README.md) for how each works.
 
 ## Run locally
 
 Requires Node.js 22.12 or newer.
 
+On a new machine, make a full Git clone. The study builder uses a pinned
+revision from this repository's history, so a ZIP or shallow clone is not enough.
+The game and its shipped studies all build from this one checkout; no sibling
+folders or separate clones are required.
+
 ```sh
+git clone https://github.com/nagbharat92/a-long-table.git
+cd a-long-table
 cd browser
 npm ci
 npm run dev
 ```
 
-Open <http://localhost:5185/> to develop the main app. Home groups the demo library into V3 (terrain sculpting), V2 (procedural islands and studies), V1 (Original Island), and Shared (gameplay, explorers, and UI). Every card opens its demo directly; alternate views are linked beneath the related card. Both the dev server and the production build serve the separately bundled studies alongside the main app. GitHub Pages serves the same static production build. Catalog entries and variations live in `browser/src/pilot/demo-catalog.ts`; thumbnails are static captures in `browser/public/demo-thumbnails/`.
+Open <http://localhost:5185/> to develop the main app. Home groups the demo library into V4 (Base Shapes V4), V3 (terrain sculpting), V2 (procedural islands and studies), V1 (Original Island), and Shared (gameplay, explorers, and UI). Every card opens its demo directly; alternate views are linked beneath the related card. Both the dev server and the production build serve the separately bundled studies alongside the main app. GitHub Pages serves the same static production build. Catalog entries and variations live in `browser/src/pilot/demo-catalog.ts`; thumbnails are static captures in `browser/public/demo-thumbnails/`.
 
 Development updates are held separately in each tab until explicitly applied. `npm run dev:hot` opts into Vite HMR on port 5187. Applying an update or reloading resets unsaved state.
+
+The Shared gallery includes [Art Lab](http://localhost:5185/#/art-lab), an experimental preview for game art. **Villager** opens in **Idle**, with **Walk**, **Alert**, **Chop**, **Foraging**, **Gather meat**, **Gather wool**, and **Mining** available as State tiles. All clips use the same standalone, game card, and grass hex previews. **Overlay Idle** compares clip alignment against the idle reference. Art Lab has no sidebar, Home link, or update widget; refresh the tab to load changes. The tile size dropdown changes the sprite relative to the hex only; **1×** uses the existing Pawn's standing height in world units. Gameplay and [Character Lab - Pixel Frog](http://localhost:5185/#/character-lab) keep their existing art.
+
+[World Art Lab](http://localhost:5185/#/world-art-lab) previews the new 2D world artwork. Choose **Terrain** to inspect nine grass variants, or **Characters** to preview the static wooden villager on the selected grass slab. The villager's visible height is about 77% of the slab's visible width to match the concept sheets. The preview fits both layers together and caps display size at their native pixel resolutions. **Random grass tile** swaps the ground without moving the figure. The transparent crops in `browser/src/world-art-lab/grass/` follow the source sheet in row order and have not been normalized to a shared hex footprint. The composition uses a provisional grass surface point and villager foot anchor; neither changes Gameplay.
 
 Select the character, click ground to move, or click a ripe bush to gather berries. Use +/- or the mouse wheel to zoom, F to fit, and R to regenerate. Sessions reset when returning Home; there is no saved progression yet.
 

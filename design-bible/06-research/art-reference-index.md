@@ -1,0 +1,13 @@
+# Art reference recovery
+
+Verified December 1, 2026. Working masters are under `~/Downloads/A Long Table/Art Lab/`, not the former `~/Downloads/Art Lab/`. The [source manifest](art-reference-sources.tsv) records verified relative paths, content hashes, and scope. The external originals were not moved or modified during integration.
+
+| Library location | Intended scope and provenance | Approval |
+|---|---|---|
+| `Style Sheets/Characters/` | Project image boards identified in the knowledge audit: global handcrafted direction, wood material, lighting/mirroring, young villager, and villager family. Prompts, generator versions, authorship records, and image-specific approvals were not found in the library. | Handcrafted direction is scoped in [current overrides](../05-game-design/current-overrides.md); individual visual sheets remain references. The Lighting sheet's ~30° orthographic test does not override the locked 40° reference camera, and baked light does not determine the V2 study presets. |
+| `Style Sheets/Island Geography/` | Composition, morphology, elevations, terrain families, adjacency and two shoreline boards. They describe visual examples and propose ranges, not generator rules. | Not approved as specifications. Distribution uses Mossy where the adjacency sheet gives Forest Floor a separate role. No new taxonomy, coast quotas or topology inferred. |
+| `Style Sheets/Terrain/`, `Style Sheets/Decals/` | Terrain/material, tree and rock studies. | Image-specific approval and licensing provenance unverified. Keep outside the versioned production specification. |
+| `Tiles/`, `Trees/`, `Rocks/`, `Villager/` | Source sheets and standalone assets. Forest/tree inputs are documented by the World Art Lab crop scripts; working copies are not implied to be approved production assets. `DrayGrassland.png` is the actual source filename. | No blanket approval. Existing demos determine which imported files they use; they do not establish which future assets ship. |
+| `Tile Templates/` | Legacy grass template, Photoshop top/side guide, and aligned grass/forest crops. A copy of the exact [single-hex alignment guide](historical/legacy-hex-alignment.png) is preserved for historical comparison. | Historical calibration only. Not a Phase 1 candidate or a production registration contract. |
+
+No separate image-by-image approval register, original generation logs, or rights manifest was found in the relocated library. Raw reference imagery remains external except for the explicitly preserved historical guide. Do not regenerate missing assets or copy unreviewed reference batches into the repository.

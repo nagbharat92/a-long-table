@@ -28,7 +28,8 @@ export function islandTurnProgress(elapsed: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
-export function islandOrbitViewport(triangles: readonly LandTriangle[], projection: LandProjection, camera: LandCamera) {
+export function islandOrbitViewport(triangles: readonly LandTriangle[], projection: LandProjection, camera: LandCamera,
+  { padding = ISLAND_FRAME_PADDING, headroom = 12 }: { padding?: number; headroom?: number } = {}) {
   if (!triangles.length) throw new Error('Island framing requires terrain triangles.');
   const center = projectLandVertex({ ...camera.center, z: 0 }, projection);
   const horizontal = projection === 'oblique' ? Math.SQRT2 * 0.85 : 1;
@@ -38,12 +39,12 @@ export function islandOrbitViewport(triangles: readonly LandTriangle[], projecti
     const r = Math.hypot(point.x - camera.center.x, point.y - camera.center.y);
     radius = Math.max(radius, r);
     const height = projection === 'plan' ? 0 : point.z;
-    top = Math.min(top, center.y - r * vertical - height - 12);
+    top = Math.min(top, center.y - r * vertical - height - headroom);
     bottom = Math.max(bottom, center.y + r * vertical - height);
   }
   return {
-    width: Math.ceil(radius * horizontal * 2 + ISLAND_FRAME_PADDING * 2),
-    height: Math.ceil(bottom - top + ISLAND_FRAME_PADDING * 2),
-    origin: { x: ISLAND_FRAME_PADDING - center.x + radius * horizontal, y: ISLAND_FRAME_PADDING - top },
+    width: Math.ceil(radius * horizontal * 2 + padding * 2),
+    height: Math.ceil(bottom - top + padding * 2),
+    origin: { x: padding - center.x + radius * horizontal, y: padding - top },
   };
 }

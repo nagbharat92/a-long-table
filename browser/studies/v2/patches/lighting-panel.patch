@@ -1,0 +1,385 @@
+diff --git a/src/shape-study/explorer.ts b/src/shape-study/explorer.ts
+index 44aaa50..a3b72a2 100644
+--- a/src/shape-study/explorer.ts
++++ b/src/shape-study/explorer.ts
+@@ -18,13 +18,15 @@ import { planCoastStrait } from './coast-strait';
+ import { createCoastGpu } from './coast-gpu';
+ import { allCoastFields, beachFields, cliffFields, coastFields, coastUnits, erosionFields, readCoastSettings, reliefFields, seabedFields } from './coast-settings';
+ import { baseFeedback, baseSeedForm, baseViewBar, baseViewControls, prepareBaseUi } from './base-ui';
+-import { accordion as kitAccordion, button as kitButton, checkbox, selectField, slider as kitSlider } from './ui-kit/ui-kit.js';
+-import { DEFAULT_SKY_COOLNESS, LIGHT_COLORS, readSkyCoolness, skyTint } from './lighting-color';
++import { accordion as kitAccordion, button as kitButton, checkbox, slider as kitSlider } from './ui-kit/ui-kit.js';
++import { lightingV2ParameterKeys, readLightingV2, writeLightingV2 } from '../lighting-v2/settings';
++import { createLightingV2Panel } from './lighting-controls';
++import { renderLightingV2Terrain } from '../texture-study/lighting-terrain';
+ import { persistWaterPlane, waterBackdrop, waterPlaneFromParameters, type WaterPlaneSettings } from '../water-plane/surface';
+ import { createWaterPlaneControls } from '../water-plane/controls';
+ import { createWaterMotion } from '../water-plane/motion';
+ import type { WaveSettings } from '../water-plane/wave-settings';
+-import type { SeaFogSettings, SeaFogView } from '../texture-study/lowlands/sea-fog';
++import type { SeaFogFrame, SeaFogSettings, SeaFogView } from '../texture-study/lowlands/sea-fog';
+ 
+ const palette: LandPalette = {
+   water: [0, 0, 0],
+@@ -36,14 +38,14 @@ const palette: LandPalette = {
+ };
+ const labels = { base: 'Base shapes', uplands: 'Upland shapes' };
+ type LowlandsTerrain = typeof import('../texture-study/terrain-surface');
+-const lightingParameters = ['sunAzimuth', 'sunElevation', 'sunIntensity', 'skyFill', 'sunWarmth', 'shadowStrength', 'shadowMode', 'shadowSoftness'];
++const lightingOpeningView = 2;
+ 
+ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams, study: ShapeStudy | 'hud') {
+   const hudPreview = study === 'hud';
+   const layer = study === 'hud' ? 'base' : study;
+   const lighting = shell.root.dataset.route === 'lighting';
+   if (lighting) {
+-    shell.root.querySelector('.p-project-label')?.remove();
++    shell.root.querySelector('.p-route-nav')?.remove();
+     shell.root.querySelector('.p-primary-controls')?.remove();
+     shell.root.querySelector('.p-settings')?.remove();
+   } else shell.root.querySelector('.p-route-nav')?.remove();
+@@ -62,7 +64,7 @@ export async function mountShapeStudy(shell: PilotShell, input: URLSearchParams,
+   const strait = input.get('coastStrait');
+   if (isBaseShapes && (strait === '0' || strait === '1')) parameters.set('coastStrait', strait);
+   for (const key of ['seed', 'view', 'studyView', 'studySeeds',
+-    ...(lighting ? ['coastSun', 'terrainShadows', 'skyCoolness', 'aoStrength', 'aoMultiplier', 'bounceStrength', ...lightingParameters] : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
++    ...(lighting ? lightingV2ParameterKeys : layer === 'base' ? ['coastView', 'coastSplit', 'shoreColors', 'coastSun', 'coastSeabed', ...allCoastFields.map(field => field.param),
+       ...sunParameters(DEFAULT_SUN).keys()] : [])]) {
+     const value = input.get(key);
+     if (value !== null) parameters.set(key, value);
+@@ -119,50 +121,21 @@ async function mountView(
+ ): Promise<StudyViewController> {
+   const useKit = shell.root.classList.contains('alt-base');
+   let seed = Number(parameters.get('seed'));
+-  let view = islandViewFromParameters(parameters);
++  let view = lighting && !parameters.has('view') ? lightingOpeningView : islandViewFromParameters(parameters);
+   let yaw = view * QUARTER_TURN;
+   let turnFrame = 0;
+   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+   const readProjection = (params: URLSearchParams): 'plan' | 'oblique' =>
+     layer === 'base' && (params.get('coastView') ?? (terrain ? 'oblique' : 'plan')) !== 'oblique' ? 'plan' : 'oblique';
+   const readToggle = (params: URLSearchParams, key: string) => (params.get(key) ?? (terrain ? '1' : '0')) === '1';
+-  const readCastShadows = (params: URLSearchParams) => {
+-    const [value = '1', ...rest] = params.getAll('terrainShadows');
+-    if (rest.length || (value !== '0' && value !== '1')) throw new Error('Terrain shadows must be 0 or 1.');
+-    return value === '1';
+-  };
+   let projection = readProjection(parameters);
+   let split = !options.embedded && parameters.get('coastSplit') === '1';
+   let showShore = parameters.get('shoreColors') !== '0';
+   let sunEnabled = readToggle(parameters, 'coastSun');
+-  let castShadows = lighting && readCastShadows(parameters);
+   let showSeabed = readToggle(parameters, 'coastSeabed');
+   let windingChannel = parameters.get('coastStrait') !== '0';
+-  function readSun(params: URLSearchParams) {
+-    if (!lighting) return sunSettingsFromParameters(params);
+-    const mode = params.get('shadowMode') ?? 'hard';
+-    if (mode !== 'hard' && mode !== 'contact') throw new Error('Terrain shadow mode must be hard or contact.');
+-    const next = new URLSearchParams(params);
+-    next.set('shadowMode', mode);
+-    return sunSettingsFromParameters(next);
+-  }
+-  let sun = readSun(parameters);
+-  let skyCoolness = lighting ? readSkyCoolness(parameters) : DEFAULT_SKY_COOLNESS;
+-  function readPercent(params: URLSearchParams, key: 'aoStrength' | 'bounceStrength', label: string) {
+-    const raw = params.get(key) ?? '0';
+-    const value = Number(raw);
+-    if (!/^\d{1,3}$/.test(raw) || value > 100) throw new Error(`${label} must be a whole percentage from 0 to 100.`);
+-    return value;
+-  }
+-  let aoStrength = lighting ? readPercent(parameters, 'aoStrength', 'AO strength') : 0;
+-  let bounceStrength = lighting ? readPercent(parameters, 'bounceStrength', 'Bounce strength') : 0;
+-  function readAoMultiplier(params: URLSearchParams) {
+-    const raw = params.get('aoMultiplier') ?? '1';
+-    const value = Number(raw);
+-    if (!/^[1-5](?:\.\d)?$/.test(raw) || value > 5) throw new Error('AO multiplier must be from 1 to 5 in steps of 0.1.');
+-    return value;
+-  }
+-  let aoMultiplier = lighting ? readAoMultiplier(parameters) : 1;
++  let lightingSettings = lighting ? readLightingV2(parameters) : undefined;
++  let sun = lighting ? DEFAULT_SUN : sunSettingsFromParameters(parameters);
+   let water = terrain ? waterPlaneFromParameters(parameters) : undefined;
+   let seaFog = terrain?.readSeaFog(parameters);
+   let waves = terrain?.readWaves(parameters);
+@@ -278,6 +251,7 @@ async function mountView(
+   let framing: { orbit: { center: ReturnType<typeof islandOrbitCenter>; yaw: number }; viewport: ReturnType<typeof islandOrbitViewport> } | undefined;
+   let fogView: SeaFogView | undefined;
+   let fogControls: ReturnType<LowlandsTerrain['createSeaFogControls']> | undefined;
++  let lightPanel: ReturnType<typeof createLightingV2Panel> | undefined;
+   function drawProposal() {
+     const pass = fogPass();
+     if (!visible || !framing || !proposed || contextLost || (pass && !fogView)) return;
+@@ -287,9 +261,13 @@ async function mountView(
+       const waterFrame = water && { ...water, seconds: waterMotion?.seconds() ?? 0 };
+       const waveFrame = waves && { ...waves, seconds: waterMotion?.waveSeconds() ?? 0,
+         wakeSeconds: waterMotion?.wakeSeconds() ?? 0 };
+-      lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
+-        showSeabed, strait, showShore, waterFrame, fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined,
+-        waveFrame, castShadows, lighting ? skyTint(skyCoolness) : undefined, aoStrength * aoMultiplier / 100, bounceStrength / 100);
++      const fog: SeaFogFrame | undefined = fogView && pass && seaFog ? { view: fogView, pass, tuning: seaFog } : undefined;
++      if (lightingSettings) renderLightingV2Terrain(lowlandsGpu, {
++        frame: framing.viewport, camera: framing.orbit, plan: projection === 'plan', terrain: settings,
++        showSeabed, strait, beaches: showShore, water: waterFrame, fog, waves: waveFrame,
++      }, lightingSettings);
++      else lowlandsGpu.render(framing.viewport, framing.orbit, projection === 'plan', settings, light,
++        showSeabed, strait, showShore, waterFrame, fog, waveFrame);
+     } else {
+       proposedGpu?.render(framing.viewport, framing.orbit, projection === 'plan', settings, showShore,
+         light, showSeabed, strait);
+@@ -309,6 +287,7 @@ async function mountView(
+     if (!framing) return;
+     const { viewport, orbit } = framing;
+     orbit.yaw = yaw;
++    lightPanel?.updateView({ triangles, camera: orbit, oblique: projection === 'oblique' });
+     cameraCanvas.dataset.yaw = String(yaw);
+     cameraCanvas.dataset.turning = String(Boolean(turnFrame));
+     if (proposedGpu || lowlandsGpu) {
+@@ -476,138 +455,49 @@ async function mountView(
+     if (useKit) baseViewBar(local);
+     row.append(local);
+   }
+-  if (proposed && !options.embedded) {
++  if (proposed && !options.embedded && lightingSettings) {
++    lightPanel = createLightingV2Panel({ signal: shell.signal, settings: lightingSettings, onChange(next) {
++      try {
++        const url = new URLSearchParams(location.hash.split('?')[1]);
++        writeLightingV2(url, next);
++        lightingSettings = next;
++        lightPanel?.update(next);
++        drawProposal();
++        options.change(url);
++      } catch (error) { shell.showError(error); }
++    } });
++    shell.subject.after(lightPanel.guide);
++    shell.sessionControls.append(lightPanel.sessionControls);
++    shell.toolsContent.append(lightPanel.controls);
++  } else if (proposed && !options.embedded) {
+     const viewTools = el('div', 'base-coast-view-tools');
+-    const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { terrainShadows: lighting, uiKit: {
++    const sunControls = createSunControls(sun, changeSun, shell.signal, useKit ? { uiKit: {
+       slider: (label, min, max, step, onInput) => kitSlider(label, { min, max, step, onInput, signal: shell.signal }).root,
+       button: (label, onClick) => {
+-        const action = kitButton(label, { onClick: () => {
+-          if (lighting) skyCoolness = DEFAULT_SKY_COOLNESS;
+-          onClick();
+-        }, signal: shell.signal });
++        const action = kitButton(label, { onClick, signal: shell.signal });
+         action.classList.add('alt-base-reset-sun');
+         return action;
+       },
+     } } : undefined);
+-    const shadowMode = lighting ? selectField('Terrain shadows', [
+-      ['off', 'Off'], ['hard', 'Hard'], ['contact', 'Contact hardening'],
+-    ], { signal: shell.signal, onChange(value) {
+-      castShadows = value !== 'off';
+-      changeSun(value === 'hard' || value === 'contact' ? { ...sun, shadowMode: value } : sun);
+-    } }) : undefined;
+-    const colorPreset = lighting ? selectField('Light color', [
+-      ...LIGHT_COLORS.map(({ id, label }) => [id, label] as const), ['custom', 'Custom'],
+-    ], { signal: shell.signal, onChange(value) {
+-      const preset = LIGHT_COLORS.find(({ id }) => id === value);
+-      if (preset) {
+-        skyCoolness = preset.skyCoolness;
+-        changeSun({ ...sun, warmth: preset.warmth });
+-      } else updateLightControls();
+-    } }) : undefined;
+-    const skyControl = lighting ? kitSlider('Sky coolness', {
+-      min: 0, max: 1, step: 0.05, value: skyCoolness, signal: shell.signal,
+-      format: value => `${Math.round(value * 100)}%`,
+-      onInput(value) {
+-        skyCoolness = value;
+-        changeSun(sun);
+-      },
+-    }) : undefined;
+-    const aoControl = lighting ? kitSlider('AO strength', {
+-      min: 0, max: 100, value: aoStrength, signal: shell.signal,
+-      format: value => `${value}%`,
+-      onInput(value) {
+-        aoStrength = value;
+-        changeIndirectLight();
+-      },
+-    }) : undefined;
+-    const multiplierControl = lighting ? kitSlider('AO multiplier', {
+-      min: 1, max: 5, step: 0.1, value: aoMultiplier, signal: shell.signal,
+-      format: value => `${value}×`,
+-      onInput(value) {
+-        aoMultiplier = value;
+-        changeIndirectLight();
+-      },
+-    }) : undefined;
+-    const bounceControl = lighting ? kitSlider('Bounce strength', {
+-      min: 0, max: 100, value: bounceStrength, signal: shell.signal,
+-      format: value => `${value}%`,
+-      onInput(value) {
+-        bounceStrength = value;
+-        changeIndirectLight();
+-      },
+-    }) : undefined;
+-    function changeIndirectLight() {
+-      try {
+-        updateAoControls();
+-        drawProposal();
+-        const url = new URLSearchParams(location.hash.split('?')[1]);
+-        if (aoStrength) url.set('aoStrength', String(aoStrength)); else url.delete('aoStrength');
+-        if (aoMultiplier !== 1) url.set('aoMultiplier', String(aoMultiplier)); else url.delete('aoMultiplier');
+-        if (bounceStrength) url.set('bounceStrength', String(bounceStrength)); else url.delete('bounceStrength');
+-        options.change(url);
+-      } catch (error) { shell.showError(error); }
+-    }
+-    if (colorPreset) colorPreset.input.querySelector('option[value="custom"]')!.disabled = true;
+-    if (skyControl) sunControls.content.querySelector('input[aria-label="Sun warmth"]')?.closest('label')?.after(skyControl.root);
+-    function updateLightControls() {
+-      if (shadowMode) {
+-        shadowMode.input.value = castShadows ? sun.shadowMode : 'off';
+-        shadowMode.input.disabled = !sunEnabled || sun.intensity === 0;
+-      }
+-      if (colorPreset) {
+-        colorPreset.input.value = LIGHT_COLORS.find(preset =>
+-          preset.warmth === sun.warmth && preset.skyCoolness === skyCoolness)?.id ?? 'custom';
+-        colorPreset.input.disabled = !sunEnabled || (sun.skyFill === 0 && sun.intensity === 0);
+-      }
+-      if (skyControl) {
+-        skyControl.setValue(skyCoolness);
+-        skyControl.input.disabled = !sunEnabled || sun.skyFill === 0;
+-      }
+-      updateAoControls();
+-      sunControls.update(sun, !sunEnabled, !castShadows || sun.intensity === 0);
+-    }
+-    function updateAoControls() {
+-      const noFill = !sunEnabled || sun.skyFill === 0;
+-      if (aoControl) {
+-        aoControl.input.setAttribute('aria-valuetext', `${aoStrength}%`);
+-        aoControl.input.disabled = noFill;
+-      }
+-      if (multiplierControl) {
+-        multiplierControl.input.setAttribute('aria-valuetext', `${aoMultiplier}×`);
+-        multiplierControl.input.disabled = noFill || aoStrength === 0;
+-      }
+-      if (bounceControl) {
+-        bounceControl.input.setAttribute('aria-valuetext', `${bounceStrength}%`);
+-        bounceControl.input.disabled = !sunEnabled || sun.intensity === 0;
+-      }
+-    }
+     function changeSun(next: SunSettings) {
+       try {
+         sun = validateSunSettings(next);
+-        updateLightControls();
++        sunControls.update(sun, !sunEnabled);
+         drawProposal();
+         const url = new URLSearchParams(location.hash.split('?')[1]);
+-        if (lighting) {
+-          url.set('terrainShadows', castShadows ? '1' : '0');
+-          url.set('skyCoolness', String(skyCoolness));
+-        }
+-        sunParameters(sun).forEach((value, key) => {
+-          if (!lighting || lightingParameters.includes(key)) url.set(key, value);
+-        });
++        sunParameters(sun).forEach((value, key) => url.set(key, value));
+         options.change(url);
+       } catch (error) { shell.showError(error); }
+     }
+     type Check = [label: string, param: string, checked: boolean, onValue: (value: boolean) => void];
+     const checks: Check[] = [
++      ['Highlight beaches', 'shoreColors', showShore, value => { showShore = value; }],
++      ['Show seabed', 'coastSeabed', showSeabed, value => { showSeabed = value; syncWaves(); }],
+       ['Sun lighting', 'coastSun', sunEnabled, value => {
+         sunEnabled = value;
+-        updateLightControls();
++        sunControls.update(sun, !sunEnabled);
+       }],
+     ];
+-    if (!lighting) checks.unshift(
+-      ['Highlight beaches', 'shoreColors', showShore, value => { showShore = value; }],
+-      ['Show seabed', 'coastSeabed', showSeabed, value => { showSeabed = value; syncWaves(); }],
+-    );
+     if (updateWindingAvailability) checks.push(['Winding channel', 'coastStrait', windingChannel, value => { windingChannel = value; }]);
+     for (const [label, param, checked, onValue] of checks) {
+       const styled = useKit ? checkbox(label, { checked }) : undefined;
+@@ -622,7 +512,7 @@ async function mountView(
+       check.addEventListener('change', () => {
+         try {
+           onValue(check.checked);
+-          if (lighting) drawProposal(); else render();
++          render();
+           const next = new URLSearchParams(location.hash.split('?')[1]);
+           next.set(param, check.checked ? '1' : '0');
+           options.change(next);
+@@ -631,9 +521,7 @@ async function mountView(
+       if (!styled) row.append(check, label);
+       viewTools.append(row);
+     }
+-    if (colorPreset) viewTools.append(colorPreset.root);
+-    if (shadowMode) viewTools.append(shadowMode.root);
+-    updateLightControls();
++    sunControls.update(sun, !sunEnabled);
+     shell.sessionControls.append(viewTools);
+     function accordion(title: string, open = false) {
+       const details = useKit ? kitAccordion(title, { open }).root : el('details', 'base-coast-controls');
+@@ -646,11 +534,11 @@ async function mountView(
+       shell.toolsContent.append(details);
+       return body;
+     }
+-    if (!lighting && terrain && seaFog) {
++    if (terrain && seaFog) {
+       fogControls = terrain.createSeaFogControls(seaFog, changeFog, shell.signal);
+       accordion('Sea fog').append(fogControls.root);
+     }
+-    if (!lighting && water) {
++    if (water) {
+       waterControls = createWaterPlaneControls(water, shell.signal, changeWater, useKit ? {
+         checkbox: (label, checked) => checkbox(label, { checked }),
+         range: (label, min, max, step, value, onInput) => kitSlider(label, {
+@@ -670,7 +558,7 @@ async function mountView(
+     }
+     const groups = [['Base relief', reliefFields], ['Beach shape', beachFields], ['Cliff shape', cliffFields], ['Seabed', seabedFields],
+       ['Coastline shape', coastFields], ['Coastal breakup', erosionFields]] as const;
+-    for (const [title, fields] of lighting ? [] : groups) {
++    for (const [title, fields] of groups) {
+       const panel = accordion(title);
+       for (const { key, label, min, max, step } of fields) {
+         const initial = key === 'grid' ? coastUnits.indexOf(settings.grid as typeof coastUnits[number]) : settings[key];
+@@ -706,13 +594,7 @@ async function mountView(
+         panel.append(row);
+       }
+     }
+-    if (lighting) {
+-      if (aoControl) sunControls.content.querySelector('button')?.before(aoControl.root);
+-      if (multiplierControl) sunControls.content.querySelector('button')?.before(multiplierControl.root);
+-      if (bounceControl) sunControls.content.querySelector('button')?.before(bounceControl.root);
+-      shell.toolsContent.append(sunControls.content);
+-    }
+-    else accordion('Sun').replaceWith(sunControls.content);
++    accordion('Sun').replaceWith(sunControls.content);
+   }
+   figure.append(proposed ? comparison : frame, row, hud.identity);
+   options.dockCamera?.(hud.controls, hud.camera, local);
+@@ -790,15 +672,13 @@ async function mountView(
+       if (!proposed) return;
+       const fogWasOn = Boolean(fogPass());
+       settings = readCoastSettings(next, terrain?.LOWLANDS_DEFAULTS);
+-      sun = readSun(next);
+-      if (lighting) skyCoolness = readSkyCoolness(next);
+       if (lighting) {
+-        aoStrength = readPercent(next, 'aoStrength', 'AO strength');
+-        aoMultiplier = readAoMultiplier(next);
+-        bounceStrength = readPercent(next, 'bounceStrength', 'Bounce strength');
++        lightingSettings = readLightingV2(next);
++        lightPanel?.update(lightingSettings);
++      } else {
++        sun = sunSettingsFromParameters(next);
++        sunEnabled = readToggle(next, 'coastSun');
+       }
+-      sunEnabled = readToggle(next, 'coastSun');
+-      castShadows = lighting && readCastShadows(next);
+       showSeabed = readToggle(next, 'coastSeabed');
+       windingChannel = next.get('coastStrait') !== '0';
+       if (terrain) {
+@@ -834,7 +714,7 @@ async function mountView(
+     },
+     snapshot: () => ({
+       seed, view, layer, visible, generationCount, triangles: triangles.length, camera: camera.get(),
+-      ...(lighting ? { sun: { ...sun }, sunEnabled, castShadows, skyCoolness, aoStrength, aoMultiplier, bounceStrength,
++      ...(lightingSettings ? { ...lightingSettings, sun: { ...lightingSettings.sun },
+         environment: { showSeabed, water: { ...water }, seaFog: { ...seaFog }, waves: { ...waves } } } : {}),
+     }),
+   };

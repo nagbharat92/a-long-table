@@ -40,7 +40,8 @@ export function choices<T extends string | number>(
   return { element, set };
 }
 
-export function slider(label: string, min: number, max: number, step: number, value: number, change: (value: number) => void, signal: AbortSignal): HTMLLabelElement {
+export function slider(label: string, min: number, max: number, step: number, value: number, change: (value: number) => void, signal: AbortSignal,
+  { resetTo }: { resetTo?: number } = {}): HTMLLabelElement {
   const row = el('label', 'p-slider');
   const heading = el('span', 'p-slider-heading');
   const output = el('output', '', String(value));
@@ -57,6 +58,30 @@ export function slider(label: string, min: number, max: number, step: number, va
     output.value = input.value;
     change(input.valueAsNumber);
   }, { signal });
+  if (resetTo !== undefined) {
+    input.classList.add('p-resettable-slider');
+    input.title = 'Double-click the thumb to reset to default';
+    const hitsThumb = ({ clientX, clientY }: MouseEvent) => {
+      const { left, top, width, height } = input.getBoundingClientRect();
+      const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--slider-thumb-size'));
+      const fraction = max > min ? (input.valueAsNumber - min) / (max - min) : 0;
+      const position = getComputedStyle(input).direction === 'rtl' ? 1 - fraction : fraction;
+      const center = left + thumb / 2 + (width - thumb) * position;
+      return Math.abs(clientX - center) <= thumb / 2 && Math.abs(clientY - (top + height / 2)) <= thumb / 2;
+    };
+    let thumbClicks = false;
+    input.addEventListener('mousedown', event => {
+      if (event.button !== 0) return;
+      // Check before the native track click moves the thumb under the pointer.
+      thumbClicks = hitsThumb(event) && (event.detail === 1 || thumbClicks && event.detail === 2);
+    }, { signal });
+    input.addEventListener('dblclick', () => {
+      if (!thumbClicks || input.disabled) return;
+      thumbClicks = false;
+      input.valueAsNumber = resetTo;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, { signal });
+  }
   return row;
 }
 
@@ -89,29 +114,14 @@ export interface PilotShell {
   status(text: string): void;
 }
 
-export function createShell(route: string, signal: AbortSignal): PilotShell {
-  const root = el('main', 'pilot');
+export function createShell(route: string, signal: AbortSignal, { stageOnly = false } = {}): PilotShell {
+  const root = el('main', stageOnly ? 'pilot p-stage-only' : 'pilot');
   root.dataset.route = route;
   root.dataset.skin = 'ink';
   const stage = el('div', 'p-stage');
   stage.setAttribute('aria-label', `${route} scene`);
-  const panel = el('aside', 'p-panel');
-  panel.setAttribute('aria-label', 'Study controls');
-  const header = el('div', 'p-panel-header');
-  const navigation = el('nav', 'p-route-nav');
-  navigation.setAttribute('aria-label', 'Project');
-  if (route !== 'home') {
-    const home = el('a', 'p-route-link', 'Home');
-    home.href = '#/';
-    navigation.append(home);
-  }
-  navigation.append(el('span', 'p-project-label', route === 'home' ? 'Browser edition' : 'a long table'));
   const subject = el('div', 'p-subject');
   const primary = el('div', 'p-primary-controls');
-  const scroll = el('div', 'p-panel-scroll');
-  scroll.tabIndex = 0;
-  scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Editing and tools');
   const sessionControls = el('div', 'p-session-controls');
   const tray = el('div', 'p-tray');
   tray.hidden = true;
@@ -134,6 +144,27 @@ export function createShell(route: string, signal: AbortSignal): PilotShell {
     },
     status(text) { if (live.textContent !== text) live.textContent = text; },
   };
+  if (stageOnly) {
+    previewControls.hidden = true;
+    stage.append(error);
+    root.append(stage, previewControls, live);
+    return shell;
+  }
+  const panel = el('aside', 'p-panel');
+  panel.setAttribute('aria-label', 'Study controls');
+  const header = el('div', 'p-panel-header');
+  const navigation = el('nav', 'p-route-nav');
+  navigation.setAttribute('aria-label', 'Project');
+  if (route !== 'home') {
+    const home = el('a', 'p-route-link', 'Home');
+    home.href = '#/';
+    navigation.append(home);
+  }
+  navigation.append(el('span', 'p-project-label', route === 'home' ? 'Browser edition' : 'a long table'));
+  const scroll = el('div', 'p-panel-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', 'Editing and tools');
   const settings = el('details', 'p-settings');
   settings.append(el('summary', '', 'Preview settings'));
   const notes = el('p', 'p-muted', 'Switching experiences, reloading or applying a preview update discards unsaved edits. Download a recipe to keep manual choices.');

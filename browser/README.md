@@ -1,5 +1,7 @@
 # a long table: browser edition
 
+This runbook describes commands, existing routes, and dated study baselines. For intended game design and new world specifications, see the [Design Bible](../design-bible/README.md). Historical study settings below do not change the new geometry contract or supersede the [current game design overrides](../design-bible/05-game-design/current-overrides.md).
+
 Browser tabs use demo-only names through `pilot/title.ts` and the route directory
 (for example **Island Explorer**), without a project-name suffix. Future demos get
 readable defaults. This does not change rendering or held-preview update behavior.
@@ -31,12 +33,64 @@ Apply/reload resets in-memory cameras/clocks, not URL settings or seeds.
 Synthetic gesture checks do not verify native Mac trackpad direction.
 
 The active island study previews use checkout-local copies of the shared
-`pilot/view-hud`, `pixel-frame`, and `study-side-panel` components. Only Base
-Shapes offers the Current/Proposed split comparison. Its toggle stays in a
-separate local bar and does not change any other island. Home and Play are not
-study shells.
+`pilot/view-hud`, `pixel-frame`, and `study-side-panel` components. Base Shapes
+offers a split comparison from its local view bar. **Reset settings** restores
+the sidebar values from when Base Shapes and Water opened, including values
+from the opening link. It keeps the current islands, layout, and cameras.
+Home and Play are not study shells.
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
+
+## Add a sprite to Art Lab
+
+Name sheets `<character>-<state>-sheet.png` (for example `villager-chop-sheet.png`). The importer uses lowercase, hyphenated IDs and writes `<character>-<state>-1.png` onward plus `<character>-<state>.json` in `src/art-lab/art/`. The project uses these extracted frames and does not depend on the input sheets in Downloads. The importer refreshes `catalog.generated.ts` so a browser refresh picks up new files without restarting the server.
+
+From `browser/`, run the importer with Python and Pillow. Provide the ground anchor in **each frame's local coordinates**, left to right. Use the center of the planted sole for idle. For a walk cycle, keep the anchor at the body's ground reference so the feet can travel instead of snapping each step to center.
+
+```sh
+python3 scripts/import-art-lab-sprite.py /path/to/baker.png \
+  --id baker --label "Baker" --feet 271,623 276,628 265.5,610 270.5,623
+```
+
+The importer accepts transparent horizontal strips with four, five, or eight 543 × 724 cells (2172, 2715, or 4344 pixels wide). It keeps the source untouched, writes numbered PNGs plus a metadata file in `src/art-lab/art/`, and refuses to overwrite an existing clip. Supply `--frame-ms` for playback timing; four-frame idle uses the Pawn's timing by default. Use `--head-y` if stray opaque pixels throw off the first-frame crown measurement. [Art Lab](http://localhost:5185/#/art-lab) shows each clip for the selected character as a State tile; Idle is the default when present. The tile opens at **1.5×** with one character; groups reuse the game's guard-post positions and phase offsets. The previews loop in place and do not register sprites in Gameplay.
+
+For cross-clip alignment, give Idle and each new clip `--register FRAME,CROWN_Y,CHIN_X,CHIN_Y`, measured on the chosen one-based entry frame. Use a still or planted pose. Art Lab matches head scale and horizontal placement to Idle, keeps the authored ground anchors, and rotates playback to the entry frame without dropping any poses. **Overlay Idle** shows the result in the main preview; an alignment warning flags large differences between the chin and ground after scaling. This adjusts how the sprites are drawn, not the PNGs.
+
+## Geometry Lab
+
+[Geometry Lab](http://127.0.0.1:5185/#/geometry-lab) shares one terrain across Geometry, Texturing and Composition. **Block Height** sets the thickness of a flat block and the target height of layers in a stack. **Import PNGs** prepares artwork against the fixed 2.50-unit source geometry. In **Composition**, choose artwork for the Top, Middle and Bottom of a **Terrain Set**. **Apply to all** fills the layout when one complete compatible set is available; **Shuffle sets** redistributes whole sets when there are two or more. You can also click a tile to apply the selected set to that column. New tiles inherit the selected complete compatible set. Artwork, corrections and set definitions are saved locally; layout, column assignments and view state reset on refresh.
+
+Open **Texturing → Advanced corrections** for landmark edits, mesh and coverage settings, canonical reference export and edge diagnostics. Geometry guides and Smooth normals start off. See the [Geometry Lab scope](../design-bible/03-development-tools/geometry-lab.md) and the [single-asset CLI](../design-bible/02-art-pipeline/asset-registration.md).
+
+[Surface Lab](http://127.0.0.1:5185/#/surface-lab) is linked alongside Geometry Lab in Shared. It uses the same registered grass on a flat 7 × 7 grid and compares Uniform, Tile Noise and World Noise independently. Use Show mask on either noise tab to inspect the field; turn the effect off to compare the original. Each tab keeps its settings until reload. See the [Surface Lab experiments](../design-bible/03-development-tools/surface-lab.md).
+
+## Reuse Character Lab assets
+
+[Character Lab](http://localhost:5185/#/character-lab) previews the same rendering components that demos can import from `src/components/`. Mounting the Lab is not required.
+
+- **Characters:** `createCharacterArt(await loadCatalog(signal))` from `components/characters` creates a loader with a per-instance image cache. `await art.load('archer', { color: 'red', bowColor: 'blue', clip: 'run' })` returns a character with `draw(ctx, { x, y, size, hue, mirrored, elapsed })`. Omit optional props for defaults; placements use the sprite's foot anchor.
+- **Rowboat:** `drawRowboat(ctx, [hullImage], { heading, x, y, size, crew, formation })` from `components/rowboat` draws the hull and invokes the provided rider callback for each occupied seat in depth order. Load the hull with `art.loadSheet(boat.variants[0].sheet)`. Pass `undefined` for an empty seat; provide matching seats in `formation` to change capacity or placement. Change a rider by swapping the character drawn by that callback.
+- **Tiny Swords pack:** `await loadPackArt(signal)` from `components/pack-catalog` exposes `assets`, `get(id)`, and `select('Buildings', 'Wood Tower', { variant: 'Red', clip: 'Idle' })`. `createPackArt(asset, { size, hue, label })` from `components/pack-art` returns a DOM visual (`element`) and `draw(elapsedMs, size?)`. Mount one per placement, or use one inside an existing game control for interactive UI. These are visual components, not building, resource, or input rules.
+- **Cards:** `createGameCard({ kind, title, art, width, faceColor, textColor })` from `pilot/game-card` provides the shared frame. For an animated person card, use `createCharacterCard({ kind: 'person', title, art: canvas }, signal, { trigger, enabled, selected })` from `pilot/character-card`, then `setPortrait({ unit, layers, animation, hue, mirrored })`. Hover or selection loops the same clip; call `sync()` after changing selection or availability. Otherwise, or with reduced motion, the card shows the first frame. Gameplay supplies only idle and owns selection, targeting, and card effects.
+- **Gameplay hexes:** Import `hexTileGeometry`, `loadTerrainTileArt`, `terrainTileVariants`, and `drawTerrainTile` from `components/terrain-tile`. Create the geometry with `{ terrain: 'beach', x, y, width, height, colors, neighbors }` and load art once. Draw with `drawTerrainTile(ctx, tile, project, position, { art, scale, details: { variant: 'pebble-patch', rotation: 0, elapsed: 0 } })`. Use the stable variant ID in `terrainTileVariants[tile.terrain]`; omit `details` for a bare tile. Pass `state: 'eligible'` or `'hovered'` to draw the shared highlight in place of decoration, and use `drawTerrainMarker` for the center marker. Callers still decide eligibility and draw route lines. Neighbors use `HEX_CORNERS` edge order; `shore` contains only water-facing edges.
+- **Tree tiles:** Load the optional `trees` layer with `loadTreeTileArt(signal)` from `components/terrain-tile`, then pass `art: { trees }` and `details: { variant: 'pine-grove' }` to `drawTerrainTile` for a land hex. `treeTileVariants` lists the separate tree recipes; the ordinary terrain art loader does not fetch trees.
+- **Tile catalog:** `src/components/tile-catalog.json` defines places and occupants with readable IDs; `src/gameplay/island-tiles.json` defines the island ground grid and where places are used. `resolveTile({ ground: 'land', recipe: 'watchtower', occupants: { rooftop: 'villager' } })` resolves a placement without changing its ground. Omit an override to keep the default; `null` empties a slot. The resolver rejects incompatible occupants, ground and unsupported rooftop placements. Both Gameplay and Character Lab use `drawTileRecipe`. In **Gameplay tiles**, choose a place, change an occupant by name, and click the preview or **Inspect tile**. Lab changes are temporary; only changes to the data files affect the starting island.
+- **Joined shoreline:** `joinShoreEdges` and `drawJoinedShore` are exported from the same module. Join shared `tile.shore` segments in world space, project the resulting loops, and draw them before the terrain. Use `loadWaterFoam` once for the whole shoreline.
+- **Water:** `loadWaterFoam()` and `drawWaterFoamEdge(ctx, foam, a, b, { elapsed, phase, depth, opacity })` from `components/water-foam` let a demo opt in on those edges. Supply clockwise screen endpoints and draw foam before terrain. Character Lab's **Gameplay tiles → Small island** compares synchronized and staggered foam. The Rowboat preview does not use this effect.
+
+In [Gameplay](http://localhost:5185/#/gameplay), the rowboat starts on water hex `6,17`, four hexes from the nearest land and to the left of the card hand in the desktop opening view.
+
+[Gameplay: Island Tiles](http://localhost:5185/#/gameplay-tiles) is linked below Gameplay on Home. It keeps the same logical hex layout and draws grass using the nine shared World Art Lab PNGs. All grass tiles sit at the same level. Fixed spacing follows their common top footprint, and variants are stable by cell. The pasture and homestead reuse the World Art Lab Villager component at its lab scale, with contact and cast shadows clipped to the tile top. Other occupants and props are not drawn. Beach, water, and rock cells remain blank; there is no scene lighting, rotation, or asset warping. The original Gameplay keeps its existing renderer and camera.
+
+[World Art Lab](http://localhost:5185/#/world-art-lab) previews a shared 2D grass footprint through **Show tile footprint**, which is off by default. The outline is the proposed walkable top, the dots mark joining edge midpoints, and the cross is the same foot anchor used by the figurine preview. All nine variants use the same surface geometry in source-image coordinates (`components/world-tile-surface.ts`); the artwork and rocky sides are unchanged. The dots do not indicate that an edge is passable. The island would decide that from neighboring tiles. The overlay is not wired into Gameplay or physics.
+
+**Terrain → Forest floor** previews the nine bare forest slabs alongside the existing **Grass** family. **Forest**, below **Characters**, shows nine finished Conifer Woodland 01 presets: three each for Sparse, Medium, and Dense. Each preset pairs a forest floor with separate tree sprites (`src/world-art-lab/forest-compositions.ts`). **Forest cluster** arranges six connected slabs with two different presets of each density. **Regenerate cluster** changes the mix without moving the slabs or changing the framing. Trees draw in shared ground-contact order, and the sprite-shadow painter receives all six slab tops. This is a preview, not a tree editor or a change to the island generator.
+
+**Terrain → Forest floor** uses the regenerated `Tiles/Forest.png`, sliced at native resolution on the original grass-template grid by `scripts/extract-forest-terrain.py`. The sprites keep their original pixels and positions relative to the template, so the existing footprint overlay can show where their painted edges still deviate. The separate Forest presets and cluster retain their original intact floor sprites. The legacy `Tile Templates/Grass Hex Template.png` is only for matching those existing World Art Lab assets: red marks the top and blue the visible slab sides. Sources now live under `~/Downloads/A Long Table/Art Lab/`; see the [reference inventory](../design-bible/06-research/art-reference-index.md). New reference artwork uses [master geometry](../design-bible/02-art-pipeline/master-geometry.md).
+
+In **Characters**, **Shadows** starts at **Contact + cast**. **Off** and **Contact** compare the same composition without some or all of the shadows. The shared `components/sprite-shadows.ts` painter takes the sprite, its ground pivot, scale, and a receiving surface. It supplies one soft contact by default; optional `contacts` give separate source-image positions and radii for feet, trunks, or other supports. The villager uses a wider, denser contact patch under each boot, with the cast shadow adding direction rather than replacing those contacts. Both layers clip to the receiving polygon. No shadow files are needed, and the component does not alter the artwork or Gameplay.
+
+To add a figurine, put its transparent PNG in `src/world-art-lab/characters/` and add a `WorldSpriteAsset` entry in `src/world-art-lab/characters.ts`. Give it a stable ID, label, PNG dimensions, ground pivot in source pixels, and `displayHeight` in scene units. Specify `contacts` only when the default contact at the pivot is not enough. The lab creates the selector from that catalog; `components/world-sprite.ts` places and scales the image and keeps its shadows in sync on the supplied surface. No new preview code or shadow PNG is needed.
 
 ## Integrated island review
 
@@ -193,8 +247,164 @@ physically exact rough-surface transport.
 
 ## Run
 
+### Scoped V2 terrain demo defaults
+
+New terrain demos built on the Base Shapes V2 stack reuse its relief, water plane, visible seabed, cloud shadows, Custom sea fog, and Textures V2 cliffs from their shared sources. V2 renderer hosts use `APPROVED_LIGHTING_V2` through `renderLightingV2Terrain` with the host's own seed, terrain and camera; add the lighting panel and sun guide only when requested. An explicitly scoped comparison may use a different preset. Do not retrofit existing baseline studies. The individual opening defaults below remain scoped to the named routes.
+
+**Cloud Shapes (V2)** opens at
+<http://127.0.0.1:5185/studies/cloud-shapes/index.html#/cloud-shapes>.
+It starts in one Oblique view on seed `902479` with clouds and waves paused.
+The original clouds keep their size, placement, and drift. **Edge breakup**
+(on by default) uses the coast's seeded noise to cut the perimeter at several
+scales, with smaller, detached fragments confined to a narrow band around
+the main cloud, like the offshore reef groups. Turn it off to compare the
+original outline without moving the camera or regenerating the island.
+Shadows and reflections read the same field. This study does not render
+overhead cloud geometry or change the original Cloud Shadows prototype.
+The **Clouds** panel shows a large, unprojected sample of the same cloud
+field. **Edge strength** controls the depth of cuts, **Noise scale** changes
+their size, and **Offshoots** controls the amount of detached fragments.
+**Reset noise** restores the original breakup values without changing the
+seed. **Generate cloud** changes the cloud field and thumbnail, not the
+island or camera. Until you generate a cloud, the field follows the island seed.
+Use **Top-down** to inspect the outline and **Animate clouds** to see it drift.
+The URL retains both seeds, view, noise, edge breakup and motion settings; reload
+does not retain zoom, pan or elapsed drift time.
+Rebuild this study alone with
+`node scripts/build-v2-studies.mjs public --only cloud-shapes` from `browser/`.
+
+**Contours (V2)** opens from Home or at
+<http://127.0.0.1:5185/studies/contours/index.html#/contours>.
+It starts on seed `129547` in a single Oblique view with the shared seed
+and camera controls and the Base Shapes V2 lighting, cliffs, water and fog.
+Its sidebar exposes height and contour settings, plus the node editor. Contours mode keeps
+land flat and traces the draft heights; Elevation shows the same height field
+in 3D. Switch to Top-down to see the guides on a raised island, or open
+<http://127.0.0.1:5185/studies/contours/index.html#/contours?coastView=plan>.
+**Open node editor** shows a screen-space graph over the live island. Drag
+a node title to move it, or focus the title and use the arrow keys. The
+curved wires stay attached, and the study URL saves node positions. Drag
+empty canvas to pan, or scroll or pinch to zoom. **Fit graph** and **Close**
+are in the canvas's upper-right toolbar. Close it or press Escape to return input to the island
+camera without resetting it. Previews fit the projected island silhouette,
+redraw at the current graph zoom and display density, and follow the island's
+rotation and Top-down or Oblique view without applying terrain elevation.
+
+The default graph is **Base shape → Directional Distance → Erosion 2 → Terrain Output**.
+Base shape supplies the existing island footprint, with its extra controls
+under **Coastline options**. Directional Distance raises the footprint into
+angular slopes. **Terrain Output → Peak height** sets the vertical scale
+without changing the outline. The 3D island and contour tracer use the same
+heightfield. Directional Distance starts from the tutorial settings but is
+an independent approximation, not the Gaea solver.
+[Review the result in Elevation mode](http://127.0.0.1:5185/studies/contours/index.html#/contours?seed=927319&reliefMode=elevation).
+Aperture and Shear are not in the active graph. **Erosion 2** routes runoff
+downhill, cuts channels, and redeposits sediment as flow loses carrying
+capacity. Set **Duration** to zero to compare with the exact input. The node's
+**Preview map** can show Height, Flow, Wear, or Deposits without switching the
+terrain output. The erosion pass protects water, beach and coastal boundary
+cells. The shoreline, terrain renderer, and contour tracer remain shared.
+
+The browser implementation is inspired by the documented behavior of
+[Gaea Erosion2](https://docs.gaea.app/reference/nodes/simulate/erosion2.html),
+its [erosion guide](https://docs.gaea.app/using/using-gaea/understanding-erosion/erosion_2/index.html),
+and [Gaea 2.2's precipitation update](https://docs.gaea.app/history/gaea-2.2/2.2.0.0.html).
+It is a separate hydraulic solver, not a port of Gaea's internal algorithm.
+It exposes duration, channel depth and scale, sediment discharge, shape
+preservation, and repeatable rainfall variation. Gaea's independently
+adjustable sediment classes, precipitation masks and rain shadows are not
+implemented in this pass.
+
+The [legacy graph](http://127.0.0.1:5185/studies/contours/index.html#/contours?contoursGraph=legacy)
+remains available as a comparison. **Base shape** shows the finished
+land mask for the current seed, including channels and islets. **Distance
+from coast** previews the existing inland clearance field in world units,
+measured from water or the back of a beach, with interpolation for display only.
+**Guides** draws the same inland loops, ridges, valleys, and cliff tops as
+Contours. Coast outlines and guide paths render as vectors. Select a node to
+open its parameter inspector; click empty canvas to return to the study controls.
+Base shape exposes the seed, coastline sampling and breakup controls. Distance
+from coast exposes beach reach. Guides exposes the three inset and pocket
+settings. The GPU computes the coastline, per-bank distance, and the main
+inset field used by both the previews and the island. The CPU still generates
+seed footprints, traces paths, and fits ridges and valleys. If floating-point
+render targets are unavailable, the editor reports that its distance and guide
+fields use the CPU fallback. Edits stay in the study URL.
+While a slider moves, the island uses a coarser inland height field for its
+relief and contour lines. Node previews still render at display resolution.
+Releasing the slider restores the full field; keyboard edits settle after a
+short pause. Guide-only edits reuse the existing coast and beach clearance.
+The preview does not lower coastline, beach, cliff, or mesh resolution.
+**Ridged Noise** generates a repeatable height field with its own seed,
+feature scale, octaves, and persistence. **Base shape** remains the island
+input, and **Terrain Output** supplies one final field to both contour tracing
+and 3D elevation. Previous study URLs still open the existing guided terrain,
+but changing a Ridged Noise control activates it as the height source. Use
+**Terrain Output → Height source** to return to the guided comparison.
+Inactive wires are dimmed. Guide influence at zero shows noise without the
+guided profile; at 100% it excludes the noise. Coast distance
+keeps the existing coastal strip unchanged and fades relief in farther inland.
+Hydraulic erosion is not part of this pass.
+**Copy setup**, beside the editor action under the seed form, copies every node
+value, the graph connections, terrain settings, and a link that reopens the
+study with those values. Camera pan and zoom are included in the text for
+reference but are not restored by the link.
+**Base Elevation Shapes** runs for every seed. It fits a crest to the dry
+interior and varies the widths of its two slopes; it adds a lower summit
+and a valley only where both fit, and can leave narrow banks flat. A valley
+broadens into the lowland without moving the shoreline or cutting the beach.
+[Review the legacy range in Oblique](http://127.0.0.1:5185/studies/contours/index.html#/contours?contoursGraph=legacy&seed=129547&reliefMode=elevation&view=1&topoHeight=26&topoSlope=21&topoInterval=7).
+`129547` is a comparison seed, not a special generator path. Also review
+`760784` for a single ridge, `15507` for a narrow peninsula, and `114949`
+for independent ridges on two banks. **Peak height** is an upper limit
+for the mountain layer; an island with less room can remain lower.
+**Lowland height** sets the rolling terrain separately (default 8 world
+units), even with Peak height at zero. **Slope run** changes how
+far a slope extends, up to what the bank can fit. **Show ridge guides and
+labels** and **Contour interval** affect the display only. **Whole-island relief**
+extends the lower mountain contours into broad shoulders that continue
+under the mountain flanks and blend into them, then taper toward the shore.
+Seeded noise varies the width of those slopes, not the placement
+of individual hills. Wide banks without a ridge use a lower version guided
+by their own outline; narrow land can still stay flat. The peaks, valley
+outlet, beach, and cliff rim are held. Turn the pass off to compare against
+the approved peaks pass (`lowlandRelief=0`). Contours and Elevation read the
+same height field. Use a smaller contour interval to inspect the shoulders.
+No drainage or erosion is applied.
+To update this study without restarting the shared preview, run
+`node scripts/build-v2-studies.mjs public --only contours` from `browser/`.
+
+Base Shapes and Water V2 uses the same default lighting and cliff material as
+Card Placement V2 and Camera V2: Lighting V2 with hard terrain shadows and
+Textures V2's World-space volume cliffs. The Base Shapes terrain, water,
+fog, and comparison controls are unchanged. Rebuild just the local terrain
+study with `node scripts/build-v2-studies.mjs public --only terrain` from
+`browser/`; reload the study to see the new defaults.
+
 Base Shapes V2 opens with **Custom** sea fog: **Haze strength** 40%,
 **Clear-water reach** 90%, and **Low mist strength** 30%.
+
+**Base Shapes V4** opens from Home or at
+<http://127.0.0.1:5185/studies/base-shapes-v4/index.html#/base-shapes-v4>.
+It starts on seed `902479` in a single Oblique view, with the V2 Lowlands relief
+defaults, World-space volume cliffs, water, visible seabed, cloud shadows, and
+Custom sea fog. It uses `APPROVED_LIGHTING_V2` and the opt-in `mountCameraV2`
+component, including responsive framing, fixed-pivot rotation, and the
+fog-covered Generate transition. The side panel uses the shared Seed and
+Random / Generate controls. **Open node editor** shows the V4 terrain chain:
+Island → Coastline → Coastal Breakup → Base Relief → Cliff Shape → Beach
+Shape → Seabed → Terrain Output. Select a node to inspect its terrain
+settings. Its eye bypasses that stage without losing its values; Island off
+removes the source land, and Terrain Output off hides the result without
+changing upstream previews. **Copy setup** includes every node, connection,
+setting, and bypass. **Reset** on a node restores its defaults and turns it
+back on. **Reset all**, next to **Copy setup**, restores every node and the
+opening seed without moving the camera or rearranging the graph. Home, camera,
+and graph controls share the bottom-center dock, including in the node editor.
+V2 and V3 are unchanged.
+To rebuild only V4 on the existing preview, run
+`node scripts/build-v2-studies.mjs public --only base-shapes-v4` from `browser/`.
+Reload only the V4 tab to load the new bundle; unsaved camera state resets.
 
 **Water** in Base Shapes V2 anchors the shallow, shelf, and deep color blend to
 the calm waterline. The transition follows the entire coastline, including
@@ -226,13 +436,54 @@ beach surf. **Animate waves** pauses both; **Show waves** hides only breakers.
 Shapes Lowlands with seed `902479` by default, the Textures study's **World-space
 volume** cliff material (wet-rock height measured from beach level), and Base
 Shapes' water, arc-driven surf, still sea fog, cloud shadows, and cloud
-reflections. **Terrain shadows** compares **Off**, **Hard** (the default), and
-**Contact hardening**. The shadow comes from the rendered contour, relief and
-tapered cliffs. Contact hardening uses the cached blocker distance to keep nearby
-edges crisp and widen the transition farther away. **Shadow softness** is an
-art-directed angular sun diameter (0–8°); zero gives the hard result exactly.
-**Shadow strength** still controls direct light removed, not edge width or sky
-fill. Water and foam receive the same terrain visibility without changing the surf,
+reflections. The pinned **Lighting** header uses the space previously occupied
+by the Home link for a live sun guide. Its island map shows the sun's direction
+relative to the camera. The side view shows its height above the horizon.
+Both sun markers respond to **Direct sunlight**, **Sunlight color**, and the
+**Sun lighting** toggle. Turning the camera rotates the map without changing
+the world-space sun angle. Sliders show plain-language endpoints and retain the
+existing exact values and URL parameters.
+
+The approved Lighting opening uses oblique view `2` on seed `902479`, with
+Sun lighting on, direction `50°`, height `70°`, direct sunlight `1.25`,
+sunlight warmth `0.5`, sky light `0.5`, and sky coolness `0%`. Terrain shadows
+use **Softer farther away**, with `100%` depth and `2°` edges. Recess shading
+is `100%` at `1×`, and reflected ground light is `0%`. The shared lighting
+preset is also the default for new terrain demos that use the V2 renderer,
+without inheriting Lighting's seed or camera. Explicit URL values take precedence.
+
+**Reuse Lighting V2.** A demo can use the approved light without adopting the
+Lighting study's island, seed, camera, environment, or panel. Add
+`...lightingOverlays` to the demo's `studies` entry in
+`scripts/build-v2-studies.mjs` before applying its demo-specific overlays.
+That stages the existing V2 lighting renderer and the reusable components.
+Keep the demo's own scene inputs and pass `APPROVED_LIGHTING_V2` to
+`renderLightingV2Terrain(surface, scene, lighting)` from
+`src/texture-study/lighting-terrain.ts`, using the existing
+`createFlatLowlandsTerrain` surface. The scene supplies its own viewport,
+camera, terrain, water, fog, and wave inputs. For a renderer adapter that
+already owns the render call, `lightingV2RenderInputs(lighting)` exposes the
+same sun, terrain shadows, sky tint, recess shading, and bounce inputs.
+
+The preset, input mapping, and URL helpers live in `src/lighting-v2/settings.ts`.
+Use `readLightingV2(params)` for tunable settings based on the approved preset,
+or pass the demo's own defaults explicitly. `writeLightingV2` updates only
+lighting keys. To expose controls, use `createLightingV2Panel` from the staged
+`src/shape-study/lighting-controls.ts`; mount its `guide`, `sessionControls`,
+and `controls` in the matching panel slots. The host owns the settings,
+passes edits back through `update`, and supplies its mesh and camera through
+`updateView`. The Lighting study is the reference integration.
+Contours reads the approved Lighting V2 preset and accepts the same lighting
+URL overrides, without adding lighting controls or inheriting Lighting's
+opening angle. Base Shapes retains its own opening lighting.
+
+**Terrain shadows** compares **Off**, **Crisp edges**, and
+**Softer farther away** (the default). The shadow comes from the rendered contour, relief and
+tapered cliffs. **Softer farther away** uses the cached blocker distance to keep
+nearby edges crisp and widen the transition farther away. **Cast shadow edges**
+sets the angular sun diameter (0–8°); zero gives the crisp result exactly.
+**Cast shadow depth** controls direct light removed, not edge width or sky
+light. Water and foam receive the same terrain visibility without changing the surf,
 seabed or reflections. The world-space field refreshes for terrain or sun-angle
 changes, not for mode, softness, strength or camera changes. This is a bounded
 approximation, not a ray-traced penumbra.
@@ -242,27 +493,28 @@ self-shadow patches on sun-facing cliffs at low sun angles. Hard mode uses the
 central ray; Contact hardening also samples the sun disk. Ground, water and
 foam retain the cached field.
 **Light color** compares **Neutral daylight** with **Late afternoon**. These
-presets change only Sun warmth and Sky coolness, not light direction, elevation,
+presets change only **Sunlight color** and **Sky light color**, not light direction, elevation,
 intensity, sky fill, shadows, or the camera. The afternoon preset pairs pale
 yellow sunlight with cooler fill instead of recoloring the rock, sand, or water.
-Both sliders remain editable. **Reset sun** restores the original slider
-defaults without changing the shadow mode. Base Shapes and Textures keep their
+Both sliders remain editable. **Reset sun** restores the approved direct sun,
+sky, and shadow slider values without changing the shadow mode. Base Shapes and Textures keep their
 own settings and baselines.
 
-**AO strength** defaults to 0%. It reduces sky fill on exposed terrain and rock
+**Recess shading** (ambient occlusion) defaults to 100%. It reduces sky light on exposed terrain and rock
 where nearby land obstructs the sky. Ground occlusion is baked in world space
 from the final terrain and cached; cliffs sample the same geometry in front of
 the visible face. Open slopes and exposed cliff crests are not darkened just
 because they are near the coast. Direct light, cast shadows, the water shader,
-and submerged surfaces are unchanged. **AO multiplier** (1–5×) amplifies the
-same occlusion without extending its reach; 1× preserves the original response.
+and submerged surfaces are unchanged. **Recess shading boost** (1–5×) is under
+**Advanced** and amplifies the same occlusion without extending its reach;
+1× preserves the original response.
 The multiplier retains at least 15% of the existing sky contribution in the
 most occluded areas. Changing the sun, strength, or multiplier does not rebuild
 the AO field. Both controls are disabled with no sky fill or with Sun lighting
 off; the multiplier is also disabled at 0% strength. Color presets and Reset sun
 keep both AO settings.
 
-**Bounce strength** defaults to 0%. Exposed rock faces can receive one local,
+**Light reflected off the ground** defaults to 0%. Exposed rock faces can receive one local,
 diffuse contribution from nearby sunlit sand or grass. It samples the existing
 beach mask, surface color, and terrain; blocked paths and submerged sources
 do not contribute, and grass reflects less than sand. Direct terrain and cloud
@@ -695,7 +947,7 @@ Fixtures in `src/fixtures/reference-*.json` are captured terrain baselines. They
 - Coastline references: seeds 42, 43 and 12345.
 - Separate experimental relief references: seeds 42 and 12345.
 
-These JSON files are plain data, not executable engine code. Production imports only `packed-worlds.json`: shared coastlines are stored once, heights use lossless little-endian float32 bytes, masks/elevations are bit-packed, and ramp IDs are sparse. `npm run fixtures:pack` regenerates it from the original references; builds fail if it is stale. Tests compare every decoded array and ramp against the original data. The historical capture sources are retained separately in a recovery archive, not as a development dependency.
+The main, Character and World runtimes import the same `src/fixtures/packed-worlds.json` into one lazy production chunk. Each generator still decodes its own world state. Shared coastlines are stored once, heights use lossless little-endian float32 bytes, masks/elevations are bit-packed, and ramp IDs are sparse. `npm run fixtures:pack` regenerates it from the original references; builds fail if it is stale. Tests compare every decoded array and ramp against the original data. The historical capture sources are retained separately in a recovery archive, not as a development dependency.
 
 Those seeds preserve the captured terrain arrays exactly. Other seeds use the explicitly versioned browser OpenSimplex2S/Mulberry32 generator. Reference and procedural terrain are separate sources; seed numbers do not imply parity between generators. Seed 43 with relief preserves its reference coastline but uses browser-generated relief. The UI reports which source was used.
 

@@ -2,7 +2,7 @@ import FastNoiseLite from 'fastnoise-lite';
 import type { Point, Ramp, Rectangle, TerrainKind, World } from './contracts';
 import { seededRandom } from './random';
 import { referenceWorld, type PackedWorld, type PackedRelief } from './reference-worlds';
-import references from '../fixtures/packed-worlds.json';
+import references from '../../fixtures/packed-worlds.json';
 
 export const WIDTH = 128;
 export const HEIGHT = 96;

@@ -57,7 +57,7 @@ async function route(): Promise<void> {
     history.replaceState(null, '', `#/foliage?${parameters}`);
   }
   if (id === 'bush-patch' && path !== '/bush-patch') history.replaceState(null, '', `#/bush-patch?${parameters}`);
-  const shell = createShell(id, lifetime.signal);
+  const shell = createShell(id, lifetime.signal, { stageOnly: id === 'geometry-lab' || id === 'surface-lab' });
   root!.replaceChildren(shell.root);
   if (preview) shell.previewControls.append(preview);
   else if (document.querySelector('meta[name="parallel-preview-version"]')) {
@@ -91,10 +91,38 @@ async function route(): Promise<void> {
       const { mountCharacterFamily } = await import('./pilot/character-family');
       if (current !== revision) return;
       mounted = await mountCharacterFamily(shell, parameters);
+    } else if (id === 'character-lab') {
+      const { mountCharacterLab } = await import('./character-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountCharacterLab(shell);
+    } else if (id === 'art-lab') {
+      const { mountArtLab } = await import('./art-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountArtLab(shell);
+    } else if (id === 'world-art-lab') {
+      const { mountWorldArtLab } = await import('./world-art-lab/explorer');
+      if (current !== revision) return;
+      mounted = mountWorldArtLab(shell);
     } else if (id === 'bush-patch') {
       const { mountBushPatch } = await import('./bush-patch/explorer');
       if (current !== revision) return;
       mounted = mountBushPatch(shell, parameters);
+    } else if (id === 'gameplay') {
+      const { mountGameplay } = await import('./gameplay/explorer');
+      if (current !== revision) return;
+      mounted = await mountGameplay(shell);
+    } else if (id === 'gameplay-tiles') {
+      const { mountGameplayTiles } = await import('./gameplay-tiles/explorer');
+      if (current !== revision) return;
+      mounted = await mountGameplayTiles(shell);
+    } else if (id === 'geometry-lab') {
+      const { mountGeometryLab } = await import('./geometry-lab/explorer');
+      if (current !== revision) return;
+      mounted = mountGeometryLab(shell, parameters);
+    } else if (id === 'surface-lab') {
+      const { mountSurfaceLab } = await import('./surface-lab/explorer');
+      if (current !== revision) return;
+      mounted = await mountSurfaceLab(shell);
     } else if (id === 'foliage') {
       const { mountFoliageFamily } = await import('./pilot/foliage-family');
       if (current !== revision) return;

@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-export function launch(defaultRoute: string, routes: Record<string, Mount>) {
+export function launch(defaultRoute: string, routes: Record<string, Mount>, defaultTitle?: string) {
   const root = document.querySelector<HTMLElement>('#app');
   if (!root) throw new Error('The pilot mount is missing.');
   const app = root;
@@ -48,7 +48,7 @@ export function launch(defaultRoute: string, routes: Record<string, Mount>) {
       const home = shell.root.querySelector<HTMLAnchorElement>('.p-route-nav a[href="#/"]');
       if (home) home.href = '../../#/';
       app.replaceChildren(shell.root);
-      document.title = mount ? studyTitle(id) : 'Study not found';
+      document.title = mount ? studyTitle(id, id === defaultRoute ? defaultTitle : undefined) : 'Study not found';
       if (!mount) {
         shell.subject.textContent = document.title;
         throw new Error('That study is not available here. Return Home and choose a study.');

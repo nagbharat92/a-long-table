@@ -1,0 +1,32 @@
+.camera-timeline, .camera-timeline-phase {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.camera-timeline { gap: 16px; }
+.camera-timeline-hint { margin: 0; }
+.camera-timeline-phase { border-top: 1px solid currentColor; padding-top: 8px; }
+.camera-timeline-header { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.camera-timeline-readout, .camera-timeline-end { font-size: .85em; font-variant-numeric: tabular-nums; }
+.camera-timeline-rail {
+  position: relative;
+  height: 28px;
+  margin: 3px 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: linear-gradient(90deg, color-mix(in srgb, currentColor 20%, transparent) 1px, transparent 1px);
+  background-size: 25% 100%;
+}
+.camera-timeline-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  cursor: grab;
+  touch-action: none;
+}
+.camera-timeline-bar.is-zoom { background: color-mix(in srgb, currentColor 65%, var(--ui-black)); }
+.camera-timeline-bar.is-fog { background: color-mix(in srgb, var(--ui-glint, currentColor) 38%, var(--ui-black)); }
+.camera-timeline-bar[aria-disabled=false]:is(:hover, :focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+.camera-timeline-bar[aria-disabled=false]:active { cursor: grabbing; }
+.camera-timeline-bar[aria-disabled=true] { cursor: default; opacity: .5; }

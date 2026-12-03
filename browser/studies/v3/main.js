@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import '../../src/pilot/pilot.css';
 import '../../src/pilot/study-side-panel.css';
 import '../../src/pilot/viewport-camera.css';
-import { action, choices, createShell, el, section } from '../../src/pilot/ui';
+import { action, choices, createShell, el, section, slider } from '../../src/pilot/ui';
 import { viewBar, viewChoices, viewIconButton, viewZoomButtons } from '../../src/pilot/view-hud';
 import { bindViewportNavigation, initialViewportCamera } from '../../src/pilot/viewport-camera';
 import { islandTurnProgress, QUARTER_TURN } from '../../src/world-family/core/island-view';
-import { brushRadii, canSculpt, makeBrush, makeGrid, sculpt, terrainSurface } from './terrain.js';
+import { brushRadii, cliffExample, makeBrush, makeGrid, maxBevel, maxBevelSegments } from './terrain.js';
+import { applyStep, canStep, levelsExample, sculptFootprint, sculptSurface } from './sculpt-levels.js';
 import { clampPan, coverSpan, orbitRadius } from './framing.js';
 import './style.css';
 
@@ -27,14 +28,20 @@ try {
 function run() {
   const grid = makeGrid();
   const brush = makeBrush(grid);
-  const heights = new Uint32Array(grid.cells.length);
+  const params = new URLSearchParams(location.search);
+  const cliff = params.get('example') === 'cliff';
+  const levels = params.get('example') === 'levels';
+  const heights = cliff ? Float32Array.from(cliffExample(grid))
+    : levels ? levelsExample(grid) : new Float32Array(grid.cells.length);
   const css = getComputedStyle(root);
   const color = name => new THREE.Color(css.getPropertyValue(name).trim());
   const ground = color('--v3-ground');
+  const seabed = color('--v3-seabed');
   const raised = color('--v3-raised');
   const paper = color('--game-paper');
   const gridInk = color('--v3-wire');
   const pickInk = color('--v3-pick-wire');
+  const blockedInk = color('--v3-blocked');
   const canvas = el('canvas');
   stage.prepend(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -47,6 +54,10 @@ function run() {
   const wire = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.86 }));
   wire.renderOrder = 1;
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(128, 128),
+    new THREE.MeshBasicMaterial({ color: ground, transparent: true, opacity: 0.3, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  water.rotation.x = -Math.PI / 2;
   const dot = el('canvas');
   dot.width = dot.height = 32;
   const ctx = dot.getContext('2d');
@@ -59,7 +70,7 @@ function run() {
     map: new THREE.CanvasTexture(dot), alphaTest: 0.5, color: color('--v3-pivot'),
   }));
   pivot.renderOrder = 3;
-  scene.add(surface, wire, pivot);
+  scene.add(surface, water, wire, pivot);
   const cast = new THREE.Raycaster();
   const mouse = new THREE.Vector2();
   const tint = new THREE.Color();
@@ -70,23 +81,29 @@ function run() {
   const undoStack = [], redoStack = [];
   let viewport = initialViewportCamera();
   let azimuth = Math.PI / 10, plan = false, rotation = 0;
-  let mode = 1, brushRadius = 2, hover = new Set(), brushPointer, stroke, model;
+  let mode = 1, stepSize = 1, brushRadius = 2, hover = new Set(), blocked = -1, brushPointer, stroke, model;
+  let bevel = 0.24, segments = 0, rejectedModel;
 
   const controls = section('Sculpt');
   const modes = el('div', 'p-choices');
   modes.setAttribute('role', 'group');
   modes.setAttribute('aria-label', 'Sculpt mode');
-  const setMode = height => {
+  const setMode = direction => {
     cancelStroke();
-    mode = height;
+    mode = direction;
     raiseButton.setAttribute('aria-pressed', String(mode === 1));
-    subtractButton.setAttribute('aria-pressed', String(mode === 0));
+    subtractButton.setAttribute('aria-pressed', String(mode === -1));
   };
-  const raiseButton = action('Raise +1', () => setMode(1), signal);
-  const subtractButton = action('Subtract', () => setMode(0), signal);
+  const raiseButton = action('Add', () => setMode(1), signal);
+  const subtractButton = action('Subtract', () => setMode(-1), signal);
   raiseButton.setAttribute('aria-pressed', 'true');
   subtractButton.setAttribute('aria-pressed', 'false');
   modes.append(raiseButton, subtractButton);
+  const steps = choices('Sculpt step', [{ value: 0.5, label: '½ unit' }, { value: 1, label: '1 unit' }],
+    stepSize, value => {
+      cancelStroke();
+      stepSize = value;
+    }, signal);
   const radii = choices('Brush radius', brushRadii.map(value => ({
     value, label: `${value}`,
   })), brushRadius, value => {
@@ -104,15 +121,53 @@ function run() {
   historyButtons.append(undo, redo);
   updateHistory();
   controls.append(
-    modes, el('p', 'p-label v3-radius-label', 'Brush radius'), radii.element, historyButtons,
+    modes, el('p', 'p-label v3-radius-label', 'Step'), steps.element,
+    el('p', 'p-label v3-radius-label', 'Brush radius'), radii.element, historyButtons,
     el('p', 'p-muted', 'Click or drag to sculpt. Alt edits one polygon. Esc cancels a stroke. Shift-drag pans.'),
   );
   toolsContent.append(controls);
+  const terrain = section('Terrain');
+  const outlineRow = el('label', 'v3-check');
+  const outlineToggle = el('input');
+  const bevelControl = slider('Bevel', 0, maxBevel, 0.01, bevel, value => {
+    cancelStroke();
+    const next = sculptSurface(grid, heights, { smooth: outlineToggle.checked, bevel: value, segments });
+    if (next) {
+      bevel = value;
+      rebuild(next);
+    } else {
+      bevelControl.querySelector('input').value = String(bevel);
+      bevelControl.querySelector('output').value = String(bevel);
+    }
+  }, signal);
+  const segmentControl = slider('Segments', 0, maxBevelSegments - 1, 1, segments, value => {
+    cancelStroke();
+    const next = sculptSurface(grid, heights, { smooth: outlineToggle.checked, bevel, segments: value });
+    if (next) {
+      segments = value;
+      rebuild(next);
+    } else {
+      segmentControl.querySelector('input').value = String(segments);
+      segmentControl.querySelector('output').value = String(segments);
+    }
+  }, signal);
+  outlineToggle.type = 'checkbox';
+  outlineToggle.checked = true;
+  outlineToggle.addEventListener('change', () => {
+    cancelStroke();
+    const next = buildModel();
+    if (next) rebuild(next);
+    else outlineToggle.checked = !outlineToggle.checked;
+  }, { signal });
+  outlineRow.append(outlineToggle, document.createTextNode('Smooth cliff outline'));
+  terrain.append(outlineRow);
+  terrain.append(bevelControl, segmentControl);
+  toolsContent.append(terrain);
   const guides = section('Grid');
   const wireRow = el('label', 'v3-check');
   const wireToggle = el('input');
   wireToggle.type = 'checkbox';
-  wireToggle.checked = true;
+  wire.visible = wireToggle.checked = true;
   wireToggle.addEventListener('change', () => { wire.visible = wireToggle.checked; draw(); }, { signal });
   wireRow.append(wireToggle, document.createTextNode('Wireframe'));
   guides.append(wireRow);
@@ -150,8 +205,13 @@ function run() {
     object.geometry = geometry(positions);
   }
 
-  function rebuild() {
-    model = terrainSurface(grid, heights);
+  function buildModel(field = heights) {
+    return sculptSurface(grid, field, { smooth: outlineToggle.checked, bevel, segments });
+  }
+
+  function rebuild(next = buildModel()) {
+    model = next;
+    rejectedModel = undefined;
     replace(surface, model.positions);
     surface.geometry.setAttribute('color',
       new THREE.BufferAttribute(new Float32Array(model.positions.length), 3).setUsage(THREE.DynamicDrawUsage));
@@ -166,17 +226,23 @@ function run() {
     const picks = stroke?.selected;
     for (let i = 0; i < model.owners.length; i++) {
       const owner = model.owners[i];
-      tint.copy(model.tops[i] || model.banks[i] ? raised : ground);
-      if (picks?.has(owner)) tint.lerp(paper, 0.47);
+      const elevation = Math.max(model.positions[i * 9 + 1], model.positions[i * 9 + 4], model.positions[i * 9 + 7]);
+      const blockedFace = owner === blocked;
+      tint.copy(model.tops[i] || elevation > 0 ? raised : elevation < 0 ? seabed : ground);
+      if (blockedFace) tint.copy(blockedInk);
+      else if (picks?.has(owner)) tint.lerp(paper, 0.47);
       else if (hover.has(owner)) tint.lerp(paper, 0.30);
-      tint.multiplyScalar(model.shade[i]);
+      if (!blockedFace) tint.multiplyScalar(model.shade[i]);
       for (let v = 0; v < 3; v++) attr.setXYZ(i * 3 + v, tint.r, tint.g, tint.b);
     }
     attr.needsUpdate = true;
     const lines = wire.geometry.getAttribute('color');
     const marked = id => id >= 0 && (hover.has(id) || picks?.has(id));
     model.lineOwners.forEach(([a, b], i) => {
-      const ink = marked(a) || marked(b) ? pickInk : gridInk;
+      const flat = model.lines[i * 6 + 1] === heights[blocked] + 0.018 &&
+        model.lines[i * 6 + 4] === heights[blocked] + 0.018;
+      const ink = blocked >= 0 && (a === blocked || b === blocked) && (stepSize !== 0.5 || flat) ? blockedInk
+        : marked(a) || marked(b) ? pickInk : gridInk;
       lines.setXYZ(i * 2, ink.r, ink.g, ink.b);
       lines.setXYZ(i * 2 + 1, ink.r, ink.g, ink.b);
     });
@@ -252,47 +318,55 @@ function run() {
     return hit ? model.owners[hit.faceIndex] : -1;
   }
 
-  function setHover(next = new Set()) {
-    if (hover.size === next.size && [...next].every(id => hover.has(id))) return;
+  function setHover(next = new Set(), rejected = -1) {
+    if (blocked === rejected && hover.size === next.size && [...next].every(id => hover.has(id))) return;
     hover = next;
+    blocked = rejected;
     recolor();
   }
 
-  function footprint(id, radius, single, height) {
-    if (!canSculpt(heights, id, height)) return [];
-    return brush(id, radius, single).filter(target => canSculpt(heights, target, height));
+  function footprint(id, radius, single, step) {
+    if (rejectedModel?.id === id && rejectedModel.radius === radius &&
+        rejectedModel.single === single && rejectedModel.step === step) return [];
+    return sculptFootprint(grid, heights, id, brush(id, radius, single), step,
+      { smooth: outlineToggle.checked, bevel, segments });
   }
 
   function preview(single) {
     const id = brushPointer ? pick(brushPointer.x, brushPointer.y,
       stage.getBoundingClientRect(), canvas.getBoundingClientRect()) : -1;
-    setHover(new Set(footprint(id, brushRadius, single, mode)));
+    const step = mode * stepSize;
+    const cells = footprint(id, brushRadius, single, step);
+    setHover(new Set(cells), id >= 0 && !cells.length ? id : -1);
   }
 
   function cancelStroke() {
     brushPointer = undefined;
-    if (!stroke && !hover.size) return;
+    if (!stroke && !hover.size && blocked < 0) return;
     const id = stroke?.id;
     stroke = undefined;
     hover = new Set();
+    blocked = -1;
     if (id !== undefined && stage.hasPointerCapture(id)) stage.releasePointerCapture(id);
     recolor();
   }
 
   function sweep(x, y) {
     const rect = stage.getBoundingClientRect(), renderRect = canvas.getBoundingClientRect();
-    const { x: fromX, y: fromY, selected, height, radius, single } = stroke;
+    const { x: fromX, y: fromY, selected, step, radius, single } = stroke;
     const steps = Math.max(1, Math.ceil(Math.hypot(x - fromX, y - fromY) / 4));
-    const size = selected.size;
+    const size = selected.size, previousBlocked = blocked;
     for (let i = 1; i <= steps; i++) {
       const id = pick(fromX + (x - fromX) * i / steps, fromY + (y - fromY) * i / steps, rect, renderRect);
       if (id === stroke.anchor) continue;
       stroke.anchor = id;
-      for (const target of footprint(id, radius, single, height)) selected.add(target);
+      const cells = footprint(id, radius, single, step);
+      blocked = id >= 0 && !cells.length ? id : -1;
+      for (const target of cells) selected.add(target);
     }
     stroke.x = x;
     stroke.y = y;
-    return size !== selected.size;
+    return size !== selected.size || blocked !== previousBlocked;
   }
 
   stage.addEventListener('pointerdown', event => {
@@ -304,7 +378,7 @@ function run() {
       rotation = 0;
     }
     stroke = {
-      id: event.pointerId, x: event.clientX, y: event.clientY, height: mode, radius: brushRadius,
+      id: event.pointerId, x: event.clientX, y: event.clientY, step: mode * stepSize, radius: brushRadius,
       single: event.altKey, selected: new Set(),
     };
     stage.setPointerCapture(event.pointerId);
@@ -327,14 +401,21 @@ function run() {
   stage.addEventListener('pointerup', event => {
     if (stroke?.id !== event.pointerId) return;
     sweep(event.clientX, event.clientY);
-    const { selected, height } = stroke;
+    const { selected, step, anchor, radius, single } = stroke;
     stroke = undefined;
-    if (selected.size) {
-      sculpt(heights, selected, height);
-      undoStack.push({ selected, height });
-      redoStack.length = 0;
-      updateHistory();
-      rebuild();
+    if (selected.size && (step !== 0.5 || blocked < 0)) {
+      const field = heights.slice();
+      for (const id of selected) field[id] += step;
+      const next = buildModel(field);
+      if (next) {
+        heights.set(field);
+        undoStack.push({ selected, step });
+        redoStack.length = 0;
+        updateHistory();
+        rebuild(next);
+      } else {
+        rejectedModel = { id: anchor, radius, single, step };
+      }
     }
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     brushPointer = hit === stage ? { x: event.clientX, y: event.clientY } : undefined;
@@ -370,10 +451,17 @@ function run() {
     cancelStroke();
     const edit = from.pop();
     if (!edit) return;
-    sculpt(heights, edit.selected, reverse ? 1 - edit.height : edit.height);
+    const field = heights.slice();
+    for (const id of edit.selected) field[id] += reverse ? -edit.step : edit.step;
+    const next = buildModel(field);
+    if (!next) {
+      from.push(edit);
+      return;
+    }
+    heights.set(field);
     to.push(edit);
     updateHistory();
-    rebuild();
+    rebuild(next);
   }
 
   bindViewportNavigation(stage, {
@@ -402,7 +490,21 @@ function run() {
     window.__sculptReview = {
       grid: { vertices: grid.vertices, cells: grid.cells, edges: grid.edges, incident: grid.incident }, footprint: brush,
       snapshot: () => ({ heights: [...heights], selected: [...(stroke?.selected ?? [])], hover: [...hover], azimuth,
-        turning: !!rotation, plan, viewport, slopes: model.slopes }),
+        turning: !!rotation, plan, viewport, slopes: model.slopes, blocked, waterline: water.position.y }),
+      terrainGeometry(minX, maxX, minZ = -Infinity) {
+        const faces = [], guides = [];
+        const inRange = ([x, , z]) => minX <= x && x <= maxX && z >= minZ;
+        for (let i = 0; i < model.banks.length; i++) {
+          if (!model.banks[i]) continue;
+          const points = [0, 3, 6].map(offset => model.positions.slice(i * 9 + offset, i * 9 + offset + 3));
+          if (points.every(inRange)) faces.push(points.map(p => p.join(':')).sort().join('/'));
+        }
+        for (let i = 0; i < model.lines.length; i += 6) {
+          const p = model.lines.slice(i, i + 3), q = model.lines.slice(i + 3, i + 6);
+          if (inRange(p) && inRange(q)) guides.push([p.join(':'), q.join(':')].sort().join('/'));
+        }
+        return { faces: faces.sort(), guides: guides.sort() };
+      },
       framing: () => ({ span: (camera.right - camera.left) * stage.clientWidth / canvas.clientWidth, pivot: project(0, 0, 0) }),
       pick: (x, y) => pick(x, y, stage.getBoundingClientRect(), canvas.getBoundingClientRect()),
       project,

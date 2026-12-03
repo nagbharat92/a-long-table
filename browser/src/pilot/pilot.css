@@ -8,6 +8,7 @@
   --game-active: #e7cc7c;
   --game-error: #ffc0a3;
   --game-stage: #b8cfce;
+  --lab-canvas: #191b1e;
   font-family: "Trebuchet MS", "Avenir Next", sans-serif;
   font-synthesis: none;
   color: var(--game-paper);
@@ -29,6 +30,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 100dvh; overflow: hidden;
   font-size: 15px; line-height: 1.4; background: var(--game-stage); color: var(--game-paper);
 }
+.pilot.p-stage-only {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--lab-canvas);
+}
+.p-stage-only .p-loading { top: 50%; background: none; }
+.p-stage-only > .p-stage > .p-error { margin: 16px; }
 .p-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .p-stage > canvas { display: block; }
 .p-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--game-ink); border-left: 1px solid var(--game-edge); }
@@ -71,6 +78,40 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .p-slider { display: grid; gap: 8px; font-size: 13px; min-width: 0; }
 .p-slider-heading { display: flex; justify-content: space-between; gap: 20px; }
 input[type="range"] { width: 100%; accent-color: var(--game-active); cursor: pointer; }
+.p-tools label > .p-resettable-slider, .p-resettable-slider {
+  --slider-thumb-size: 16px;
+  appearance: none;
+  height: var(--slider-thumb-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.p-resettable-slider::-webkit-slider-runnable-track {
+  height: var(--slider-thumb-size);
+  background: linear-gradient(var(--game-edge), var(--game-edge)) center / 100% 4px no-repeat;
+}
+.p-resettable-slider::-moz-range-track { height: 4px; background: var(--game-edge); }
+.p-resettable-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--slider-thumb-size);
+  height: var(--slider-thumb-size);
+  border-radius: 50%;
+  background: var(--game-active);
+}
+.p-resettable-slider::-moz-range-thumb {
+  width: var(--slider-thumb-size);
+  height: var(--slider-thumb-size);
+  border: 0;
+  border-radius: 50%;
+  background: var(--game-active);
+}
+@media (forced-colors: active) {
+  .p-resettable-slider::-webkit-slider-runnable-track { background-image: linear-gradient(ButtonText, ButtonText); forced-color-adjust: none; }
+  .p-resettable-slider::-moz-range-track { background: ButtonText; forced-color-adjust: none; }
+  .p-resettable-slider::-webkit-slider-thumb { background: Highlight; forced-color-adjust: none; }
+  .p-resettable-slider::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
+}
 input[type="text"], input[type="number"], select {
   min-height: 40px; background: var(--game-deep); color: var(--game-paper); border: 1px solid var(--game-edge);
   border-radius: 3px; padding: 8px 12px; min-width: 0;

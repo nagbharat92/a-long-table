@@ -1,0 +1,33 @@
+.camera-rotation-outline,
+.camera-rotation-map {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  color: var(--game-paper);
+}
+.camera-rotation-outline { inset: 0; width: 100%; height: 100%; }
+.camera-rotation-map { top: 12px; left: 12px; width: min(160px, 42%); height: auto; }
+.camera-guide-backdrop { fill: color-mix(in srgb, var(--game-ink) 88%, transparent); }
+.camera-guide-square { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.camera-rotation-outline .camera-guide-square { filter: drop-shadow(0 1px 1px var(--game-ink)); }
+.camera-guide-ray { stroke: #f1cf80; stroke-width: 1.5; }
+.camera-guide-center { fill: currentColor; stroke: var(--game-ink); stroke-width: 1; }
+.camera-guide-eye { fill: #f1cf80; }
+.camera-guide-caption { fill: currentColor; font: 11px system-ui, sans-serif; }
+.camera-viewport-outline {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px dashed #9de3ef;
+  box-shadow: inset 0 0 0 1px var(--game-ink);
+  pointer-events: none;
+}
+.camera-viewport-size {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  padding: 3px 6px;
+  background: var(--game-ink);
+  color: #9de3ef;
+  font: 12px system-ui, sans-serif;
+}
