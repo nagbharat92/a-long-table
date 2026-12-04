@@ -107,7 +107,18 @@
   overflow: hidden;
   padding: var(--lab-inset) var(--lab-inset) 0;
 }
-.p-lab-inspector-header, .p-lab-inspector-mode { scrollbar-gutter: stable both-edges; }
+.p-lab-inspector-header, .p-lab-inspector-mode, .p-lab-inspector-controls { scrollbar-gutter: stable both-edges; }
+.p-lab-fixed-inspector {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.p-lab-inspector-controls {
+  overflow: hidden;
+  padding: 8px var(--lab-inset);
+  border-block-end: 1px solid var(--lab-divider);
+}
 .p-lab-workspace :is(.p-lab-modes, .p-choices) {
   display: flex;
   gap: 4px;
@@ -128,6 +139,10 @@
   min-height: 64px;
   padding: 6px 2px;
   font-size: 11px;
+}
+.p-lab-workspace .p-lab-modes-two-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .p-lab-icon-tab > span { min-width: 0; overflow-wrap: anywhere; }
 .p-lab-icon-tab > svg {
@@ -165,6 +180,8 @@
 }
 .p-lab-workspace .p-section > :is(.p-slider, .p-lab-field, .p-lab-toggle) { width: 100%; }
 .p-lab-workspace .p-section + .p-section { margin: 0; }
+.p-lab-disclosure > summary { padding-block: 4px; }
+.p-lab-disclosure > .p-section { padding-block-start: var(--lab-property-gap); }
 .p-lab-workspace .p-label { margin: 0; color: var(--game-paper); font-size: 14px; font-weight: 600; }
 .p-lab-workspace .p-muted { font-size: 13px; line-height: 1.45; }
 .p-lab-workspace .p-slider { gap: 6px; font-size: 13px; }

@@ -1,0 +1,50 @@
+Character Lab V0.8.3 | Travel
+Playback: 1×, reverse off, loop off
+Path: Straight path (3 tiles), Adaptive timing, distance compression 0.80
+Anticipation: 100 ms, tilt 10°, pullback 0.05 u, easing Ease Out, 1.11× (exact 1.1111111111111112) horizontal / 0.90× vertical, preserve apparent area on
+Travel: 250 ms base per tile, 602 ms for path at 1×, Walking, motion blur on (30%), easing Ease In-Out, 0.98× horizontal / 1.02× vertical, preserve apparent area off
+Follow-through: 100 ms settle, initial tilt 10°, slide 0.10 u, easing Ease Out, rebound 0%, 1.18× (exact 1.1764705882352942) horizontal / 0.85× vertical, preserve apparent area on
+Presentation: source/destination guides on, ground anchor off, shadows on
+Total at 1×: 802 ms
+
+Character Lab V0.8.3 | Ascend
+Playback: 1×, reverse off, loop off
+Preparation: 100 ms
+Anticipation: 100 ms, tilt 4°, pullback 0.08 u, easing Ease Out, 1.18× (exact 1.1764705882352942) horizontal / 0.85× vertical, preserve apparent area on
+Airborne: 280 ms, height 0.60 u, apex 35%, Running, tilt 10°, motion blur on (20%)
+  Horizontal easing: Ease Out. Vertical motion: Ballistic.
+  Deformation: Velocity-driven
+  Constant (inactive): 0.95× horizontal / 1.05× vertical, preserve apparent area off
+  Velocity-driven: launch stretch 14%, descent stretch 14%, preserve apparent area on
+Landing: 100 ms settle, initial tilt 15°, slide 0.05 u, easing Ease Out, rebound 0%, 1.28× (exact 1.282051282051282) horizontal / 0.78× vertical, preserve apparent area on
+Recovery: 80 ms
+Presentation: spatial guides on, trajectory on, ground anchors off, shadows on
+Total at 1×: 660 ms
+
+Character Lab V0.8.3 | Descend
+Playback: 1×, reverse off, loop off
+Preparation: 100 ms
+Anticipation: 50 ms, tilt 4°, pullback 0.03 u, easing Ease Out, 1.05× horizontal / 0.95× vertical, preserve apparent area off
+Airborne: 240 ms, height 0.60 u, apex 50%, Running, tilt 5°, motion blur on (20%)
+  Horizontal easing: Ease In. Vertical motion: Ballistic.
+  Deformation: Velocity-driven
+  Constant (inactive): 0.95× horizontal / 1.05× vertical, preserve apparent area off
+  Velocity-driven: launch stretch 14%, descent stretch 14%, preserve apparent area on
+Landing: 100 ms settle, initial tilt 15°, slide 0.15 u, easing Ease Out, rebound 0%, 1.08× horizontal / 0.92× vertical, preserve apparent area off
+Recovery: 80 ms
+Presentation: spatial guides on, trajectory on, ground anchors off, shadows on
+Total at 1×: 570 ms
+
+Character Lab V0.8.3 | Cross
+Playback: 1×, reverse off, loop off
+Preparation: 100 ms
+Anticipation: 150 ms, tilt 12°, pullback 0.10 u, easing Ease Out, 1.05× horizontal / 0.95× vertical, preserve apparent area off
+Airborne: 300 ms, height 1.50 u, apex 50%, Running, tilt 10°, motion blur on (20%)
+  Horizontal easing: Ease In-Out. Vertical motion: Ballistic.
+  Deformation: Velocity-driven
+  Constant (inactive): 0.95× horizontal / 1.05× vertical, preserve apparent area off
+  Velocity-driven: launch stretch 14%, descent stretch 14%, preserve apparent area on
+Landing: 100 ms settle, initial tilt 15°, slide 0.20 u, easing Ease Out, rebound 0%, 1.08× horizontal / 0.92× vertical, preserve apparent area off
+Recovery: 80 ms
+Presentation: spatial guides on, trajectory on, ground anchors off, shadows on
+Total at 1×: 730 ms

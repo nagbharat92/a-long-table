@@ -1,4 +1,4 @@
-import { createLabField, createLabToggle, createLabWorkspace } from '../pilot/lab-workspace';
+import { createLabDisclosure, createLabField, createLabToggle, createLabWorkspace } from '../pilot/lab-workspace';
 import { action, choices, el, section, type PilotShell } from '../pilot/ui';
 import { fitTerrainView, measuredSlider, terrainCameraControls } from '../pilot/terrain-lab-view';
 import { viewZoomButtons } from '../pilot/view-hud';
@@ -31,8 +31,8 @@ const PREVIEW_PIXEL_BUDGET = 120_000;
 type Frame = Point & { scale: number };
 
 function disclosure(label: string, ...content: HTMLElement[]) {
-  const details = el('details', 'geometry-debug');
-  details.append(el('summary', '', label), ...content);
+  const details = createLabDisclosure(label, content);
+  details.classList.add('geometry-debug');
   return details;
 }
 

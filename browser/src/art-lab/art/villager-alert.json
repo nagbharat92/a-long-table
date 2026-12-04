@@ -1,0 +1,43 @@
+{
+  "id": "villager",
+  "label": "Villager",
+  "state": "alert",
+  "headY": 205,
+  "anchors": [
+    [
+      322,
+      514
+    ],
+    [
+      273,
+      514
+    ],
+    [
+      281,
+      514
+    ],
+    [
+      274,
+      514
+    ],
+    [
+      209,
+      514
+    ]
+  ],
+  "durationsMs": [
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "registration": {
+    "frame": 1,
+    "crownY": 205,
+    "chin": [
+      347,
+      343
+    ]
+  }
+}

@@ -20,7 +20,8 @@ type BaseVariantId = typeof terrainTileVariants[Terrain][number]['id'];
 export type TreeTileVariantId = typeof treeTileVariants[number]['id'];
 export type TerrainVariantId = BaseVariantId | TreeTileVariantId;
 export type TileTargetState = 'normal' | 'eligible' | 'hovered';
-type Details = { variant: TerrainVariantId; rotation?: number; elapsed?: number };
+type Details = { variant: TerrainVariantId; rotation?: number; elapsed?: number;
+  treeHit?: (bounds: { x: number; y: number; width: number; height: number }) => void };
 export const WATER_SURFACES = { deep: HEX_TILE_TYPES.water.top, shallow: '#42738f' } as const;
 
 export function drawShallowWater(ctx: CanvasRenderingContext2D, cells: readonly { x: number; y: number }[],
@@ -74,12 +75,12 @@ export function drawTerrainMarker(ctx: CanvasRenderingContext2D, at: Point, terr
 export function drawTerrainTileDetails<Projected extends Point>(
   ctx: CanvasRenderingContext2D, tile: HexTileGeometry, art: TerrainTileArt, project: (point: Point) => Projected,
   position: (point: Projected) => { x: number; y: number }, scale: number,
-  { variant, rotation, elapsed }: Details,
+  { variant, rotation, elapsed, treeHit }: Details,
 ) {
   const tree = treeTileVariants.find(recipe => recipe.id === variant);
   if (tree) {
     if (tile.terrain !== 'land') throw new RangeError(`Unknown ${tile.terrain} tile variant ${variant}`);
-    if (art.trees) drawTreeTileProps(ctx, art.trees, tile, tree, point => position(project(point)), scale, elapsed, rotation);
+    if (art.trees) drawTreeTileProps(ctx, art.trees, tile, tree, point => position(project(point)), scale, elapsed, rotation, treeHit);
     return;
   }
   const index = terrainTileVariants[tile.terrain].findIndex(recipe => recipe.id === variant);

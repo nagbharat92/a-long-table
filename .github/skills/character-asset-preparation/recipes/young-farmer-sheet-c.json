@@ -1,0 +1,395 @@
+{
+  "version": 1,
+  "characterId": "young-farmer",
+  "sheet": {
+    "size": [
+      1536,
+      1024
+    ],
+    "sha256": "a93ed9da1c3aa873d2af4978f60a8a419afcd461d40bae0bd52dd70f5ae53ccf",
+    "validationAlphaMin": 2,
+    "faintAlphaReview": "Outside the reviewed rectangles: 929 pixels at alpha 1; none at alpha 2 or higher. Crop-edge alpha is also below 2. The threshold affects validation only; all decoded RGBA inside rectangles is preserved."
+  },
+  "poses": [
+    {
+      "id": "digging",
+      "name": "Digging",
+      "crop": [
+        62,
+        27,
+        466,
+        504
+      ],
+      "intent": "Upper left: keep the complete hoe and exclude it from the foot contacts; follow the forward-tilted crown and chin for the head.",
+      "preserve": [
+        {
+          "label": "Hoe blade",
+          "box": [
+            367,
+            406,
+            461,
+            499
+          ],
+          "solidPixels": 5498
+        },
+        {
+          "label": "Exposed hoe shaft",
+          "box": [
+            232,
+            292,
+            315,
+            360
+          ],
+          "solidPixels": 5623
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 128,
+          "y": 466
+        },
+        "leftFoot": {
+          "x": 39,
+          "y": 470
+        },
+        "rightFoot": {
+          "x": 221,
+          "y": 464
+        },
+        "head": {
+          "x": 197,
+          "y": 7,
+          "width": 153,
+          "height": 163
+        }
+      },
+      "scaleCorrection": 2.123,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "gathering",
+      "name": "Gathering",
+      "crop": [
+        540,
+        109,
+        989,
+        500
+      ],
+      "intent": "Upper middle: keep the berry bush and held berries. The far boot is hidden by the crouch; its inactive point is an estimate, not the knee or bush.",
+      "preserve": [
+        {
+          "label": "Berry bush and plant berries",
+          "box": [
+            782,
+            297,
+            984,
+            498
+          ],
+          "solidPixels": 25237
+        },
+        {
+          "label": "Berries held in the hand",
+          "box": [
+            719,
+            340,
+            776,
+            389
+          ],
+          "solidPixels": 2433
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 120,
+          "y": 378
+        },
+        "leftFoot": {
+          "x": 57,
+          "y": 379
+        },
+        "rightFoot": {
+          "x": 178,
+          "y": 372,
+          "active": false
+        },
+        "head": {
+          "x": 150,
+          "y": 7,
+          "width": 157,
+          "height": 154
+        }
+      },
+      "scaleCorrection": 2.247,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "carrying-logs",
+      "name": "Carrying logs",
+      "crop": [
+        1077,
+        13,
+        1412,
+        501
+      ],
+      "intent": "Upper right: preserve the rope-bound logs. The forward, image-right boot is lifted; root projected under the pelvis at rear toe contact height.",
+      "preserve": [
+        {
+          "label": "Rope and log bundle",
+          "box": [
+            1228,
+            142,
+            1402,
+            259
+          ],
+          "solidPixels": 17213
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 141,
+          "y": 480
+        },
+        "leftFoot": {
+          "x": 65,
+          "y": 481
+        },
+        "rightFoot": {
+          "x": 270,
+          "y": 464,
+          "active": false
+        },
+        "head": {
+          "x": 14,
+          "y": 7,
+          "width": 140,
+          "height": 126
+        }
+      },
+      "scaleCorrection": 2.746,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "hammering",
+      "name": "Hammering",
+      "crop": [
+        47,
+        545,
+        447,
+        1004
+      ],
+      "intent": "Lower left: crouch with hammer, nail and timber. Both contacts are on boots, not on the timber. Check the bent rear boot at game scale.",
+      "preserve": [
+        {
+          "label": "Hammer head",
+          "box": [
+            333,
+            647,
+            422,
+            714
+          ],
+          "solidPixels": 3543
+        },
+        {
+          "label": "Proud nail",
+          "box": [
+            387,
+            755,
+            418,
+            787
+          ],
+          "solidPixels": 454
+        },
+        {
+          "label": "Timber upright and base",
+          "box": [
+            300,
+            786,
+            438,
+            996
+          ],
+          "solidPixels": 21215
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 132,
+          "y": 442
+        },
+        "leftFoot": {
+          "x": 48,
+          "y": 435
+        },
+        "rightFoot": {
+          "x": 194,
+          "y": 448
+        },
+        "head": {
+          "x": 146,
+          "y": 7,
+          "width": 146,
+          "height": 152
+        }
+      },
+      "scaleCorrection": 2.276,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "fishing",
+      "name": "Fishing",
+      "crop": [
+        514,
+        507,
+        946,
+        998
+      ],
+      "intent": "Lower middle: seated figure with a rock, rod, line and fish. Root is on the ground beneath the seat, not the lowest boot or edge of the rock.",
+      "preserve": [
+        {
+          "label": "Fishing rod",
+          "box": [
+            754,
+            513,
+            910,
+            688
+          ],
+          "solidPixels": 4370
+        },
+        {
+          "label": "Fishing line",
+          "box": [
+            892,
+            530,
+            906,
+            657
+          ],
+          "solidPixels": 435
+        },
+        {
+          "label": "Suspended fish",
+          "box": [
+            870,
+            657,
+            939,
+            811
+          ],
+          "solidPixels": 5815
+        },
+        {
+          "label": "Seat rock",
+          "box": [
+            523,
+            872,
+            666,
+            985
+          ],
+          "solidPixels": 14510
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 148,
+          "y": 466
+        },
+        "leftFoot": {
+          "x": 208,
+          "y": 483
+        },
+        "rightFoot": {
+          "x": 296,
+          "y": 470
+        },
+        "head": {
+          "x": 36,
+          "y": 18,
+          "width": 146,
+          "height": 135
+        }
+      },
+      "scaleCorrection": 2.563,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "watering",
+      "name": "Watering",
+      "crop": [
+        1021,
+        508,
+        1471,
+        1008
+      ],
+      "intent": "Lower right: preserve the watering can, faint water stream, seedling and soil. Use only boots for ground contacts and the forward-tilted head for scale.",
+      "preserve": [
+        {
+          "label": "Watering can and spout",
+          "box": [
+            1152,
+            722,
+            1331,
+            877
+          ],
+          "solidPixels": 16183
+        },
+        {
+          "label": "Water stream",
+          "box": [
+            1326,
+            815,
+            1394,
+            891
+          ],
+          "solidPixels": 1458
+        },
+        {
+          "label": "Seedling and soil mound",
+          "box": [
+            1301,
+            871,
+            1466,
+            1002
+          ],
+          "solidPixels": 9392
+        }
+      ],
+      "registration": {
+        "root": {
+          "x": 90,
+          "y": 483
+        },
+        "leftFoot": {
+          "x": 67,
+          "y": 490
+        },
+        "rightFoot": {
+          "x": 126,
+          "y": 478
+        },
+        "head": {
+          "x": 124,
+          "y": 8,
+          "width": 131,
+          "height": 135
+        }
+      },
+      "scaleCorrection": 2.563,
+      "offset": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  ]
+}

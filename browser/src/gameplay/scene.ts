@@ -5,11 +5,14 @@ import { appendHexPath, appendHexWaterGridCell, drawHexCoast, HEX_BASE_HEIGHT, H
 import { drawShallowWater, drawTerrainMarker, drawTerrainTile, mountainRockVariant, terrainTileVariants, type TerrainVariantId,
   type TerrainTileArt } from '../components/terrain-tile';
 import { GAMEPLAY_HEXES, hexAcrossEdge, type Hex, type HexId } from './board';
-import { forestTileArt } from './forest-art';
+import { forestOccupant, forestTileArt } from './forest-art';
 import { gameplayGrass } from './grass-art';
-import { boatPreviewDeck, boatRiderScale, crewIdleTime, drawRowboat } from '../components/rowboat';
+import { islandFacingTarget, mirrorToward } from './facing';
+import { actorHit, drawTileRecipe, resolveTile, tileOccupant, type TileHit, type TileRecipeArt } from '../components/tile-recipes';
+import { populatedTiles } from './tile-placements';
+import { boatIdle, boatIdleRock, boatPreviewDeck, boatRiderScale, crewIdleTime, drawRowboat } from '../components/rowboat';
 import { animationFrame, drawCharacter } from '../components/characters';
-import type { RiderArt } from './crew-art';
+import type { IdleCharacterArt } from './crew-art';
 import type { landingTargets, Person } from './deploy';
 import { drawIslandShore, joinShoreEdges } from '../components/shore-joins';
 import type { WaterFoam } from '../components/water-foam';
@@ -85,6 +88,11 @@ export function gameplayView(width: number, usableHeight: number, yaw: number,
   const determinant = xx * yy - xy * yx;
   return {
     scale, project, position, point,
+    inlandXSign: (placement: Point) => placement.x > center.x ? -1 : 1,
+    facesInland(placement: { x: number; y: number; height: number }, native?: 'left' | 'right') {
+      const anchor = { x: placement.x, y: placement.y, z: placement.height };
+      return mirrorToward(anchor, islandFacingTarget(anchor, center.x), project, native);
+    },
     waterPoint(x: number, y: number) {
       const dx = x - origin.x, dy = y - origin.y;
       return { x: (dx * yy - dy * yx) / determinant, y: (dy * xx - dx * xy) / determinant };
@@ -112,35 +120,31 @@ export function sailTarget(view: View, point: Point, candidates: readonly Hex[])
 }
 
 export function beachTarget(view: View, point: Point, candidates: readonly Hex[]) {
+  const hex = visibleLandHex(view, point);
+  return hex && candidates.includes(hex) ? hex : undefined;
+}
+
+export function visibleLandHex(view: View, point: Point, includeWalls = false) {
   const project = (shape: LandVertex[]) => shape.map(v => view.position(view.project(v)));
   const order = geometry.map(tile => ({ tile, depth: view.project({ ...tile.hex, z: 0 }).z }))
     .sort((a, b) => b.depth - a.depth);
   for (const { tile } of order) {
-    if (inside(point, project(tile.top))) return candidates.includes(tile.hex) ? tile.hex : undefined;
+    if (inside(point, project(tile.top))) return tile.hex;
     if (tile.walls.some(face => {
       const projected = project(face);
       return projected[1].x < projected[0].x && inside(point, projected.slice().reverse());
-    })) return undefined;
+    })) return includeWalls ? tile.hex : undefined;
   }
 }
 
-export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, height: number, view: View,
-  targets: readonly Hex[], selected: Hex | undefined, course: readonly Point[] | undefined,
-  rowboat: { at: Point; toward: Point; image: HTMLImageElement },
-  crew: readonly Person[], landing: ReturnType<typeof landingTargets>,
-  riders: ReadonlyMap<string, RiderArt>, elapsed: number, tileArt?: TerrainTileArt, foam?: WaterFoam) {
+const boatFields = resolveTile({ ground: 'water', recipe: 'rowboat' }).place;
+
+function drawGameplayWater(ctx: CanvasRenderingContext2D, width: number, height: number, view: View,
+  active = false, elapsed = 0, foam?: WaterFoam) {
   ctx.fillStyle = HEX_TILE_TYPES.water.top;
   ctx.fillRect(0, 0, width, height);
-  const { scale, project, position, point } = view;
-  const toScreen = (vertex: LandVertex) => position(project(vertex));
+  const toScreen = (vertex: LandVertex) => view.position(view.project(vertex));
   drawShallowWater(ctx, shallowCells, toScreen);
-  function trace(points: readonly Point[]) {
-    ctx.beginPath();
-    appendHexPath(ctx, points);
-  }
-  function miniHex(at: Point, terrain: Hex['terrain'] = 'water', height: number = HEX_BASE_HEIGHT) {
-    drawTerrainMarker(ctx, { ...at, z: height }, terrain, toScreen);
-  }
   // Extend the visual grid, not the playable routing board.
   const visible = [view.waterPoint(0, 0), view.waterPoint(width, 0), view.waterPoint(0, height), view.waterPoint(width, height)];
   const firstRow = Math.floor(Math.min(...visible.map(p => p.y)) / HEX_ROW_HEIGHT) - 1;
@@ -155,13 +159,41 @@ export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, 
       appendHexWaterGridCell(ctx, { x: cx, y: cy }, toScreen);
     }
   }
-  ctx.strokeStyle = targets.length ? HEX_WATER_GRID.active : HEX_WATER_GRID.idle;
+  ctx.strokeStyle = active ? HEX_WATER_GRID.active : HEX_WATER_GRID.idle;
   ctx.lineWidth = 0.8;
   ctx.stroke();
   if (foam) for (const loop of coastline) {
     drawIslandShore(ctx, foam, loop.map(p => toScreen({ ...p, z: HEX_BASE_HEIGHT })), elapsed);
   }
   else for (const tile of geometry) drawHexCoast(ctx, tile, toScreen);
+}
+
+function landInDepthOrder(view: View) {
+  return geometry.map(tile => ({ tile, depth: view.project({ ...tile.hex, z: 0 }).z }))
+    .sort((a, b) => a.depth - b.depth);
+}
+
+export function drawGameplayTiles(ctx: CanvasRenderingContext2D, width: number, height: number, view: View) {
+  drawGameplayWater(ctx, width, height, view);
+  for (const { tile } of landInDepthOrder(view)) drawTerrainTile(ctx, tile, view.project, view.position);
+}
+
+export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, height: number, view: View,
+  targets: readonly Hex[], selected: Hex | undefined, course: readonly Point[] | undefined,
+  rowboat: { at: Point; toward: Point; image: HTMLImageElement; idle?: boolean },
+  crew: readonly Person[], landing: ReturnType<typeof landingTargets>,
+  riders: ReadonlyMap<string, IdleCharacterArt>, elapsed: number, tileArt?: TerrainTileArt, foam?: WaterFoam,
+  recipeArt?: TileRecipeArt, hit?: (item: TileHit) => void) {
+  drawGameplayWater(ctx, width, height, view, targets.length > 0, elapsed, foam);
+  const { scale, project, position, point } = view;
+  const toScreen = (vertex: LandVertex) => position(project(vertex));
+  function trace(points: readonly Point[]) {
+    ctx.beginPath();
+    appendHexPath(ctx, points);
+  }
+  function miniHex(at: Point, terrain: Hex['terrain'] = 'water', height: number = HEX_BASE_HEIGHT) {
+    drawTerrainMarker(ctx, { ...at, z: height }, terrain, toScreen);
+  }
   for (const hex of targets) {
     drawTerrainTile(ctx, hexTileGeometry({ x: hex.x, y: hex.y, terrain: hex.terrain, height: hex.height }),
       project, position, { state: selected === hex ? 'hovered' : 'eligible' });
@@ -178,7 +210,6 @@ export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, 
     miniHex(course[0]);
     miniHex(course.at(-1)!);
   } else if (selected?.terrain === 'water') miniHex(selected);
-  const order = geometry.map(tile => ({ tile, depth: project({ ...tile.hex, z: 0 }).z }));
   const a = point(rowboat.at), b = point(rowboat.toward);
   const heading = (Math.round(Math.atan2(b.x - a.x, a.y - b.y) / (Math.PI / 4)) + 8) % 8;
   const depth = project({ ...rowboat.at, z: 0 }).z;
@@ -188,33 +219,59 @@ export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, 
     boatDrawn = true;
     const person = aboard[0];
     const rider = person && riders.get(person.id);
-    drawRowboat(ctx, [rowboat.image], { heading, x: a.x, y: a.y, size: scale * .015,
-      crew: rider ? Array.from({ length: 3 }, () => (x, y, size, seat) => drawRider(rider, x, y, size, seat)) : undefined });
+    const size = scale * .015;
+    const rocking = rowboat.idle && elapsed > 0;
+    if (rocking) {
+      ctx.save();
+      ctx.translate(a.x, a.y + boatIdle(elapsed).y * size);
+      ctx.rotate(boatIdleRock(elapsed));
+    }
+    if (hit && recipeArt) {
+      hit({ fields: boatFields, bounds: { x: a.x - size * 60, y: a.y - size * 22, width: size * 120, height: size * 44 } });
+    }
+    drawRowboat(ctx, [rowboat.image], { heading, x: rocking ? 0 : a.x, y: rocking ? 0 : a.y, size,
+      crew: rider ? Array.from({ length: tileOccupant(person.occupant).count }, () => (x, y, size, seat) =>
+        drawRider(rider, x, y, size, seat, false, person.occupant, rocking ? a : undefined)) : undefined });
+    if (rocking) ctx.restore();
   }
-  function drawRider({ unit, layers, idle }: RiderArt, x: number, y: number, size: number, seat: number) {
+  function drawRider({ unit, layers, idle }: IdleCharacterArt, x: number, y: number, size: number, seat: number,
+    mirrored = false, occupantId?: string, origin?: Point) {
     const cycle = idle.durations.reduce((sum, duration) => sum + duration, 0);
     const frame = idle.frames[animationFrame(idle, crewIdleTime(elapsed, seat, cycle))];
-    drawCharacter(ctx, unit, frame, layers, { x, y, size: size * boatRiderScale(unit.id) });
+    const renderSize = size * boatRiderScale(unit.id);
+    drawCharacter(ctx, unit, frame, layers, { x, y, size: renderSize, mirrored });
+    if (hit && occupantId) {
+      const bounds = recipeArt?.characters.get(occupantId)?.bounds.get(frame);
+      if (bounds) hit({ fields: tileOccupant(occupantId), bounds: actorHit(bounds,
+        { x: x + (origin?.x ?? 0), y: y + (origin?.y ?? 0) }, { x: unit.pivotX, y: unit.pivotY }, renderSize, mirrored) });
+    }
   }
-  function drawPawns(person: Person, anchor: Point, spots: ReturnType<typeof boatPreviewDeck>['passengers']) {
+  function drawLandedCrew(person: Person, hex: Hex, spots: ReturnType<typeof boatPreviewDeck>['passengers']) {
     const rider = riders.get(person.id);
     if (rider) {
+      const anchor = point(hex);
+      const mirrored = view.facesInland(hex);
       const pixel = scale * .015;
       for (const spot of spots) {
-        drawRider(rider, anchor.x + spot.x * pixel, anchor.y + spot.y * pixel, pixel, spot.index);
+        drawRider(rider, anchor.x + spot.x * pixel, anchor.y + spot.y * pixel, pixel, spot.index, mirrored, person.occupant);
       }
     }
   }
-  for (const entry of order.sort((a, b) => a.depth - b.depth)) {
+  for (const entry of landInDepthOrder(view)) {
     if (!boatDrawn && entry.depth > depth) drawBoat();
     const { tile } = entry;
     const hex = tile.hex;
     const target = landing.find(item => item.hex === hex);
+    const populated = recipeArt && populatedTiles.get(hex.id);
     const { variant, rotation } = boardTileArt.get(tile)!;
+    const trees = hit && forestTileArt.has(hex.id) && forestOccupant(hex.id);
     drawTerrainTile(ctx, tile, project, position, {
       state: target ? selected === hex ? 'hovered' : 'eligible' : 'normal',
-      art: tileArt, scale, details: tileArt && variant ? { variant, rotation, elapsed } : undefined,
+      art: populated && !populated.tile.place.keepGroundProps ? undefined : tileArt,
+      scale, details: tileArt && variant ? { variant, rotation, elapsed,
+        treeHit: trees && hit ? bounds => hit({ fields: trees, bounds }) : undefined } : undefined,
     });
+    if (populated && recipeArt) drawTileRecipe(ctx, hex, populated.tile, recipeArt, elapsed, view, populated.phaseCycle, hit);
   }
   if (!boatDrawn) drawBoat();
   if (selected && selected.terrain !== 'water') {
@@ -235,6 +292,6 @@ export function drawGameplayBoard(ctx: CanvasRenderingContext2D, width: number, 
   const shoreFormation = [{ x: 0, y: -7, index: 0 }, { x: -13, y: 5, index: 1 }, { x: 13, y: 5, index: 2 }];
   for (const person of crew) {
     const hex = geometry.find(tile => tile.hex.id === person.shore)?.hex;
-    if (hex) drawPawns(person, point(hex), shoreFormation);
+    if (hex) drawLandedCrew(person, hex, shoreFormation);
   }
 }

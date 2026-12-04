@@ -4,6 +4,8 @@ import { action, el, type PilotShell } from './ui';
 interface LabWorkspaceOptions<T extends string> {
   title: string;
   modes: readonly { value: T; label: string; icon?: string }[];
+  modeColumns?: 2;
+  fixedInspectorModes?: readonly T[];
   initialMode: T;
   onModeChange?: (mode: T) => void;
 }
@@ -13,6 +15,7 @@ interface LabWorkspace<T extends string> {
   toolbar: HTMLDivElement;
   fitClearance(): number;
   inspector(mode: T): HTMLElement;
+  inspectorControls(mode: T): HTMLElement;
   setMode(mode: T): void;
 }
 
@@ -28,8 +31,21 @@ export function labIcon(d: string): SVGSVGElement {
   return svg;
 }
 
+export function createLabDisclosure(label: string, content: readonly HTMLElement[], open = false) {
+  const element = el('details', 'p-lab-disclosure');
+  element.open = open;
+  element.append(el('summary', '', label), ...content);
+  return element;
+}
+
+export function createLabAccordionSection(label: string, open = false) {
+  const body = el('div', 'p-section');
+  const element = createLabDisclosure(label, [body], open);
+  return { element, body };
+}
+
 export function createLabWorkspace<T extends string>(shell: PilotShell, options: LabWorkspaceOptions<T>): LabWorkspace<T> {
-  const { title, modes, initialMode, onModeChange } = options;
+  const { title, modes, modeColumns, fixedInspectorModes, initialMode, onModeChange } = options;
   if (!modes.some(mode => mode.value === initialMode) || new Set(modes.map(mode => mode.value)).size !== modes.length) {
     throw new Error('Lab workspace modes must be unique and include the initial mode.');
   }
@@ -40,6 +56,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   workspace.setAttribute('role', 'region');
   workspace.setAttribute('aria-label', title);
   const navigation = el('div', 'p-lab-modes');
+  if (modeColumns === 2) navigation.classList.add('p-lab-modes-two-columns');
   navigation.setAttribute('role', 'tablist');
   navigation.setAttribute('aria-label', 'Lab mode');
 
@@ -82,9 +99,13 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
     }
     tab.id = `${id}-mode-${index}`;
     tab.setAttribute('role', 'tab');
-    const panel = el('div', 'p-lab-inspector-mode');
+    const hasControls = fixedInspectorModes?.includes(value);
+    const panel = el('div', hasControls ? 'p-lab-fixed-inspector' : 'p-lab-inspector-mode');
+    const controls = hasControls ? el('div', 'p-lab-inspector-controls') : undefined;
+    const content = controls ? el('div', 'p-lab-inspector-mode') : panel;
     panel.id = `${id}-panel-${index}`;
-    panel.tabIndex = 0;
+    content.tabIndex = 0;
+    if (controls) panel.append(controls, content);
     if (modes.length > 1) {
       panel.setAttribute('role', 'tabpanel');
       panel.setAttribute('aria-labelledby', tab.id);
@@ -96,6 +117,12 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
       switch (event.key) {
         case 'ArrowLeft': next = (index - direction + modes.length) % modes.length; break;
         case 'ArrowRight': next = (index + direction + modes.length) % modes.length; break;
+        case 'ArrowUp':
+        case 'ArrowDown':
+          if (!modeColumns) return;
+          next = index + (event.key === 'ArrowUp' ? -modeColumns : modeColumns);
+          if (next < 0 || next >= modes.length) return;
+          break;
         case 'Home': next = 0; break;
         case 'End': next = modes.length - 1; break;
         default: return;
@@ -106,7 +133,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
     }, { signal });
     navigation.append(tab);
     sidebar.append(panel);
-    return { value, tab, panel };
+    return { value, tab, panel, controls, content };
   });
   navigation.addEventListener('focusout', event => {
     if (!(event.relatedTarget instanceof Node) || !navigation.contains(event.relatedTarget)) {
@@ -129,7 +156,13 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   function inspector(mode: T): HTMLElement {
     const entry = entries.find(candidate => candidate.value === mode);
     if (!entry) throw new Error(`Unknown lab workspace mode: ${mode}`);
-    return entry.panel;
+    return entry.content;
+  }
+
+  function inspectorControls(mode: T): HTMLElement {
+    const entry = entries.find(candidate => candidate.value === mode);
+    if (!entry?.controls) throw new Error(`No fixed controls for lab workspace mode: ${mode}`);
+    return entry.controls;
   }
 
   function setMode(mode: T): void {
@@ -137,7 +170,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
     const index = entries.findIndex(entry => entry.value === mode);
     if (index < 0) throw new Error(`Unknown lab workspace mode: ${mode}`);
     const active = workspace.ownerDocument.activeElement;
-    const restoreFocus = inspector(currentMode).contains(active) || navigation.contains(active);
+    const restoreFocus = entries.some(entry => entry.value === currentMode && entry.panel.contains(active)) || navigation.contains(active);
     currentMode = mode;
     showMode(mode);
     if (restoreFocus) entries[index].tab.focus();
@@ -154,7 +187,7 @@ export function createLabWorkspace<T extends string>(shell: PilotShell, options:
   shell.root.classList.add('p-has-lab-workspace');
   shell.stage.append(workspace);
   return {
-    viewport, toolbar, inspector, setMode,
+    viewport, toolbar, inspector, inspectorControls, setMode,
     fitClearance() {
       if (!toolbar.offsetHeight) return 0;
       return Math.max(0, viewport.getBoundingClientRect().bottom - toolbar.getBoundingClientRect().top + 8);

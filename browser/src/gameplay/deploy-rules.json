@@ -8,6 +8,6 @@
   "hexCapacity": 3,
   "baseMovement": 1,
   "crew": [
-    { "name": "Pawns", "id": "pawns", "sprite": "pawn", "color": "blue" }
+    { "name": "Warriors", "id": "warriors", "occupant": "blue-warriors" }
   ]
 }

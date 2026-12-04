@@ -1,4 +1,5 @@
 import { action, el, section, slider, type PilotController, type PilotShell } from '../pilot/ui';
+import { studyTitle } from '../pilot/title';
 import { viewBar } from '../pilot/view-hud';
 import { createGameCard } from '../pilot/game-card';
 import { createCharacterCard } from '../pilot/character-card';
@@ -41,8 +42,9 @@ export async function mountCharacterLab(shell: PilotShell): Promise<PilotControl
 
   shell.root.classList.add('p-character-lab');
   shell.stage.classList.add('view-hud-host');
-  shell.stage.setAttribute('aria-label', 'Character Lab preview');
-  shell.subject.append(el('h1', '', 'Character Lab'), el('p', 'p-muted', 'Compare animations and build asset variants.'));
+  const title = studyTitle('character-lab');
+  shell.stage.setAttribute('aria-label', `${title} preview`);
+  shell.subject.append(el('h1', '', title), el('p', 'p-muted', 'Compare animations and build asset variants.'));
   const settings = section('Appearance');
   const credit = el('p', 'p-muted');
   shell.toolsContent.append(settings, credit);

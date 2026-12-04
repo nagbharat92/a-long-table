@@ -1,7 +1,8 @@
 import { createLabToggle } from '../pilot/lab-workspace';
 import { action, choices, download, el, section, slider } from '../pilot/ui';
 import { compileArtworkMapping, makeReferenceGeometry } from './artwork-registration';
-import { artworkPixels, detectArtwork, meshAvailability, newArtworkStudy, reviewArtwork, type Display, type LibraryArtwork } from './artwork-study';
+import { artworkPixels, detectArtwork, meshAvailability, newArtworkStudy, reviewArtwork, seedDetectedArtwork,
+  validatePreparedArtwork, type Display, type LibraryArtwork } from './artwork-study';
 import { ARTWORK_DEPTH } from './modular-terrain';
 import { createMeshControls, type MeshView } from './mesh-controls';
 import { addressId, type Point, type Scene } from './geometry';
@@ -280,7 +281,11 @@ export function createTexturingInspector(
       return;
     }
     editor.close();
-    save(true);
+    if (!registrationBefore && !result.metadata.validation.requiresReview) {
+      seedDetectedArtwork(study);
+      if (validatePreparedArtwork(study).status === 'ready') study.deformation.method = 'mesh';
+      save(false);
+    } else save(true);
     updateDetectionStatus();
     styles.set(study.style);
     if (registrationBefore) {
@@ -297,10 +302,19 @@ export function createTexturingInspector(
     if (!quality) return;
     const review = quality.detection.review;
     const labels = correction?.mesh.landmarks.filter(landmark => review.includes(landmark.id)).map(landmark => landmark.label.toLowerCase()) ?? [];
-    detectionStatus.textContent = labels.length ? `Review: ${labels.join(', ')}.`
+    const status = labels.length ? `Review: ${labels.join(', ')}.`
       : !quality.validation.valid ? quality.validation.warnings[0] ?? 'Registration failed.'
         : quality.validation.requiresReview ? 'Review coverage and stretching.'
           : correction?.manual ? 'Manual correction saved.' : 'Detected. Inspect the result before use.';
+    const { contourSupport, materialSupport, cubeFront } = quality.detection.evidence ?? {};
+    const coverage = quality.validation.metrics?.alphaCoverage;
+    const percent = (fraction: number) => `${(fraction * 100).toFixed(1)}%`;
+    detectionStatus.textContent = [status,
+      contourSupport && `Weakest outline edge: ${percent(Math.min(...contourSupport))} support.`,
+      materialSupport && `Weakest top edge: ${percent(Math.min(...materialSupport))} support.`,
+      cubeFront?.scoreMargin !== undefined && `Front-edge score lead: ${percent(cubeFront.scoreMargin)}.`,
+      coverage !== undefined && `Canonical alpha coverage before padding: ${percent(coverage)}.`,
+    ].filter(Boolean).join(' ');
   }
 
   function refresh() {

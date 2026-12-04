@@ -80,7 +80,7 @@ function framing(page: Page) {
 test('the character card drags, cancels cleanly, and follows the previewed route into landing', async ({ page }) => {
   await page.goto('/#/gameplay');
   const scene = page.locator('.p-gameplay');
-  const sail = page.getByRole('button', { name: 'Pawns', exact: true });
+  const sail = page.getByRole('button', { name: 'Warriors', exact: true });
   const hand = page.getByRole('group', { name: 'Hand' });
   const status = scene.locator('p.p-sr-only[role="status"]');
   await expect(hand.locator('.sail-slot')).toHaveCount(4);
@@ -164,8 +164,8 @@ test('the selected person card loops idle after the pointer leaves', async ({ pa
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/#/gameplay');
   await page.mouse.move(1, 1);
-  const pick = page.getByRole('button', { name: 'Pawns', exact: true });
-  const card = page.getByRole('article', { name: 'Pawns', exact: true });
+  const pick = page.getByRole('button', { name: 'Warriors', exact: true });
+  const card = page.getByRole('article', { name: 'Warriors', exact: true });
   await expect(card).toBeVisible();
   await expect(card).not.toHaveAttribute('data-preview-clip', /.+/);
   await pick.hover();
@@ -183,7 +183,7 @@ test('the character card has a keyboard path and reduces movement when requested
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/gameplay');
-  const sail = page.getByRole('button', { name: 'Pawns', exact: true });
+  const sail = page.getByRole('button', { name: 'Warriors', exact: true });
   const status = page.locator('.p-gameplay p.p-sr-only[role="status"]');
   await sail.focus();
   await page.keyboard.press('Enter');
@@ -199,12 +199,35 @@ test('the character card has a keyboard path and reduces movement when requested
   await expect(sail).toHaveCount(0);
 });
 
-test('lands the Pawns, spends the card, and starts fresh on reload', async ({ page }) => {
+test('lands the Warriors, spends the card, and starts fresh on reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#/gameplay');
-  const card = page.getByRole('button', { name: 'Pawns', exact: true });
+  const card = page.getByRole('button', { name: 'Warriors', exact: true });
   const read = () => page.evaluate(() => window.__pilot!.snapshot() as {
     boatAt: { id: string }; crew: { id: string; shore?: string }[]; landing: { id: string; remaining: number }[];
+  });
+
+  test('inspects built tiles without changing sail targeting', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/#/gameplay');
+    const map = page.getByRole('img', { name: /Hex island/ });
+    await map.focus();
+    await map.press('Enter');
+    const card = page.getByRole('article', { name: 'Inspect' });
+    await expect(card.getByRole('heading', { name: 'Pasture' })).toBeVisible();
+    await card.getByRole('button', { name: 'Sheep', exact: true }).click();
+    await expect(card.locator('dd')).toHaveText(['resource', 'villagers', '3', 'neutral', 'livestock', 'None']);
+    await card.press('Escape');
+    await expect(map).toBeFocused();
+    const tower = await page.evaluate(() => {
+      const board = window.__pilot!.snapshot() as { hexes: { id: string; x: number; y: number; height: number }[] };
+      return window.__pilot!.worldToScreen!(board.hexes.find(hex => hex.id === '3,6')!);
+    });
+    await page.mouse.click(tower.x, tower.y);
+    await expect(card.getByRole('heading', { name: 'Stone tower' })).toBeVisible();
+    await page.getByRole('button', { name: 'Warriors', exact: true }).click();
+    await expect(card).toBeHidden();
+    await expect(page.locator('.p-gameplay')).toHaveAttribute('data-sail', 'aiming');
   });
   const tile = (id: string) => page.evaluate(id => {
     const board = window.__pilot!.snapshot() as { hexes: { id: string; x: number; y: number; height: number }[] };
@@ -226,7 +249,7 @@ test('lands the Pawns, spends the card, and starts fresh on reload', async ({ pa
   await page.mouse.click(beach.x, beach.y);
   await expect(card).toHaveCount(0);
   await expect(page.locator('.sail-hand .sail-slot')).toHaveCount(3);
-  expect(await read()).toMatchObject({ boatAt: { id: '13,8' }, crew: [{ id: 'pawns', shore: first.id }] });
+  expect(await read()).toMatchObject({ boatAt: { id: '13,8' }, crew: [{ id: 'warriors', shore: first.id }] });
   await expect(page.getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(card).toBeEnabled();

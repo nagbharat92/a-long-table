@@ -1,12 +1,17 @@
 import { getHex, hexDistance, GAMEPLAY_HEXES, type Hex, type HexId } from './board';
 import rules from './deploy-rules.json';
+import { tileOccupant } from '../components/tile-recipes';
 
 export { rules as deployRules };
 
-export type Person = (typeof rules.crew)[number] & { shore?: HexId; movement: number };
+export type Person = (typeof rules.crew)[number] & { sprite: string; color: string; shore?: HexId; movement: number };
 
 export function startingCrew(): Person[] {
-  return rules.crew.map(person => ({ ...person, movement: rules.baseMovement }));
+  return rules.crew.map(person => {
+    const actor = tileOccupant(person.occupant).actor;
+    if (!actor) throw new Error(`Missing crew actor: ${person.occupant}.`);
+    return { ...person, sprite: actor.sprite, color: actor.color, movement: rules.baseMovement };
+  });
 }
 
 export function landingTargets(boat: Hex, crew: readonly Person[]) {

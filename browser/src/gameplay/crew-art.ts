@@ -1,14 +1,17 @@
 import { createCharacterArt, drawAtlasFrame, loadCatalog, type Character, type Animation } from '../components/characters';
 import { el } from '../pilot/ui';
-import { deployRules } from './deploy';
+import { startingCrew } from './deploy';
+import { loadTileRecipeArt, tileOccupant } from '../components/tile-recipes';
 
-export type RiderArt = { unit: Character; layers: readonly HTMLImageElement[]; idle: Animation };
+export type IdleCharacterArt = { unit: Character; layers: readonly HTMLImageElement[]; idle: Animation };
 
 export async function loadCrewArt(signal: AbortSignal) {
   const artSource = createCharacterArt(await loadCatalog(signal));
-  const riders = new Map<string, RiderArt>();
-  const portraits = await Promise.all(deployRules.crew.map(async person => {
-    const { unit, layers, animation: idle } = await artSource.load(person.sprite, { color: person.color });
+  const riders = new Map<string, IdleCharacterArt>();
+  const tileRecipes = loadTileRecipeArt(artSource, signal);
+  const crew = Promise.all(startingCrew().map(async person => {
+    const { clip } = tileOccupant(person.occupant).actor!;
+    const { unit, layers, animation: idle } = await artSource.load(person.sprite, { color: person.color, clip });
     const frame = idle.frames[0];
     riders.set(person.id, { unit, layers, idle });
 
@@ -32,5 +35,6 @@ export async function loadCrewArt(signal: AbortSignal) {
     art.setAttribute('aria-hidden', 'true');
     return [person.id, art] as const;
   }));
-  return { portraits: new Map(portraits), riders };
+  const [portraits, recipeArt] = await Promise.all([crew, tileRecipes]);
+  return { portraits: new Map(portraits), riders, recipeArt };
 }

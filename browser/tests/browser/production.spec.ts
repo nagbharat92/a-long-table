@@ -42,13 +42,25 @@ test('production Home and every explorer family run from a project subpath', asy
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'a long table', exact: true })).toBeVisible();
   await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('.p-home-directory h2')).toHaveText(['V4', 'V3', 'V2', 'V1', 'Shared']);
-  await expect(page.locator('.p-home-card')).toHaveCount(18);
-  await expect(page.locator('.p-home-card img')).toHaveCount(18);
+  await expect(page.locator('.p-home-directory h2')).toHaveText(['V5', 'V4', 'V3', 'V2', 'V1', 'Shared']);
+  await expect(page.locator('.p-home-card')).toHaveCount(23);
+  await expect(page.locator('.p-home-card img')).toHaveCount(21);
   await expect(page.locator('.p-home-card img').first()).toBeVisible();
   await expect(page.locator('aside[data-parallel-preview]')).toHaveCount(0);
   expect(await page.evaluate(() => Object.hasOwn(window, '__longTable'))).toBe(false);
-  for (const mode of ['geometry-lab', 'gameplay', 'play', 'island', 'character', 'character-lab', 'foliage', 'navigation', 'ui']) {
+  await page.getByRole('link', { name: 'Art Lab', exact: true }).click();
+  await expect(page).toHaveURL(/\/a-long-table\/#\/art-lab$/);
+  await expect(page.getByRole('img', { name: 'Villager idle preview' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Villager on a grass tile' })).toBeVisible();
+  await page.goto('./#/world-art-lab');
+  await expect(page.getByRole('heading', { name: 'World Art Lab', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Grass 01', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Grass 09', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Grass 09', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Characters', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Villager', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Grass 09', exact: true })).toBeVisible();
+  for (const mode of ['geometry-lab', 'surface-lab', 'gameplay-tiles', 'gameplay', 'play', 'island', 'character', 'character-lab', 'foliage', 'navigation', 'ui']) {
     await page.goto(`./#/${mode}?paused=1`);
     await expect(page.locator('.pilot')).toHaveAttribute('data-route', mode);
     await expect(page.locator('.pilot')).toHaveAttribute('data-ready', 'true');

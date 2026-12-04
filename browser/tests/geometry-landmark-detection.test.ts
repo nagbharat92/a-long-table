@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { makeReferenceGeometry, processArtwork } from '../src/geometry-lab/artwork-registration';
 import { refineStructuralFront } from '../src/geometry-lab/front-vertex-refinement';
 import { buildElevatedArrangement, type Point } from '../src/geometry-lab/geometry';
 import { detectLandmarks, refineLandmarks } from '../src/geometry-lab/landmark-detection';
@@ -44,9 +45,46 @@ function asymmetricSlab(material = true, artifacts = false): ProjectionImage {
   return { width, height, rgba };
 }
 
+function paintedCube(mode: 'decorated' | 'ambiguous' | 'unpainted', depth = 2.5) {
+  const stamp = referenceAt(depth);
+  const image = rasterize(stamp.scene, stamp.frame);
+  const mesh = createLandmarkMesh(stamp, image)!;
+  const [back, right, front, left] = mesh.initial;
+  const lip = (x: number) => {
+    const side = x < front.x ? left : right;
+    return front.y + (side.y - front.y) * (x - front.x) / (side.x - front.x);
+  };
+  for (let y = .5; y < image.height; y++) for (let x = .5; x < image.width; x++) {
+    const i = 4 * (Math.floor(y) * image.width + Math.floor(x));
+    if (image.rgba[i + 3] < 128) {
+      if (mode === 'decorated' && x > left.x + 98 && x < left.x + 111) {
+        const rimY = left.y + (back.y - left.y) * (x - left.x) / (back.x - left.x);
+        if (rimY - y >= 0 && rimY - y < 15) image.rgba.set([99, 125, 68, 255], i);
+      }
+      continue;
+    }
+    const d = y - lip(x);
+    const taper = 1 - Math.abs(x - front.x) / (right.x - front.x);
+    if (mode === 'decorated') {
+      // Interior soil, flowers and stones plus a strong, continuous stripe down on the walls.
+      const soil = ((x - 440) / 113) ** 2 + ((y - 348) / 37) ** 2 < 1;
+      const flower = Math.hypot(x - 580, y - 360) < 14 || Math.hypot(x - 625, y - 457) < 8;
+      const stone = Math.hypot(x - 535, y - 480) < 22;
+      const color = d < 0 ? flower ? [244, 211, 206] : stone ? [125, 125, 131]
+        : soil ? [139, 94, 55] : [104, 132, 72]
+        : d < 54 * taper + 22 ? [119, 92, 63] : [64, 43, 29];
+      image.rgba.set(color, i);
+    } else {
+      const tone = mode === 'unpainted' ? 100 : d < -35 * taper ? 210 : d > 35 * taper ? 60 : 135;
+      image.rgba.fill(tone, i, i + 3);
+    }
+  }
+  return { image, mesh };
+}
+
 /** Decode the checked-in 8-bit RGBA fixtures without a browser, external tool or added dependency. */
-function worldArtwork(path: string): ProjectionImage {
-  const png = readFileSync(new URL('../src/world-art-lab/' + path, import.meta.url));
+function projectArtwork(path: string): ProjectionImage {
+  const png = readFileSync(new URL('../src/' + path, import.meta.url));
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
   expect([...png.subarray(24, 29)]).toEqual([8, 6, 0, 0, 0]);
   const chunks: Buffer[] = [];
@@ -72,6 +110,40 @@ function worldArtwork(path: string): ProjectionImage {
 }
 
 describe('Geometry Lab visual landmark detection', () => {
+  it('finds the decorated cube front rather than a stronger stripe on the walls', () => {
+    const { image, mesh } = paintedCube('decorated');
+    const result = detectLandmarks(image, mesh);
+    expect(result.review).toEqual([]);
+    expect(result.evidence?.cubeFront?.status).toBe('supported');
+    expect(Math.max(...errors(result.points!, mesh.initial))).toBeLessThan(9);
+  });
+
+  it('does not use the silhouette prior as a substitute for missing or ambiguous face evidence', () => {
+    for (const mode of ['unpainted', 'ambiguous'] as const) {
+      const { image, mesh } = paintedCube(mode);
+      const result = detectLandmarks(image, mesh);
+      expect(result.points).toBeUndefined();
+      expect(result.review).toEqual(['top-front']);
+      expect(result.evidence?.cubeFront?.status).toBe(mode === 'unpainted' ? 'unsupported' : 'ambiguous');
+    }
+  });
+
+  it('flags a shallow slab supplied against a full cube reference instead of forcing the cube projection', () => {
+    const { image } = paintedCube('decorated', .75);
+    const mesh = createLandmarkMesh(referenceAt(2.5), image)!;
+    const result = detectLandmarks(image, mesh);
+    expect(result.review).not.toEqual([]);
+    expect(result.evidence?.cubeFront?.status).toBe('incompatible-outline');
+  });
+
+  it.each(['pale-sand', 'golden-sand', 'mossy-bedrock'])('keeps bundled %s ready with foreshortened walls', name => {
+    const image = projectArtwork(`geometry-lab/island-artwork/${name}.png`);
+    const { metadata } = processArtwork(image, makeReferenceGeometry('square', 2.5));
+    expect(metadata.detection.evidence?.cubeFront?.status).toBe('supported');
+    expect(metadata.validation).toMatchObject({ valid: true, requiresReview: false });
+    expect(metadata.validation.metrics!.alphaCoverage).toBeGreaterThan(.98);
+  });
+
   it('uses the canonical rendered silhouette and face transitions, including shallow walls', () => {
     for (const depth of [.25, .75, 1.5]) {
       const stamp = referenceAt(depth);
@@ -159,7 +231,7 @@ describe('Geometry Lab visual landmark detection', () => {
     ['grass/grass-01.png', 260, 282],
     ['forest-terrain/forest-01.png', 264, 294],
   ] as const)('finds a reviewable mapping on checked-in artwork %s', (path, minLipY, maxLipY) => {
-    const image = worldArtwork(path), mesh = meshFor(image);
+    const image = projectArtwork(`world-art-lab/${path}`), mesh = meshFor(image);
     const result = detectLandmarks(image, mesh);
     expect(result.points).toHaveLength(7);
     const points = result.points!;

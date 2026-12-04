@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "characterId": "young-farmer",
+  "sheet": {
+    "size": [1536, 1100],
+    "sha256": "3db9ebc1c71f823b9e714a97c917ab91213276d35bf3303fceedc3651d438fab",
+    "validationAlphaMin": 2,
+    "faintAlphaReview": "The input is the scratch fixture from young-farmer-sheet-d-stage.py, which pins the archive SHA and translates only across an alpha-zero seam. Outside the reviewed rectangles are 752 pixels at alpha 1 and none at alpha 2 or higher. Crop edges also have no alpha 2 or higher. The threshold does not alter any pixel."
+  },
+  "poses": [
+    {
+      "id": "chop-windup",
+      "name": "Chop windup",
+      "crop": [101, 4, 417, 539],
+      "intent": "Upper left: raised axe in a wide stance. Include the whole axe and use both soles for the starting ground pivot, not the top of the axe for head scale.",
+      "preserve": [
+        { "label": "Raised axe head", "box": [111, 9, 224, 115], "solidPixels": 6435 },
+        { "label": "Raised handle above hands", "box": [142, 67, 210, 111], "solidPixels": 2269 }
+      ],
+      "registration": {
+        "root": { "x": 148, "y": 520 },
+        "leftFoot": { "x": 42, "y": 525 },
+        "rightFoot": { "x": 254, "y": 517 },
+        "head": { "x": 130, "y": 22, "width": 138, "height": 136 }
+      },
+      "scaleCorrection": 2.544,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "chop-impact",
+      "name": "Chop impact",
+      "crop": [490, 66, 982, 539],
+      "intent": "Upper middle: forward impact. Preserve the axe and all five disconnected wood chips. The rear boot is angled; its forefoot contact is an estimate.",
+      "preserve": [
+        { "label": "Impact axe head", "box": [865, 303, 970, 421], "solidPixels": 6889 },
+        { "label": "Far upper chip", "box": [926, 224, 967, 271], "solidPixels": 728 },
+        { "label": "Upper narrow chip", "box": [905, 230, 916, 256], "solidPixels": 194 },
+        { "label": "Middle narrow chip", "box": [882, 262, 893, 282], "solidPixels": 134 },
+        { "label": "Far right chip", "box": [958, 280, 976, 290], "solidPixels": 114 },
+        { "label": "Lower chip", "box": [884, 297, 894, 311], "solidPixels": 90 }
+      ],
+      "registration": {
+        "root": { "x": 176, "y": 457 },
+        "leftFoot": { "x": 58, "y": 462 },
+        "rightFoot": { "x": 295, "y": 452 },
+        "head": { "x": 204, "y": 8, "width": 135, "height": 142 }
+      },
+      "scaleCorrection": 2.437,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "chop-follow-through",
+      "name": "Chop follow-through",
+      "crop": [1010, 24, 1490, 538],
+      "intent": "Upper right: extended axe and relaxed expression. Keep both boots complete at the separating seam. Treat the tilted rear boot as bearing on the forefoot; review its contact in motion.",
+      "preserve": [
+        { "label": "Follow-through axe head", "box": [1400, 256, 1485, 373], "solidPixels": 6136 },
+        { "label": "Exposed axe handle", "box": [1355, 289, 1440, 330], "solidPixels": 2757 }
+      ],
+      "registration": {
+        "root": { "x": 167, "y": 499 },
+        "leftFoot": { "x": 57, "y": 506 },
+        "rightFoot": { "x": 277, "y": 491 },
+        "head": { "x": 89, "y": 7, "width": 155, "height": 137 }
+      },
+      "scaleCorrection": 2.526,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-reach",
+      "name": "Gather reach",
+      "crop": [101, 586, 442, 1014],
+      "intent": "Lower left: bend and reach with empty hands; the head tilts down. Both boots stay at the authored ground plane.",
+      "registration": {
+        "root": { "x": 126, "y": 414 },
+        "leftFoot": { "x": 51, "y": 421 },
+        "rightFoot": { "x": 201, "y": 407 },
+        "head": { "x": 184, "y": 7, "width": 151, "height": 152 }
+      },
+      "scaleCorrection": 2.276,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-pick",
+      "name": "Gather pick",
+      "crop": [571, 589, 866, 1016],
+      "intent": "Lower middle: deep squat with picked berries and leaves between both hands. The feet, not the lowered hands, establish the ground pivot.",
+      "preserve": [
+        { "label": "Picked berries and leaves", "box": [734, 853, 819, 936], "solidPixels": 7040 }
+      ],
+      "registration": {
+        "root": { "x": 152, "y": 413 },
+        "leftFoot": { "x": 74, "y": 420 },
+        "rightFoot": { "x": 230, "y": 406 },
+        "head": { "x": 115, "y": 7, "width": 160, "height": 153 }
+      },
+      "scaleCorrection": 2.261,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-hold",
+      "name": "Gather hold",
+      "crop": [1120, 577, 1367, 1093],
+      "intent": "Lower right: standing with gathered berries and leaves. Stage translation is +64 pixels in Y without changing the pose; keep the hair fringe above the tilted head and the faint fringe below the boot.",
+      "preserve": [
+        { "label": "Held berries and leaves", "box": [1277, 739, 1363, 812], "solidPixels": 4956 }
+      ],
+      "registration": {
+        "root": { "x": 124, "y": 496 },
+        "leftFoot": { "x": 80, "y": 500 },
+        "rightFoot": { "x": 168, "y": 492 },
+        "head": { "x": 7, "y": 8, "width": 152, "height": 138 }
+      },
+      "scaleCorrection": 2.507,
+      "offset": { "x": 0, "y": 0 }
+    }
+  ]
+}

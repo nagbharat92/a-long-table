@@ -24,7 +24,27 @@ An agent can supply all seven semantic estimates as `--estimates path/to/estimat
 
 The browser and CLI share `browser/src/geometry-lab/artwork-registration.ts`, which accepts decoded RGBA and a canonical reference, then returns a destination-to-source sampler and a report. Detection/refinement are separate pure operations in `landmark-detection.ts`; the manual editor compiles through the same shared mapping validator. Neither path mutates the input image. The original, Registered and Corrected views remain separate; no uniform offset or scale is applied to Corrected.
 
+## Full cube registration
+
+Geometry Lab imports square artwork against its 2.5 × 2.5 × 2.5 source cube. The browser decodes at the PNG's original size without cropping or resizing it. Only detection samples a working image bounded to 640 pixels on the long side; reported coordinates are mapped back to source pixels. The projection correction and layer clipping still sample the original image, and a 1-unit block still clips the reference rather than stretching it.
+
+The original plain and decorated grass cubes both supported all six alpha edges, but the decorated import stopped at “More than one material transition could be the front top edge.” This was a false ambiguity in the unrestricted color search, not an alpha, image normalization, mesh, or coverage failure. Interior color and wall ridges could compete with the true edge because the search did not require the two lines to meet the fitted top side corners. The previous structural refinement could not help: it required the material search to return a point first.
+
+For deep references, detection estimates the front-top neighborhood by closing the top parallelogram from the fitted silhouette. It checks that prediction against the base tip and the two fitted wall vectors, and checks the visible wall-to-top ratio against the reference. Candidate lines must extend back to their respective outer top corners and have distributed image support on both sides. The score favors intersections near the silhouette prediction, but the prediction alone cannot produce a landmark. Comparable, separated edges, weak evidence, or an incompatible outline still require review. The shallower reference and externally supplied estimate workflows retain their previous local refinement behavior.
+
+Under **Texturing → Advanced corrections → Landmark Correction**, inspect the weakest outline and top-edge sample support, the lead over the next distinct candidate when available, and sampled canonical alpha coverage before edge padding. Scores are heuristic, not confidence probabilities. The CLI exposes the same evidence under `detection.evidence`, including the predicted and competing intersection and outline agreement when available. Ready status still requires the continuous mesh and its separate rendered coverage check with the existing padding rules. Saved imports and manual traces are not migrated on open. To retry an old failed import with no structural record, select it and choose **Auto-detect landmarks**; a supported result is prepared for composition.
+
+| 2.5-unit source artwork | Automatic result | Sampled canonical alpha coverage before padding |
+|---|---|---:|
+| Plain grass, `Isometric Grassy Earth Terrain Cube.png` | Ready before and after | 98.97% → 98.97% |
+| Grass with exposed soil and embedded stones, `Isometric Grassy Terrain Cube.png` | No mapping → Ready | Not measured → 99.16% |
+| Bundled Pale Sand / Golden Sand / Mossy Bedrock | All Ready | 99.06% / 99.04% / 98.95% |
+
+Headless Edge verified both original grass PNGs in the existing Lab: single cube, uniform and mixed 3 × 3 compositions, and a raised mixed stack at 0.5-, 1- and 2.5-unit block heights. Set `GEOMETRY_CUBE_FIXTURES` to the directory containing the two named PNGs to run `npm run test:browser -- geometry-artwork-robustness.spec.ts` against a built preview. The originals are not checked into the test suite. Unit fixtures cover decorations, competing transitions, missing face evidence and mismatched depth. The available older forest, snow and mixed-terrain sheets do not establish coverage for those categories at this cube projection. There was no standalone cube with flowers; flower coverage here is synthetic.
+
 ## Detector and observed results
+
+The observations below are for the earlier shallow-slab pipeline and references, not the full-depth cube imports above.
 
 The square detector looks for the dominant connected alpha region, then robustly fits six exterior lines within angle and position ranges suggested by the canonical silhouette. It intersects those lines to recover the exterior landmarks rather than mapping a bounding box. It fits two interior color-transition lines independently to recover `top-front`, not the alpha tip at `base-front`. Refinement restricts those searches to neighborhoods around externally supplied landmarks. Weak edge support triggers review; missing lines or competing front edges can cause the detector to abstain. Rounded lips, tall protrusions and stylized shading remain ambiguous, and seven points cannot recover overhangs or align an entire organic edge.
 

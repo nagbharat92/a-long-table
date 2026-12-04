@@ -44,10 +44,12 @@ Design the form before adding noise. Build shared components from one source, no
 - For UI, share actual components, tokens, styles, and behavior: viewport and navigation, sidebar and accordions, seed controls, buttons, sliders, selects, checkboxes, status, loading, and errors. A showcase imports the same source as the demos using it. Cover real rest, hover, pressed, selected, focused, and disabled states where applicable, plus keyboard use, visible focus, and reduced-motion fallbacks. Loading is indeterminate unless progress can actually be measured.
 - Keep the game view primary. Put camera and viewport controls by the view, and feature settings under the thing they control. Where the canvas extends behind a sidebar, keep Fit, the camera pivot, and pointer interaction tied to the unobstructed view; using the panel must not move or sculpt the scene behind it.
 - Adopt a shared change deliberately if it affects other in-scope consumers. Check at least one other affected consumer. If a demo needs a pinned baseline for comparison or compatibility, pin and document it instead of silently switching it to a new source.
+- Treat responsiveness as part of the demo baseline. Follow the [interactive performance preflight](../../../design-bible/03-development-tools/lab-workspace.md#interactive-performance) for new demos and changes to their hot paths; reuse the shared scheduler for expensive demand-rendered previews.
 
 ## Make the system easy to art-direct
 
 - For Contours graph work, follow the [Terrain node creation skill](../terrain-node-creation/SKILL.md): expose real node parameters, explain each below its control, and export the whole setup.
+- For character production sheets and pose manifests, follow the [character asset preparation skill](../character-asset-preparation/SKILL.md). Keep pixel extraction outside Character Lab.
 
 - Expose a small set of live controls with visible, named outcomes: launch distance in world units, shelf height, or wet-edge distortion. Use ranges that communicate the effect, with useful contrast at gameplay distance and safe limits. If the effect barely reads, widen the useful range or hide the control. Don't expose every noise octave or implementation detail.
 - Keep independent properties independent: a stain-height control does not move the sea; opacity does not change geometry. Make dependencies visible. Disable inapplicable controls instead of pretending they work. Update only the systems the setting affects; changing the camera or layout should not regenerate the same seeds.

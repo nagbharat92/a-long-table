@@ -1,0 +1,386 @@
+{
+  "id": "young-farmer",
+  "name": "Young Farmer",
+  "masterPose": "idle",
+  "pixelsPerUnit": 512,
+  "worldScale": 1,
+  "mirrored": false,
+  "poses": [
+    {
+      "id": "idle",
+      "name": "Idle",
+      "source": "young-farmer-idle.png",
+      "width": 1024,
+      "height": 1536,
+      "registration": {
+        "root": { "x": 553, "y": 1482 },
+        "leftFoot": { "x": 446, "y": 1498 },
+        "rightFoot": { "x": 660, "y": 1466 },
+        "head": { "x": 295, "y": 8, "width": 366, "height": 346 }
+      },
+      "scaleCorrection": 1,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "idle-candidate",
+      "name": "Idle candidate",
+      "source": "young-farmer-idle-candidate.png",
+      "width": 188,
+      "height": 495,
+      "registration": {
+        "root": { "x": 98, "y": 483 },
+        "leftFoot": { "x": 67, "y": 487 },
+        "rightFoot": { "x": 129, "y": 479 },
+        "head": { "x": 10, "y": 6, "width": 128, "height": 118 }
+      },
+      "scaleCorrection": 2.932,
+      "offset": { "x": 0, "y": 0 },
+      "candidate": true
+    },
+    {
+      "id": "walking",
+      "name": "Walking",
+      "source": "young-farmer-walking.png",
+      "width": 282,
+      "height": 492,
+      "registration": {
+        "root": { "x": 133, "y": 478 },
+        "leftFoot": { "x": 66, "y": 475 },
+        "rightFoot": { "x": 198, "y": 482, "active": false },
+        "head": { "x": 77, "y": 9, "width": 133, "height": 114 }
+      },
+      "scaleCorrection": 3.035,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "running",
+      "name": "Running",
+      "source": "young-farmer-running.png",
+      "width": 349,
+      "height": 422,
+      "registration": {
+        "root": { "x": 182, "y": 407 },
+        "leftFoot": { "x": 19, "y": 384, "active": false },
+        "rightFoot": { "x": 240, "y": 407 },
+        "head": { "x": 165, "y": 8, "width": 143, "height": 119 }
+      },
+      "scaleCorrection": 2.908,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "carrying",
+      "name": "Carrying",
+      "source": "young-farmer-carrying.png",
+      "width": 269,
+      "height": 514,
+      "registration": {
+        "root": { "x": 106, "y": 497 },
+        "leftFoot": { "x": 67, "y": 502 },
+        "rightFoot": { "x": 144, "y": 492 },
+        "head": { "x": 10, "y": 4, "width": 128, "height": 115 }
+      },
+      "scaleCorrection": 3.009,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "resting",
+      "name": "Resting",
+      "source": "young-farmer-resting.png",
+      "width": 393,
+      "height": 437,
+      "registration": {
+        "root": { "x": 208, "y": 417 },
+        "leftFoot": { "x": 252, "y": 425 },
+        "rightFoot": { "x": 344, "y": 413 },
+        "head": { "x": 130, "y": 12, "width": 146, "height": 122 }
+      },
+      "scaleCorrection": 2.836,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "alert",
+      "name": "Alert",
+      "source": "young-farmer-alert.png",
+      "width": 314,
+      "height": 524,
+      "registration": {
+        "root": { "x": 130, "y": 504 },
+        "leftFoot": { "x": 50, "y": 510 },
+        "rightFoot": { "x": 210, "y": 498 },
+        "head": { "x": 75, "y": 10, "width": 135, "height": 117 }
+      },
+      "scaleCorrection": 2.957,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "welcome",
+      "name": "Welcome",
+      "source": "young-farmer-welcome.png",
+      "width": 401,
+      "height": 505,
+      "registration": {
+        "root": { "x": 177, "y": 493 },
+        "leftFoot": { "x": 134, "y": 497 },
+        "rightFoot": { "x": 220, "y": 490 },
+        "head": { "x": 86, "y": 7, "width": 136, "height": 121 }
+      },
+      "scaleCorrection": 2.86,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "offer",
+      "name": "Offer",
+      "source": "young-farmer-offer.png",
+      "width": 305,
+      "height": 489,
+      "registration": {
+        "root": { "x": 99, "y": 479 },
+        "leftFoot": { "x": 62, "y": 482 },
+        "rightFoot": { "x": 136, "y": 476 },
+        "head": { "x": 87, "y": 8, "width": 138, "height": 123 }
+      },
+      "scaleCorrection": 2.813,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "explain",
+      "name": "Explain",
+      "source": "young-farmer-explain.png",
+      "width": 318,
+      "height": 503,
+      "registration": {
+        "root": { "x": 133, "y": 493 },
+        "leftFoot": { "x": 86, "y": 497 },
+        "rightFoot": { "x": 180, "y": 490 },
+        "head": { "x": 31, "y": 7, "width": 131, "height": 118 }
+      },
+      "scaleCorrection": 2.932,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "consider",
+      "name": "Consider",
+      "source": "young-farmer-consider.png",
+      "width": 233,
+      "height": 507,
+      "registration": {
+        "root": { "x": 130, "y": 494 },
+        "leftFoot": { "x": 77, "y": 497 },
+        "rightFoot": { "x": 183, "y": 491 },
+        "head": { "x": 8, "y": 10, "width": 138, "height": 122 }
+      },
+      "scaleCorrection": 2.836,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "refuse",
+      "name": "Refuse",
+      "source": "young-farmer-refuse.png",
+      "width": 263,
+      "height": 506,
+      "registration": {
+        "root": { "x": 132, "y": 494 },
+        "leftFoot": { "x": 82, "y": 498 },
+        "rightFoot": { "x": 182, "y": 490 },
+        "head": { "x": 8, "y": 5, "width": 144, "height": 120 }
+      },
+      "scaleCorrection": 2.883,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "celebrate",
+      "name": "Celebrate",
+      "source": "young-farmer-celebrate.png",
+      "width": 250,
+      "height": 507,
+      "registration": {
+        "root": { "x": 119, "y": 496 },
+        "leftFoot": { "x": 67, "y": 499 },
+        "rightFoot": { "x": 172, "y": 493 },
+        "head": { "x": 6, "y": 5, "width": 145, "height": 127 }
+      },
+      "scaleCorrection": 2.724,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "digging",
+      "name": "Digging",
+      "source": "young-farmer-digging.png",
+      "width": 404,
+      "height": 477,
+      "registration": {
+        "root": { "x": 128, "y": 466 },
+        "leftFoot": { "x": 39, "y": 470 },
+        "rightFoot": { "x": 221, "y": 464 },
+        "head": { "x": 197, "y": 7, "width": 153, "height": 163 }
+      },
+      "scaleCorrection": 2.123,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gathering",
+      "name": "Gathering",
+      "source": "young-farmer-gathering.png",
+      "width": 449,
+      "height": 391,
+      "registration": {
+        "root": { "x": 120, "y": 378 },
+        "leftFoot": { "x": 57, "y": 379 },
+        "rightFoot": { "x": 178, "y": 372, "active": false },
+        "head": { "x": 150, "y": 7, "width": 157, "height": 154 }
+      },
+      "scaleCorrection": 2.247,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "carrying-logs",
+      "name": "Carrying logs",
+      "source": "young-farmer-carrying-logs.png",
+      "width": 335,
+      "height": 488,
+      "registration": {
+        "root": { "x": 141, "y": 480 },
+        "leftFoot": { "x": 65, "y": 481 },
+        "rightFoot": { "x": 270, "y": 464, "active": false },
+        "head": { "x": 14, "y": 7, "width": 140, "height": 126 }
+      },
+      "scaleCorrection": 2.746,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "hammering",
+      "name": "Hammering",
+      "source": "young-farmer-hammering.png",
+      "width": 400,
+      "height": 459,
+      "registration": {
+        "root": { "x": 132, "y": 442 },
+        "leftFoot": { "x": 48, "y": 435 },
+        "rightFoot": { "x": 194, "y": 448 },
+        "head": { "x": 146, "y": 7, "width": 146, "height": 152 }
+      },
+      "scaleCorrection": 2.276,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "fishing",
+      "name": "Fishing",
+      "source": "young-farmer-fishing.png",
+      "width": 432,
+      "height": 491,
+      "registration": {
+        "root": { "x": 148, "y": 466 },
+        "leftFoot": { "x": 208, "y": 483 },
+        "rightFoot": { "x": 296, "y": 470 },
+        "head": { "x": 36, "y": 18, "width": 146, "height": 135 }
+      },
+      "scaleCorrection": 2.563,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "watering",
+      "name": "Watering",
+      "source": "young-farmer-watering.png",
+      "width": 450,
+      "height": 500,
+      "registration": {
+        "root": { "x": 90, "y": 483 },
+        "leftFoot": { "x": 67, "y": 490 },
+        "rightFoot": { "x": 126, "y": 478 },
+        "head": { "x": 124, "y": 8, "width": 131, "height": 135 }
+      },
+      "scaleCorrection": 2.563,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "chop-windup",
+      "name": "Chop windup",
+      "source": "young-farmer-chop-windup.png",
+      "width": 316,
+      "height": 535,
+      "registration": {
+        "root": { "x": 148, "y": 520 },
+        "leftFoot": { "x": 42, "y": 525 },
+        "rightFoot": { "x": 254, "y": 517 },
+        "head": { "x": 130, "y": 22, "width": 138, "height": 136 }
+      },
+      "scaleCorrection": 2.544,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "chop-impact",
+      "name": "Chop impact",
+      "source": "young-farmer-chop-impact.png",
+      "width": 492,
+      "height": 473,
+      "registration": {
+        "root": { "x": 176, "y": 457 },
+        "leftFoot": { "x": 58, "y": 462 },
+        "rightFoot": { "x": 295, "y": 452 },
+        "head": { "x": 204, "y": 8, "width": 135, "height": 142 }
+      },
+      "scaleCorrection": 2.437,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "chop-follow-through",
+      "name": "Chop follow-through",
+      "source": "young-farmer-chop-follow-through.png",
+      "width": 480,
+      "height": 514,
+      "registration": {
+        "root": { "x": 167, "y": 499 },
+        "leftFoot": { "x": 57, "y": 506 },
+        "rightFoot": { "x": 277, "y": 491 },
+        "head": { "x": 89, "y": 7, "width": 155, "height": 137 }
+      },
+      "scaleCorrection": 2.526,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-reach",
+      "name": "Gather reach",
+      "source": "young-farmer-gather-reach.png",
+      "width": 341,
+      "height": 428,
+      "registration": {
+        "root": { "x": 126, "y": 414 },
+        "leftFoot": { "x": 51, "y": 421 },
+        "rightFoot": { "x": 201, "y": 407 },
+        "head": { "x": 184, "y": 7, "width": 151, "height": 152 }
+      },
+      "scaleCorrection": 2.276,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-pick",
+      "name": "Gather pick",
+      "source": "young-farmer-gather-pick.png",
+      "width": 295,
+      "height": 427,
+      "registration": {
+        "root": { "x": 152, "y": 413 },
+        "leftFoot": { "x": 74, "y": 420 },
+        "rightFoot": { "x": 230, "y": 406 },
+        "head": { "x": 115, "y": 7, "width": 160, "height": 153 }
+      },
+      "scaleCorrection": 2.261,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "gather-hold",
+      "name": "Gather hold",
+      "source": "young-farmer-gather-hold.png",
+      "width": 247,
+      "height": 516,
+      "registration": {
+        "root": { "x": 124, "y": 496 },
+        "leftFoot": { "x": 80, "y": 500 },
+        "rightFoot": { "x": 168, "y": 492 },
+        "head": { "x": 7, "y": 8, "width": 152, "height": 138 }
+      },
+      "scaleCorrection": 2.507,
+      "offset": { "x": 0, "y": 0 }
+    }
+  ]
+}

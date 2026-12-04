@@ -5,8 +5,10 @@
   width: 100%; height: 100%; overflow: clip; touch-action: none; background: #376077;
   cursor: var(--deploy-pointer), auto;
 }
+.p-gameplay-tiles .p-stage { cursor: auto; background: var(--game-deep); }
 .gameplay-map { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gameplay-map:focus-visible { outline-offset: -3px; }
+.p-gameplay .p-tile-inspector { position: absolute; z-index: 20; inset: 12px 12px auto auto; width: min(250px, calc(100% - 24px)); }
 .sail-hand {
   --sail-width: clamp(100px, min(17vw, 20dvh), 176px);
   --hand-tuck: calc(var(--sail-width) * .3);
@@ -49,28 +51,33 @@
   > .sail-slot:not(:hover) {
   --fan-compression: -.022;
 }
-.sail-hand:has(.sail-pick[aria-pressed='true']) > .sail-empty,
-[data-sail='deployed'] .sail-hand:not(.sail-hand-spent) > .sail-empty {
+.sail-hand:has(.sail-pick[aria-pressed='true']) > .sail-empty {
   --fan-compression: -.045;
 }
+.sail-empty { --discard-turn: 4.5deg; }
+.sail-empty:first-child { --discard-turn: -4.5deg; }
+[data-sail='deployed'] .sail-hand:not(.sail-hand-spent) > .sail-empty {
+  pointer-events: none;
+  --fan-compression: -.045;
+  transition: transform 410ms cubic-bezier(.18,.65,.3,1);
+}
 .sail-hand-spent { grid-template-columns: repeat(3, var(--hand-pitch)); }
-.sail-hand-spent .sail-slot:nth-child(1) { --fan-index: -2; --fan-shift: .5; }
-.sail-hand-spent .sail-slot:nth-child(2) { --fan-index: 0; --fan-shift: -.5; }
-.sail-hand-spent .sail-slot:nth-child(3) { --fan-index: 2; --fan-shift: -.5; }
+.sail-hand-spent .sail-slot:nth-child(1) { --fan-index: -2; --old-fan-index: -3; --fan-shift: -.5; }
+.sail-hand-spent .sail-slot:nth-child(2) { --fan-index: 0; --old-fan-index: 1; --fan-shift: .5; }
+.sail-hand-spent .sail-slot:nth-child(3) { --fan-index: 2; --old-fan-index: 3; --fan-shift: .5; }
 @media (prefers-reduced-motion: no-preference) {
   .sail-hand-spent .sail-slot {
-    animation: sail-settle 320ms cubic-bezier(.25,.65,.3,1);
+    animation: sail-settle 320ms cubic-bezier(.4,0,.2,1);
     transition-duration: 320ms;
+    transition-timing-function: cubic-bezier(.4,0,.2,1);
   }
 }
 @keyframes sail-settle {
   from {
     translate: calc(var(--fan-shift) * var(--hand-pitch)
-      - (var(--fan-index) + var(--old-fan-offset)) * .045 * var(--sail-width));
+      - var(--old-fan-index) * .045 * var(--sail-width));
   }
 }
-.sail-hand-spent .sail-slot:first-child { --old-fan-offset: -1; }
-.sail-hand-spent .sail-slot:not(:first-child) { --old-fan-offset: 1; }
 [data-sail='ready'] .sail-slot:is(:hover, :focus-within),
 [data-sail='sailing'] .sail-filled,
 [data-sail='landing'] .sail-filled:is(:hover, :focus-within),
@@ -92,6 +99,14 @@
 [data-sail='aiming'] .sail-pick { cursor: var(--deploy-pointer), grabbing; }
 [data-sail='aiming'] .sail-empty, [data-sail='sailing'] .sail-empty,
 [data-sail='landing'] .sail-empty { pointer-events: none; transform: translateY(calc(var(--dip) + 22px)) rotate(var(--tilt)); filter: grayscale(1); }
+[data-sail='deployed'] .sail-hand:not(.sail-hand-spent) .sail-empty {
+  transform: translateY(calc(var(--dip) + 22px)) rotate(calc(var(--tilt) + var(--discard-turn)));
+  filter: grayscale(1);
+}
+[data-sail='deployed'] .sail-hand-spent .sail-empty { pointer-events: auto; }
+[data-sail='deployed'] .sail-hand-spent .sail-empty:hover {
+  transform: translateY(calc(2px - var(--hand-tuck)));
+}
 [data-sail]:not([data-sail='sailing']) .sail-filled:has(.sail-pick[aria-pressed='true']) {
   transform: translateY(calc(-1 * var(--hand-tuck) - 18px)) scale(1.05);
   z-index: 3;

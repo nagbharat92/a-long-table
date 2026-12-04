@@ -95,6 +95,12 @@ export function reviewArtwork(study: ArtworkStudy) {
   study.diagnostic = study.quality.validation.warnings[0];
 }
 
+export function seedDetectedArtwork(study: ArtworkStudy) {
+  const { image, binding, correction } = study;
+  if (!image || !binding || !correction || study.landmarkRegistration || !study.quality?.validation.valid) return;
+  study.landmarkRegistration = createLandmarkRegistration(binding.reference, image, study.values, correction);
+}
+
 /** Prepare a decoded image against its authored reference, leaving uncertain warps inactive. */
 export function prepareArtwork(study: ArtworkStudy, spec: ReferenceGeometrySpec): void {
   const image = study.image!;
@@ -109,12 +115,8 @@ export function prepareArtwork(study: ArtworkStudy, spec: ReferenceGeometrySpec)
     validatePreparedArtwork(study);
     return;
   }
-  const detection = detectArtwork(study);
-  const correction = study.correction;
-  const seed = detection?.points && correction ? { mesh: correction.mesh, points: detection.points } : undefined;
-  if (seed) {
-    study.landmarkRegistration = createLandmarkRegistration(study.binding!.reference, image, study.values, seed);
-  }
+  detectArtwork(study);
+  seedDetectedArtwork(study);
   if (validatePreparedArtwork(study).status === 'ready') study.deformation.method = 'mesh';
   else study.style = 'registered';
 }

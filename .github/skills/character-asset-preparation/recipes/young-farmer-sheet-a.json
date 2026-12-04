@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "characterId": "young-farmer",
+  "sheet": {
+    "size": [1536, 1024],
+    "sha256": "7d54764dae89deb37d9b7c3b4b2d6407be8a8f946b08e78bf5e779a792bf0e32",
+    "validationAlphaMin": 3,
+    "faintAlphaReview": "Sheet A has a low-alpha fringe around poses and fine speckling in the gutters. The reviewed rectangles retain all alpha >= 3. Outside the rectangles there are 2802 pixels at alpha 1 and 8 at alpha 2; no pixel within a rectangle is altered."
+  },
+  "poses": [
+    {
+      "id": "idle-candidate",
+      "name": "Idle candidate",
+      "crop": [232, 3, 420, 498],
+      "intent": "Upper left: standing idle from Sheet A, not a replacement for the canonical idle.",
+      "registration": {
+        "root": { "x": 98, "y": 483 },
+        "leftFoot": { "x": 67, "y": 487 },
+        "rightFoot": { "x": 129, "y": 479 },
+        "head": { "x": 10, "y": 6, "width": 128, "height": 118 }
+      },
+      "scaleCorrection": 2.932,
+      "offset": { "x": 0, "y": 0 },
+      "candidate": true
+    },
+    {
+      "id": "walking",
+      "name": "Walking",
+      "crop": [613, 7, 895, 499],
+      "intent": "Upper middle: walking with the rear boot near contact and the tilted forward boot lifted.",
+      "registration": {
+        "root": { "x": 133, "y": 478 },
+        "leftFoot": { "x": 66, "y": 475 },
+        "rightFoot": { "x": 198, "y": 482, "active": false },
+        "head": { "x": 77, "y": 9, "width": 133, "height": 114 }
+      },
+      "scaleCorrection": 3.035,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "running",
+      "name": "Running",
+      "crop": [1015, 38, 1364, 460],
+      "intent": "Upper right: running with the rear boot raised and the forward boot as the starting contact.",
+      "registration": {
+        "root": { "x": 182, "y": 407 },
+        "leftFoot": { "x": 19, "y": 384, "active": false },
+        "rightFoot": { "x": 240, "y": 407 },
+        "head": { "x": 165, "y": 8, "width": 143, "height": 119 }
+      },
+      "scaleCorrection": 2.908,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "carrying",
+      "name": "Carrying",
+      "crop": [222, 501, 491, 1015],
+      "intent": "Lower left: keep the complete crate and its contents with the carrying figure.",
+      "preserve": [
+        { "label": "Crate face", "box": [361, 694, 476, 784], "solidPixels": 10350 }
+      ],
+      "registration": {
+        "root": { "x": 106, "y": 497 },
+        "leftFoot": { "x": 67, "y": 502 },
+        "rightFoot": { "x": 144, "y": 492 },
+        "head": { "x": 10, "y": 4, "width": 128, "height": 115 }
+      },
+      "scaleCorrection": 3.009,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "resting",
+      "name": "Resting",
+      "crop": [546, 581, 939, 1018],
+      "intent": "Lower middle: keep the rock and its plants; the root sits beneath the seated figure rather than on the rock's outside edge.",
+      "preserve": [
+        { "label": "Rock below the seated figure", "box": [589, 920, 650, 990], "solidPixels": 4070 }
+      ],
+      "registration": {
+        "root": { "x": 208, "y": 417 },
+        "leftFoot": { "x": 252, "y": 425 },
+        "rightFoot": { "x": 344, "y": 413 },
+        "head": { "x": 130, "y": 12, "width": 146, "height": 122 }
+      },
+      "scaleCorrection": 2.836,
+      "offset": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "alert",
+      "name": "Alert",
+      "crop": [1034, 493, 1348, 1017],
+      "intent": "Lower right: all three detached red alert marks are intentional and remain in the crop, outside the head bound.",
+      "preserve": [
+        { "label": "Upper red alert mark", "box": [1257, 503, 1283, 524], "solidPixels": 214 },
+        { "label": "Middle red alert mark", "box": [1270, 524, 1300, 549], "solidPixels": 252 },
+        { "label": "Lower red alert mark", "box": [1271, 554, 1300, 570], "solidPixels": 196 }
+      ],
+      "registration": {
+        "root": { "x": 130, "y": 504 },
+        "leftFoot": { "x": 50, "y": 510 },
+        "rightFoot": { "x": 210, "y": 498 },
+        "head": { "x": 75, "y": 10, "width": 135, "height": 117 }
+      },
+      "scaleCorrection": 2.957,
+      "offset": { "x": 0, "y": 0 }
+    }
+  ]
+}

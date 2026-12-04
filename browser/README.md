@@ -1,5 +1,7 @@
 # a long table: browser edition
 
+This runbook describes commands, existing routes, and dated study baselines. For intended game design and new world specifications, see the [Design Bible](../design-bible/README.md). Historical study settings below do not change the new geometry contract or supersede the [current game design overrides](../design-bible/05-game-design/current-overrides.md).
+
 Browser tabs use demo-only names through `pilot/title.ts` and the route directory
 (for example **Island Explorer**), without a project-name suffix. Future demos get
 readable defaults. This does not change rendering or held-preview update behavior.
@@ -33,13 +35,137 @@ Home and Play are not study shells.
 
 Browser-native game using Phaser 4.2.1, TypeScript and Vite. Navigation uses EasyStar 0.4.4 directly, not an older Phaser plugin. All game systems run in the browser.
 
+## Add a sprite to Art Lab
+
+Name sheets `<character>-<state>-sheet.png` (for example `villager-chop-sheet.png`). The importer uses lowercase, hyphenated IDs and writes `<character>-<state>-1.png` onward plus `<character>-<state>.json` in `src/art-lab/art/`. The project uses these extracted frames and does not depend on the input sheets in Downloads. The importer refreshes `catalog.generated.ts` so a browser refresh picks up new files without restarting the server.
+
+From `browser/`, run the importer with Python and Pillow. Provide the ground anchor in **each frame's local coordinates**, left to right. Use the center of the planted sole for idle. For a walk cycle, keep the anchor at the body's ground reference so the feet can travel instead of snapping each step to center.
+
+```sh
+python3 scripts/import-art-lab-sprite.py /path/to/baker.png \
+  --id baker --label "Baker" --feet 271,623 276,628 265.5,610 270.5,623
+```
+
+The importer accepts transparent horizontal strips with four, five, or eight 543 × 724 cells (2172, 2715, or 4344 pixels wide). It keeps the source untouched, writes numbered PNGs plus a metadata file in `src/art-lab/art/`, and refuses to overwrite an existing clip. Supply `--frame-ms` for playback timing; four-frame idle uses the Pawn's timing by default. Use `--head-y` if stray opaque pixels throw off the first-frame crown measurement. [Art Lab](http://localhost:5185/#/art-lab) shows each clip for the selected character as a State tile; Idle is the default when present. The tile opens at **1.5×** with one character; groups reuse the game's guard-post positions and phase offsets. The previews loop in place and do not register sprites in Gameplay.
+
+For cross-clip alignment, give Idle and each new clip `--register FRAME,CROWN_Y,CHIN_X,CHIN_Y`, measured on the chosen one-based entry frame. Use a still or planted pose. Art Lab matches head scale and horizontal placement to Idle, keeps the authored ground anchors, and rotates playback to the entry frame without dropping any poses. **Overlay Idle** shows the result in the main preview; an alignment warning flags large differences between the chin and ground after scaling. This adjusts how the sprites are drawn, not the PNGs.
+
 ## Geometry Lab
 
 [Geometry Lab](http://127.0.0.1:5185/#/geometry-lab) shares one terrain across Geometry, Texturing and Composition. **Block Height** sets the thickness of a flat block and the target height of layers in a stack. **Import PNGs** prepares artwork against the fixed 2.50-unit source geometry. In **Composition**, choose artwork for the Top, Middle and Bottom of a **Terrain Set**. **Apply to all** fills the layout when one complete compatible set is available; **Shuffle sets** redistributes whole sets when there are two or more. You can also click a tile to apply the selected set to that column. New tiles inherit the selected complete compatible set. Artwork, corrections and set definitions are saved locally; layout, column assignments and view state reset on refresh.
 
 Open **Texturing → Advanced corrections** for landmark edits, mesh and coverage settings, canonical reference export and edge diagnostics. Geometry guides and Smooth normals start off. See the [Geometry Lab scope](../design-bible/03-development-tools/geometry-lab.md) and the [single-asset CLI](../design-bible/02-art-pipeline/asset-registration.md).
 
-[Surface Lab](http://127.0.0.1:5185/#/surface-lab) is linked alongside Geometry Lab in Shared. It uses the same registered grass on a flat 7 × 7 grid and compares Uniform, Tile Noise and World Noise independently. Use Show mask on either noise tab to inspect the field; turn the effect off to compare the original. Each tab keeps its settings until reload. See the [Surface Lab experiments](../design-bible/03-development-tools/surface-lab.md).
+[Surface Lab](http://127.0.0.1:5185/#/surface-lab) is linked alongside Geometry Lab in V5. It uses the same registered grass on a flat 7 × 7 grid and compares Uniform, Tile Noise and World Noise independently. Use Show mask on either noise tab to inspect the field; turn the effect off to compare the original. Each tab keeps its settings until reload. See the [Surface Lab experiments](../design-bible/03-development-tools/surface-lab.md).
+
+## Character Lab V0.8.4: Travel, Hop and Pose
+
+Open [Character Lab V0.8.4](http://127.0.0.1:5185/#/character-registration) in V5. The [V0.8.3 preset snapshot](../docs/design/character-lab-v0.8.3-presets.txt) records the previous user-tuned defaults for comparison. The [character manifest](src/character-registration/assets/young-farmer.json) lists the available PNGs and their editable registration. **Registration** opens on the approved Young Farmer idle master for a new profile. Select a thumbnail without resetting the camera, drag the root or other anchors, and mark raised feet as not grounded. **Suggest anchors** is a silhouette estimate. **Reset pose registration** restores the selected pose's manifest anchors, scale correction, and offsets. **Show master reference** overlays the idle master for comparison at the same logical root and world scale, with opacity control; it does not normalize or deform either pose.
+
+**Performance → Path** defaults to Straight path (3 edges). Single tile (1), Single turn (4), and Multiple turns (5) remain available. Single tile keeps its original 3 × 3 setup and movement curve. The other routes use a 6 × 6 board, with the same 2-unit tiles, 3-unit reference character, and default Table optical offset. Existing saved paths are kept.
+
+At 1×, the defaults are 100 ms of anticipation at 10°, a 250 ms base tile duration using Walking with 30% motion blur, and 100 ms of settling from a 10° arrival tilt (802 ms total on Straight path). **Travel → Timing model** defaults to **Adaptive**, which multiplies the base tile duration by the number of traversed tile edges raised to **Distance compression** (default 0.80; range 0.40–1.00). **Linear** multiplies by the edge count directly. At 1.00 Adaptive matches Linear, and single-tile timing is identical in either mode. The summary shows path length, travel time, average travel speed in world units per second at 1×, and total duration including anticipation and settling.
+
+With Legacy travel easing, longer paths ease only at departure and arrival; direction changes at shared tile anchors without a pause or pose restart. Straight and turning paths of the same length take the same time. On arrival, the idle pose appears at the configured tilt and eases back to neutral.
+
+Choose **Linear**, **Ease In**, **Ease Out**, **Ease In-Out**, or **Legacy** independently per phase. The approved presets use Ease Out for anticipation and settling. Movement uses Ease In-Out for Travel and Cross, Ease Out for Ascend, and Ease In for Descend. Legacy remains available for the V0.8.2 timing curves. **Rebound strength** defaults to 0%; at 100% the single visual overshoot is one quarter of the initial tilt and deformation. It does not change the slide, anchor, elevation, or settling duration.
+
+**Anticipation → Pullback distance** and **Follow-through / Landing → Slide distance** move the figurine along the world direction without moving the logical anchors. A zero distance or zero duration disables the corresponding translation. Default pullback: Travel and Descend 0.05 u; Ascend and Cross 0.10 u. Slide defaults to 0 u for all presets, so movement ends at the destination anchor. The slider remains available for experiments.
+
+The same phase accordions, plus **Travel / Airborne**, offer **Horizontal scale**, **Vertical scale**, **Preserve apparent area**, and **Reset proportions**. Travel uses 1.11× / 0.90× in Anticipation, 0.98× / 1.02× in Movement, and 1.18× / 0.85× in Follow-through. Ascend uses 1.18× / 0.85× in Anticipation and 1.25× / 0.80× in Landing. Descend and Cross use 1.05× / 0.95× in Anticipation and 1.11× / 0.90× in Landing. All these defaults preserve apparent area. Inactive Constant Airborne deformation remains unlinked at 0.95× / 1.05×. Linked axes use exact reciprocals and display two decimals; the lowest linked input is 0.77× so the other axis stays in range. The axes return to 1.00× by the end of settling. **Reset proportions** affects only the two axes in that section. Existing saved tuning is kept; **Reset to defaults** loads the new calibration.
+
+Squash and stretch is a local sprite transform around the registered root. It does not change the trajectory, root clearance, registered artwork, or world scale. Cast shadows use the scaled billboard silhouette, not a 3D model; contact shadows still project onto the ground. Terrain clipping remains out of scope.
+
+Play, Reset, Loop, Reverse, and playback speed stay beneath the inspector tabs as the properties scroll. **Travel / Hop** switches the scene and property groups while keeping separately saved presets. Changing a scenario or movement parameters resets the figure to the source; speed can change while playing. Looping pauses on the destination, then cuts back to the source. **Reset to defaults** restores the active mode's movement settings without changing the other mode.
+
+Use **Copy Travel configuration**, **Copy Ascend configuration**, **Copy Descend configuration**, or **Copy Cross configuration** beside **Reset to defaults** to capture the active performance as versioned plain text. The snapshot includes unchanged values, playback settings, and the Hop preset actually playing when Reverse is on. It excludes other presets, camera, global lighting, and character registration. Copying does not change or reset any settings.
+
+**Performance → Hop → Ascend / Descend** uses a 3 × 3 board with a one-unit step between adjacent 2-unit tiles. Ascend and Descend save their parameters independently. Reverse swaps the endpoints and uses the other direction's settings rather than reversing time. All Hop variants default to 100 ms preparation, Running with 20% motion blur, 100 ms settling from a 15° landing tilt, and 80 ms recovery. Ascend anticipates for 100 ms at 5° and flies for 280 ms with a 10° airborne tilt, 0.60-unit height and 35% apex (660 ms total). Descend anticipates for 50 ms at 5° and flies for 240 ms with a 5° airborne tilt, 0.60-unit height and 50% apex (570 ms total). Heights are measured above the higher surface. Preparation and recovery hold the registered idle pose still.
+
+**Cross** hops four world units between level land anchors, over one water tile half a unit below the land. It defaults to 150 ms anticipation at 10°, 300 ms airborne with a 10° tilt, 1.50-unit height and 50% apex (730 ms total). Reverse swaps banks without switching presets. Cross saves its own motion and presentation settings, and **Reset to defaults** in Cross leaves the step presets alone.
+
+New Hop presets start with **Ballistic** vertical motion and **Velocity-driven** deformation. Existing saved presets without these fields retain **Legacy** and **Constant**; switch to Constant to see or edit their original airborne proportions. Velocity-driven stretch defaults to 15% on launch and descent with apparent area linked, and is neutral at the apex. It scales around the registered root without lifting it.
+
+Ballistic uses the same quadratic shape as Legacy when the authored arc clears terrain. It joins two parabolas at zero vertical speed; acceleration can differ on either side to honor the authored apex and unequal elevations. Ballistic holds apex timing and raises height if needed; Legacy can also retime the apex. **Horizontal easing** never changes Z: if the chosen timing would enter a bank too early or leave it too late, the lab limits that timing and reports the correction. Clearance is a root and foot-envelope approximation, not a test of the full deformed sprite. Cast shadows use that sprite’s scaled silhouette, while airborne contact-shadow fade still uses root clearance.
+
+The V0.8.3.1 defaults keep the same ballistic solver, authored heights, apex timing, and flight durations. On the bundled terrain and character registration, the new offsets change the clearance-adjusted lift above the higher surface: Ascend changes from 2.34 u to 1.51 u, Descend from 1.74 u to 1.58 u, and Cross stays at 1.50 u.
+
+The [travel sampler](src/components/tile-movement-performance.ts) and [hop sampler](src/components/tile-hop-performance.ts) are independent of the lab. Hop uses a procedural arc over known terrain boundaries, not mesh collision or a physics simulation. Contact shadows fade with clearance and return on landing. Cast shadows project onto land and the lower water surface using the same light. This does not add gameplay traversal or mixed Travel/Hop paths. Terrain occlusion and character clipping remain in the Character Lab backlog for a dedicated pass.
+
+The character tilts around the registered root. Contact shadows stay on the ground, the cast mask tilts with the sprite, and directional blur is a short alpha trail only during Travel or the airborne phase. There is no stepping cycle, tile selection, or pathfinding. Reduced motion removes tilt and blur while keeping the explicitly played motion. The camera stays fixed during playback; Hop refits after trajectory edits settle.
+
+### Shared performance vocabulary
+
+These are recommended authoring starting points, not engine restrictions. Choose movement duration, hop height, apex timing, and movement easing for the action and its terrain. Preserve apparent area by default.
+
+| Property | Recommended values |
+|---|---|
+| Anticipation | 50, 100, 150 ms |
+| Transition duration | Multiples of 20 ms where appropriate |
+| Settle duration | 100 ms |
+| Preparation | 100 ms |
+| Recovery | 80 ms |
+| Tilt | 5°, 10°, 15° |
+| Pullback | 0, 0.05, 0.10 u |
+| Landing slide | 0 u by default |
+| Rebound | 0% by default |
+| Airborne stretch | 15% |
+| Motion blur | 0%, 20%, 30% |
+| Anticipation easing | Ease Out |
+| Follow-through easing | Ease Out |
+
+| Squash intensity | Vertical scale | Horizontal scale |
+|---|---:|---:|
+| Light | 0.95× | 1 / 0.95 |
+| Medium | 0.90× | 1 / 0.90 |
+| Strong | 0.85× | 1 / 0.85 |
+| Heavy | 0.80× | 1 / 0.80 |
+
+Future work, not implemented: reuse presets across characters, use preparation and recovery holds in movement sequencing, consider scaling motion blur by actual velocity, and add gameplay consumers of the stationary performance sampler.
+
+### Stationary Pose performances
+
+Select **Performance → Pose** to play one registered pose into another on the same tile. **Source pose**, **Destination pose**, and **Performance preset** are independent. Changing a preset keeps the chosen sprites. **Direction of attention** uses a fixed world-ground axis: Right points along world +X, Left along −X and mirrors the figurine. Positive directional displacement moves toward attention; negative moves away. The visual root can move or pop, but the center tile remains occupied and the ground anchor does not change.
+
+| Preset | Suggested pairing | Anticipation / transition / settle | Sprite switch | Pop |
+|---|---|---:|---:|---:|
+| Snap | Chop Windup → Chop Impact | 100 / 80 / 120 ms | 10% | 0.05 u |
+| Pop | Idle → Celebrate | 100 / 180 / 100 ms | 0% | 0.25 u |
+| Recoil | Idle → Alert | 50 / 80 / 100 ms | 0% | 0.05 u |
+| Sink | Idle → Resting | 100 / 120 / 180 ms | 50% | 0 u |
+| Shift | Idle → Consider | 100 / 60 / 100 ms | 50% | 0 u |
+
+There are no preparation or recovery holds. The existing playback clock samples [the stationary performance](src/components/pose-performance.ts), which shares easing, rebound, scaling, and ballistic primitives with locomotion. **Sprite-switch timing** is measured against transition time, independent of easing. It swaps the bitmap at 0–100% while maintaining the same world-space root; it does not blend artwork. A nonzero pop follows a level-to-level ballistic arc with apex at 50%; Pop uses 15% velocity-driven stretch. A zero-height transition stays on the terrain.
+
+After forward playback the destination stays visible at neutral on the original anchor. Reverse samples the same timeline backward and ends at the original source. Loop explicitly returns to its playback start pose before replaying. **Reset to defaults** in Pose resets the active motion preset without changing the paired sprites; **Copy configuration** includes the pose pair, attention, and the active preset.
+
+The Young Farmer library keeps the existing Idle master, Idle Candidate, Walking, Running, Carrying, Resting, and Alert. Expressive poses are Welcome, Offer, Explain, Consider, Refuse, and Celebrate. Seasonal skills are Digging, Gathering, Carrying Logs, Hammering, Fishing, and Watering. Woodland poses are Chop Windup, Chop Impact, Chop Follow-through, Gather Reach, Gather Pick, and Gather Hold. The Woodland poses are registered as individual sprites, not sequences. Registered poses are selectable in Pose, in the Registration library, and in the Island formation slots and Table population preview. Table's automatic variety still uses its existing Core Behaviour rotation.
+
+The imported PNGs retain their original transparency and baked-in props. The Woodland sheet was re-spaced along a fully transparent seam before cropping; the original sheet is unchanged. Starting scale corrections use anatomical head landmarks instead of fitting every silhouette to the same box. New contacts and head bounds are starting estimates, not approved rig calibration: review the feet in Gathering, Carrying Logs, Chop Impact and Chop Follow-through, and the seat-relative ground pivot in Fishing. A rock, tool, or other opaque baked-in prop travels and casts a silhouette shadow with its sprite; the renderer cannot detach a prop or recover a separate body-only shadow.
+
+### World and lighting
+
+**World → Island** preserves the original 2.5-unit tiles, 3 × 3 and 6 × 6 boards, and formations of one, two, or three figurines. Click a tile or use the arrow keys to reposition the preview formation. For fresh settings, spacing starts at 0.6 and depth offset at +0.35 units toward the camera. The lab displays the effective offset if tile edges limit it.
+
+**World → Table** defaults to a 6 × 6 board, 2-unit tiles, and a 3-unit reference character at 1×. Tile width adjusts from 1 to 2.5 in 0.05-unit steps without changing character size. Existing saved widths are kept; double-click the slider thumb to restore the new default. **Character depth offset** starts at +0.35 units toward the camera along the tile surface, separate from Island's formation offset. At narrow widths the control shows the limited offset needed to stay on the flat tile top. Neither offset changes which tile a figure occupies.
+
+**Single**, **Adjacent**, **Scattered**, and **Dense** show one figurine per occupied tile; the variety switch mixes registered poses and facing without making the result random. Table is a static preview with no tile selection or movement. Its spatial and guide settings save independently from Island; registration and the Lighting tab's light settings are shared. Table's horizontal and vertical art offsets add to the selected pose's registered offsets.
+
+The lab's automatic framing and **Fit** include terrain, complete sprite images (including props), and visible ground shadows. Spatial changes ease to the new framing after slider interaction settles; reduced motion uses an immediate fit. Manual zoom remains available between spatial changes.
+
+Both contexts mix the supplied plain grass and exposed-soil grass cube artwork using the same fixed scatter. Blocks stay 1 unit high at every tile width. On Table, narrower tiles fit the existing artwork to a smaller footprint without changing its alignment; this is a scale preview, not a new terrain system.
+
+**Show neighbouring formations** adds a copy on each in-bounds orthogonal neighbour. Each figurine mirrors about its own root and has its own shadow. The roots determine the depth order across all occupied tiles. The guides mark the selected tile's geometric center with a cross, the formation center with a ring, and the roots with dots; a line joins the two centers.
+
+**Image height at 1×** calibrates the master PNG canvas, including transparent padding. The working values remain 3 world units and 1× scale. Each pose has a separate scale correction and registration offsets; World keeps the existing master offset controls and lets you pick a different pose for each formation slot. Changing a pose does not move its logical root, affect sorting, or reset the camera. Neighbouring formations reuse the same slot assignments.
+
+**Lighting** shares the World scene and camera. Tune contact, cast, and character occlusion independently; **Enable runtime lighting** compares the same scene with all three effects bypassed. **Occlusion intensity** defaults to 40%; double-click the slider thumb to restore it. The World tab's **Show shadows** controls the two ground layers together. Settings save with the lab preferences, not in the character manifest. Azimuth and elevation affect the projected ground shadows, not the colors baked into the PNGs.
+
+The inspector uses compact icon tabs and collapsible sections. Poses, Terrain and Formation, and Runtime lighting and Character occlusion start open in their respective tabs. Folding a section doesn't change its values or the scene.
+
+Contact shadows use small gradients under active registered contacts. Cast shadows project each pose's alpha away from the shared light onto the flat tile tops. Each ground layer combines coverage before applying its intensity, so more characters don't keep deepening the same shadow. Character occlusion weights softened neighbour silhouettes by world distance and camera depth, then darkens only the receiving sprite's visible pixels. This is a 2D approximation: cast shadows clip at tile-top boundaries, extreme settings can make the projected silhouette obvious, and the renderer doesn't infer the shape or lighting of the wood.
+
+The project manifest is the production source of truth. **Export character metadata** downloads a reviewable `young-farmer.json` in the same schema; compare it to the existing manifest and then merge the intended changes. Browser drafts and settings survive reloads on the same origin/profile; they do not write to the checkout. **Replace PNG** remains a local single-image preview and is excluded from manifest export. To add production artwork, use the [character asset preparation skill](../.github/skills/character-asset-preparation/SKILL.md), not the lab. The [Pixel Frog Character Lab](http://127.0.0.1:5185/#/character-lab) is unchanged.
 
 ## Reuse Character Lab assets
 
@@ -51,10 +177,23 @@ Open **Texturing → Advanced corrections** for landmark edits, mesh and coverag
 - **Cards:** `createGameCard({ kind, title, art, width, faceColor, textColor })` from `pilot/game-card` provides the shared frame. For an animated person card, use `createCharacterCard({ kind: 'person', title, art: canvas }, signal, { trigger, enabled, selected })` from `pilot/character-card`, then `setPortrait({ unit, layers, animation, hue, mirrored })`. Hover or selection loops the same clip; call `sync()` after changing selection or availability. Otherwise, or with reduced motion, the card shows the first frame. Gameplay supplies only idle and owns selection, targeting, and card effects.
 - **Gameplay hexes:** Import `hexTileGeometry`, `loadTerrainTileArt`, `terrainTileVariants`, and `drawTerrainTile` from `components/terrain-tile`. Create the geometry with `{ terrain: 'beach', x, y, width, height, colors, neighbors }` and load art once. Draw with `drawTerrainTile(ctx, tile, project, position, { art, scale, details: { variant: 'pebble-patch', rotation: 0, elapsed: 0 } })`. Use the stable variant ID in `terrainTileVariants[tile.terrain]`; omit `details` for a bare tile. Pass `state: 'eligible'` or `'hovered'` to draw the shared highlight in place of decoration, and use `drawTerrainMarker` for the center marker. Callers still decide eligibility and draw route lines. Neighbors use `HEX_CORNERS` edge order; `shore` contains only water-facing edges.
 - **Tree tiles:** Load the optional `trees` layer with `loadTreeTileArt(signal)` from `components/terrain-tile`, then pass `art: { trees }` and `details: { variant: 'pine-grove' }` to `drawTerrainTile` for a land hex. `treeTileVariants` lists the separate tree recipes; the ordinary terrain art loader does not fetch trees.
+- **Tile catalog:** `src/components/tile-catalog.json` defines places and occupants with readable IDs; `src/gameplay/island-tiles.json` defines the island ground grid and where places are used. `resolveTile({ ground: 'land', recipe: 'watchtower', occupants: { rooftop: 'villager' } })` resolves a placement without changing its ground. Omit an override to keep the default; `null` empties a slot. The resolver rejects incompatible occupants, ground and unsupported rooftop placements. Both Gameplay and Character Lab use `drawTileRecipe`. In **Gameplay tiles**, choose a place, change an occupant by name, and click the preview or **Inspect tile**. Lab changes are temporary; only changes to the data files affect the starting island.
 - **Joined shoreline:** `joinShoreEdges` and `drawJoinedShore` are exported from the same module. Join shared `tile.shore` segments in world space, project the resulting loops, and draw them before the terrain. Use `loadWaterFoam` once for the whole shoreline.
 - **Water:** `loadWaterFoam()` and `drawWaterFoamEdge(ctx, foam, a, b, { elapsed, phase, depth, opacity })` from `components/water-foam` let a demo opt in on those edges. Supply clockwise screen endpoints and draw foam before terrain. Character Lab's **Gameplay tiles → Small island** compares synchronized and staggered foam. The Rowboat preview does not use this effect.
 
 In [Gameplay](http://localhost:5185/#/gameplay), the rowboat starts on water hex `6,17`, four hexes from the nearest land and to the left of the card hand in the desktop opening view.
+
+[Gameplay: Island Tiles](http://localhost:5185/#/gameplay-tiles) is in V5 on Home. It keeps the same logical hex layout and draws grass using the nine shared World Art Lab PNGs. All grass tiles sit at the same level. Fixed spacing follows their common top footprint, and variants are stable by cell. The pasture and homestead reuse the World Art Lab Villager component at its lab scale, with contact and cast shadows clipped to the tile top. Other occupants and props are not drawn. Beach, water, and rock cells remain blank; there is no scene lighting, rotation, or asset warping. The original Gameplay stays in Shared and keeps its existing renderer and camera.
+
+[World Art Lab](http://localhost:5185/#/world-art-lab) previews a shared 2D grass footprint through **Show tile footprint**, which is off by default. The outline is the proposed walkable top, the dots mark joining edge midpoints, and the cross is the same foot anchor used by the figurine preview. All nine variants use the same surface geometry in source-image coordinates (`components/world-tile-surface.ts`); the artwork and rocky sides are unchanged. The dots do not indicate that an edge is passable. The island would decide that from neighboring tiles. The overlay is not wired into Gameplay or physics.
+
+**Terrain → Forest floor** previews the nine bare forest slabs alongside the existing **Grass** family. **Forest**, below **Characters**, shows nine finished Conifer Woodland 01 presets: three each for Sparse, Medium, and Dense. Each preset pairs a forest floor with separate tree sprites (`src/world-art-lab/forest-compositions.ts`). **Forest cluster** arranges six connected slabs with two different presets of each density. **Regenerate cluster** changes the mix without moving the slabs or changing the framing. Trees draw in shared ground-contact order, and the sprite-shadow painter receives all six slab tops. This is a preview, not a tree editor or a change to the island generator.
+
+**Terrain → Forest floor** uses the regenerated `Tiles/Forest.png`, sliced at native resolution on the original grass-template grid by `scripts/extract-forest-terrain.py`. The sprites keep their original pixels and positions relative to the template, so the existing footprint overlay can show where their painted edges still deviate. The separate Forest presets and cluster retain their original intact floor sprites. The legacy `Tile Templates/Grass Hex Template.png` is only for matching those existing World Art Lab assets: red marks the top and blue the visible slab sides. Sources now live under `~/Downloads/A Long Table/Art Lab/`; see the [reference inventory](../design-bible/06-research/art-reference-index.md). New reference artwork uses [master geometry](../design-bible/02-art-pipeline/master-geometry.md).
+
+In **Characters**, **Shadows** starts at **Contact + cast**. **Off** and **Contact** compare the same composition without some or all of the shadows. The shared `components/sprite-shadows.ts` painter takes the sprite, its ground pivot, scale, and a receiving surface. It supplies one soft contact by default; optional `contacts` give separate source-image positions and radii for feet, trunks, or other supports. The villager uses a wider, denser contact patch under each boot, with the cast shadow adding direction rather than replacing those contacts. Both layers clip to the receiving polygon. No shadow files are needed, and the component does not alter the artwork or Gameplay.
+
+To add a figurine, put its transparent PNG in `src/world-art-lab/characters/` and add a `WorldSpriteAsset` entry in `src/world-art-lab/characters.ts`. Give it a stable ID, label, PNG dimensions, ground pivot in source pixels, and `displayHeight` in scene units. Specify `contacts` only when the default contact at the pivot is not enough. The lab creates the selector from that catalog; `components/world-sprite.ts` places and scales the image and keeps its shadows in sync on the supplied surface. No new preview code or shadow PNG is needed.
 
 ## Integrated island review
 
@@ -547,7 +686,7 @@ At the crest, the arrival is fitted as one heading-continuous road rather than a
 
 **Main-road prototype:** In Whole island, enable **Main road prototype**, or open `#/island?seed=902479&mainRoad=1`. Four-unit-wide beach approaches meet a filled village commons on broad lowland grass below the uplands. The commons uses the same sunlit road material and a true twelve-unit-radius circle with one-unit pixel-stepped edges. Site selection prioritizes reachable beaches, then balances their approach distances with proximity to a supported gully. Six units of surrounding frontage are required, beyond the commons boundary and road clearance; this is a planning allowance, not a building placement. Roads use spaced, gently flared mouths, with nearby approaches sharing a trunk and entrance. Searches stay outside the commons until their assigned mouth. One optional shared upland branch continues through the gully as described above. No circle is squeezed into narrow terrain and no fallback gully is invented: disconnected beaches and unsupported sites are reported explicitly. This is a provisional settlement anchor only, with no buildings, props, fields, bridges or terrain changes. Planning uses the visible top mesh, final sand mask and full-width clearance. The toggle defaults off, persists in the URL, and restores original ground when disabled. Oblique views, quarter turns, and the elevation plan share the same world-space network; the plan retains its elevation colours outside the roads. Blockout and material/mask diagnostics retain their existing meanings. This is a visual layout test, not gameplay navigation integration. Shared-network junction and curvature planning add a bounded 2 KB raw / 1 KB gzip to the earlier 9 KB / 2 KB prototype allowance, for 11 KB raw / 3 KB gzip total; initial-load budgets are unchanged.
 
-Home groups the library into V3, V2, V1, and Shared. Cards open the demos directly. Alternate views are linked below their related cards, and old `#/demo?id=<id>` bookmarks redirect to the demo. When adding a demo, update `src/pilot/demo-catalog.ts` and add a real capture to `public/demo-thumbnails/`. The build writes the standalone studies to `dist/studies/` alongside the main app. Run `npm run build && npm run preview` to exercise all of them locally without starting separate servers. Home does not mount a game scene. Old `#/foraging` and `#/trees` links open Foliage. Hash destinations and assets work in static project subdirectories. In `#/foliage?tab=trees`, the ground always matches the preview backdrop; **Sun and shadows** starts enabled and controls the cast shadows on the existing individual and layered tree previews. It shares the island sun's settings, defaults and URL parameters, but uses a 2D pixel approximation rather than the island's terrain shadow map. The transparent tree PNG export remains unchanged; this does not yet place trees on the island.
+Home groups the library into V5, V4, V3, V2, V1, and Shared. Cards open the demos directly. Alternate views are linked below their related cards, and old `#/demo?id=<id>` bookmarks redirect to the demo. When adding a demo, update `src/pilot/demo-catalog.ts` and add a real capture to `public/demo-thumbnails/`. The build writes the standalone studies to `dist/studies/` alongside the main app. Run `npm run build && npm run preview` to exercise all of them locally without starting separate servers. Home does not mount a game scene. Old `#/foraging` and `#/trees` links open Foliage. Hash destinations and assets work in static project subdirectories. In `#/foliage?tab=trees`, the ground always matches the preview backdrop; **Sun and shadows** starts enabled and controls the cast shadows on the existing individual and layered tree previews. It shares the island sun's settings, defaults and URL parameters, but uses a 2D pixel approximation rather than the island's terrain shadow map. The transparent tree PNG export remains unchanged; this does not yet place trees on the island.
 
 The first plant-family pass updates only `#/foliage?tab=moss`: muted tree-adjacent palettes, broad upper planes, shaded lower skirts and fewer surface marks, while retaining the three moss shapes, seed recipes, sizes and mirrored facing. Other plants and the approved trees are unchanged.
 

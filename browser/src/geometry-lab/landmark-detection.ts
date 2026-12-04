@@ -11,6 +11,15 @@ export type LandmarkDetection = {
     contourSupport?: readonly number[];
     materialSupport?: readonly number[];
     structuralFront?: StructuralFrontEvidence;
+    cubeFront?: {
+      status: 'supported' | 'ambiguous' | 'unsupported' | 'incompatible-outline';
+      prior: Point;
+      outlineDisagreement: number;
+      wallRatio: number;
+      best?: Point;
+      competing?: Point;
+      scoreMargin?: number;
+    };
   };
 };
 
@@ -173,6 +182,27 @@ const anchorLine = (a: Point, b: Point, axis: Axis): Line => {
 };
 const magnitude = (v: Rgb) => Math.hypot(...v);
 const dot = (a: Rgb, b: Rgb) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+type MaterialLine = Line & { direction: Rgb; strength: number; score: number };
+type MaterialPair = { point: Point; left: MaterialLine; right: MaterialLine; centerSupport: number; score: number };
+
+function cubeFrontPrior(fit: ReadonlyMap<Id, Point>, unit: number, expectedWallToTop: number) {
+  const left = fit.get('top-left')!, right = fit.get('top-right')!, back = fit.get('top-back')!;
+  const lowLeft = fit.get('base-left')!, lowRight = fit.get('base-right')!, lowFront = fit.get('base-front')!;
+  // The same corner can be predicted independently by closing the top parallelogram
+  // or subtracting the extruded wall vectors from the fitted base tip.
+  const prior = { x: left.x + right.x - back.x, y: left.y + right.y - back.y };
+  const wallLeft = { x: lowFront.x + left.x - lowLeft.x, y: lowFront.y + left.y - lowLeft.y };
+  const wallRight = { x: lowFront.x + right.x - lowRight.x, y: lowFront.y + right.y - lowRight.y };
+  const outlineDisagreement = Math.max(distance(prior, wallLeft), distance(prior, wallRight),
+    distance(wallLeft, wallRight)) / unit;
+  const wallRatio = (lowFront.y - prior.y) / (prior.y - back.y) / expectedWallToTop;
+  const search = Math.min(unit * .065, (lowFront.y - prior.y) * .22);
+  const supports = (pair: MaterialPair) => distance(pair.point, prior) <= search &&
+    Math.abs(at(pair.left, left.x) - left.y) <= unit * .045 &&
+    Math.abs(at(pair.right, right.x) - right.y) <= unit * .045;
+  const weight = (point: Point) => 1 - .35 * (distance(point, prior) / search) ** 2;
+  return { prior, outlineDisagreement, wallRatio, supports, weight };
+}
 
 function materialProfiles(shape: Contour, from: number, to: number, gap: number, samples: number) {
   return Array.from({ length: samples }, (_, i) => {
@@ -202,7 +232,7 @@ function materialProfiles(shape: Contour, from: number, to: number, gap: number,
 }
 
 function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readonly Line[],
-  estimates?: ReadonlyMap<Id, Point>, radius = Infinity) {
+  estimates?: ReadonlyMap<Id, Point>, radius = Infinity, cube?: ReturnType<typeof cubeFrontPrior>) {
   const front = fit.get('base-front')!;
   const peak = fit.get('top-back')!;
   const unit = Math.min(shape.spanX, shape.spanY);
@@ -220,7 +250,7 @@ function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readon
     const slopeStep = Math.max(.008, gap / Math.abs(half) / 3);
     const lower = Math.max(outer.y + unit * .075, peak.y + unit * .25);
     const upper = front.y - Math.max(gap * 3, unit * .025);
-    const lines: (Line & { direction: Rgb; strength: number; score: number })[] = [];
+    const lines: MaterialLine[] = [];
     for (let slope = bottom.slope - slopeRange; slope <= bottom.slope + slopeRange; slope += slopeStep) {
       if (slope * dir < .08) continue;
       const nearY = estimate && estimate.y + slope * (centerX - estimate.x);
@@ -228,6 +258,8 @@ function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readon
       const to = nearY === undefined ? upper : Math.min(upper, nearY + radius);
       for (let y = Math.floor(from) + .5; y <= to; y++) {
         const intercept = y - slope * centerX;
+        if (cube && (Math.abs(slope * outer.x + intercept - outer.y) > unit * .045 ||
+            Math.abs(slope * cube.prior.x + intercept - cube.prior.y) > unit * .095)) continue;
         const changes = columns.map(col => {
           const row = col.x * slope + intercept;
           if (at(bottom, col.x) - row < gap * 3) return;
@@ -272,7 +304,7 @@ function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readon
   });
 
   const [left, right] = sideCandidates;
-  const pairs: { point: Point; left: typeof left[number]; right: typeof right[number]; centerSupport: number; score: number }[] = [];
+  const pairs: MaterialPair[] = [];
   const maxX = shape.spanX * .10;
   for (const l of left) {
     for (const r of right) {
@@ -288,7 +320,8 @@ function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readon
           .45 * clamp(dot(change.fine, line.direction), 0, 48);
       }, 0) / center.length;
       const score = (l.score + r.score) * (1 - .26 * (Math.abs(point.x - centerX) / maxX) ** 2) + centerSupport * .65;
-      pairs.push({ point, left: l, right: r, centerSupport, score });
+      const pair = { point, left: l, right: r, centerSupport, score };
+      if (!cube || cube.supports(pair)) pairs.push(cube ? { ...pair, score: score * cube.weight(point) } : pair);
     }
   }
   pairs.sort((a, b) => b.score - a.score);
@@ -296,18 +329,17 @@ function materialLines(shape: Contour, fit: ReadonlyMap<Id, Point>, base: readon
   if (!best) return {};
   const leftMid = (fit.get('top-left')!.x + centerX) / 2;
   const rightMid = (fit.get('top-right')!.x + centerX) / 2;
-  const distinct = Math.max(gap * 3, unit * .05);
+  const distinct = Math.max(gap * (cube ? 2 : 3), unit * (cube ? .025 : .05));
   // Two materially separate ridges disagree along both wings, not merely at their extrapolated tip.
-  const ambiguous = pairs.some(pair => {
-    if (pair.score < best.score * .91) return false;
+  const competing = pairs.find(pair => {
     const dl = at(pair.left, leftMid) - at(best.left, leftMid);
     const dr = at(pair.right, rightMid) - at(best.right, rightMid);
     return dl * dr > 0 && Math.min(Math.abs(dl), Math.abs(dr)) > distinct;
   });
-  if (ambiguous) return { ambiguous: true } as const;
+  if (competing && competing.score >= best.score * .91) return { best, competing, ambiguous: true } as const;
   const uncertain = best.centerSupport < 18 || pairs.some(pair => pair.score > best.score * .96 &&
     distance(pair.point, best.point) > distinct);
-  return { best, uncertain };
+  return { best, competing, uncertain };
 }
 
 function solve(image: ProjectionImage, mesh: LandmarkMesh, estimates?: readonly Point[]): LandmarkDetection {
@@ -369,7 +401,7 @@ function solve(image: ProjectionImage, mesh: LandmarkMesh, estimates?: readonly 
       review.add(b);
     }
   }
-  const evidence = { contourSupport: lines.map(line => line?.support ?? 0) };
+  const evidence: NonNullable<LandmarkDetection['evidence']> = { contourSupport: lines.map(line => line?.support ?? 0) };
   if (lines.some(line => !line)) {
     warnings.push(near ? 'The slab outline is not supported near the estimates.' : 'The alpha outline does not support six slab edges.');
     review.add('top-front');
@@ -396,12 +428,31 @@ function solve(image: ProjectionImage, mesh: LandmarkMesh, estimates?: readonly 
     review.add('top-front');
     return finish(undefined, evidence);
   }
-  const { best, ambiguous, uncertain } = materialLines(shape, fit, [bl, br], near, near ? radius : Infinity);
-  if (!best) {
+  // Shallow legacy references have too little vertical separation for this search band.
+  const wallFraction = (prior.get('base-front')!.y - prior.get('top-front')!.y) / priorH;
+  const cube = !near && wallFraction >= .4 ? cubeFrontPrior(fit, unit, wallFraction / (1 - wallFraction)) : undefined;
+  // Authored cubes can have visibly foreshortened walls; the bundled Island art is about .54–.56.
+  const compatible = cube && cube.outlineDisagreement <= .085 && cube.wallRatio >= .48 && cube.wallRatio <= 1.45;
+  const source = (p: Point): Point => ({ x: p.x * shape.sx, y: p.y * shape.sy });
+  const { best, competing, ambiguous, uncertain } = compatible
+    ? materialLines(shape, fit, [bl, br], undefined, Infinity, cube)
+    : materialLines(shape, fit, [bl, br], near, near ? radius : Infinity);
+  if (cube) evidence.cubeFront = {
+    status: !compatible ? 'incompatible-outline' : ambiguous ? 'ambiguous' : best ? 'supported' : 'unsupported',
+    prior: source(cube.prior), outlineDisagreement: cube.outlineDisagreement, wallRatio: cube.wallRatio,
+    best: best && source(best.point), competing: competing && source(competing.point),
+    scoreMargin: best && competing ? 1 - competing.score / best.score : undefined,
+  };
+  if (!best || ambiguous) {
     review.add('top-front');
-    warnings.push(ambiguous ? 'More than one material transition could be the front top edge.' :
+    warnings.push(cube && !compatible ? 'The alpha outline departs from the expected cube projection. Check the structural landmarks.' :
+      ambiguous ? 'More than one material transition could be the front top edge.' :
       'No continuous material transition separates the front top from the walls.');
     return finish(undefined, evidence);
+  }
+  if (cube && !compatible) {
+    review.add('top-front');
+    warnings.push('The alpha outline departs from the expected cube projection. Check the structural landmarks.');
   }
   fit.set('top-front', best.point);
   if (uncertain) review.add('top-front');
@@ -412,12 +463,12 @@ function solve(image: ProjectionImage, mesh: LandmarkMesh, estimates?: readonly 
   }
   const points = mesh.landmarks.map(({ id }) => {
     const p = fit.get(id as Id)!;
-    return { x: p.x * shape.sx, y: p.y * shape.sy };
+    return source(p);
   });
   if (!isValidLandmarkMapping(mesh, points)) return reject('The observed edges do not form a valid landmark mesh.');
   if (review.size) warnings.push('Check the marked landmarks: the outline or material transition is less conclusive there.');
   const baseline = { ...evidence, materialSupport: [best.left.support, best.right.support] };
-  if (estimates) return finish(points, baseline);
+  if (estimates || cube) return finish(points, baseline);
   const structural = refineStructuralFront(shape, mesh, points);
   return finish(structural.points, { ...baseline, structuralFront: structural.evidence });
 }
@@ -425,7 +476,7 @@ function solve(image: ProjectionImage, mesh: LandmarkMesh, estimates?: readonly 
 /** Detect all seven supported landmarks in continuous original-image pixels. */
 export function detectLandmarks(image: ProjectionImage, mesh: LandmarkMesh): LandmarkDetection {
   const result = solve(image, mesh);
-  return result.points ? result : { ...result, evidence: { ...result.evidence,
+  return result.points || result.evidence?.cubeFront ? result : { ...result, evidence: { ...result.evidence,
     structuralFront: { status: 'unavailable', reason: 'no-initial-detection' } } };
 }
 
